@@ -55,7 +55,7 @@ export default class extends Controller<HTMLElement> {
     const expired = accounts.filter(account => account.state === 'needs_reauth');
     this.bannerTarget.hidden = expired.length === 0;
     this.messageTarget.textContent = expired.length
-      ? `${expired.map(account => account.alias).join(', ')}: Google access expired. Reconnect to resume calendar sync.`
+      ? `${expired.map(account => account.alias).join(', ')}: Google sync needs authorization on this device. Reconnect to resume calendar sync.`
       : '';
   }
 }

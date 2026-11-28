@@ -384,6 +384,77 @@ impl GoogleRegistry {
             })
             .collect()
     }
+
+    /// Select the local account that independently authenticated the verified
+    /// provider identity recorded in a portable event route.
+    pub fn resolve_portable_destination(
+        &self,
+        issuer: &str,
+        subject: &str,
+        calendar_id: &str,
+        require_write: bool,
+    ) -> crate::Result<EventSyncTarget> {
+        let target = self.resolve_portable_binding(issuer, subject, calendar_id)?;
+        let account = self.account(&target.account_id)?;
+        let calendar = self
+            .calendars
+            .iter()
+            .find(|calendar| {
+                calendar.account_id == target.account_id
+                    && calendar.calendar_id == target.calendar_id
+            })
+            .expect("portable binding returned registered calendar");
+        if account.state != GoogleAccountState::Connected
+            || !calendar.enabled
+            || !calendar.available
+            || (require_write && !calendar.access_role.can_write())
+        {
+            return Err(JinError::InvalidInput(format!(
+                "Google calendar '{calendar_id}' is unavailable or read-only for this account"
+            )));
+        }
+        Ok(target)
+    }
+
+    /// Rebind a portable sidecar to this device without claiming that it is
+    /// currently authorized to write. Notification reconciliation uses this to
+    /// turn off stale actions after disconnect/permission changes; mutations
+    /// must use `resolve_portable_destination` instead.
+    pub fn resolve_portable_binding(
+        &self,
+        issuer: &str,
+        subject: &str,
+        calendar_id: &str,
+    ) -> crate::Result<EventSyncTarget> {
+        let account = self
+            .accounts
+            .iter()
+            .find(|account| {
+                account.provider_issuer.as_deref() == Some(issuer)
+                    && account.provider_subject.as_deref() == Some(subject)
+            })
+            .ok_or_else(|| {
+                JinError::Auth(
+                    "Authorize this shared vault's Google account on this device before editing its events"
+                        .to_string(),
+                )
+            })?;
+        let calendar = self
+            .calendars
+            .iter()
+            .find(|calendar| {
+                calendar.account_id == account.id && calendar.calendar_id == calendar_id
+            })
+            .ok_or_else(|| {
+                JinError::InvalidInput(format!(
+                    "Google calendar '{calendar_id}' is not registered for this account"
+                ))
+            })?;
+        Ok(EventSyncTarget {
+            account_id: calendar.account_id.clone(),
+            calendar_id: calendar.calendar_id.clone(),
+        })
+    }
 }
 
 fn normalize_alias(alias: String) -> crate::Result<String> {

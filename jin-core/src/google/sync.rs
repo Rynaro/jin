@@ -841,6 +841,12 @@ fn refresh_if_needed<H: HttpClient>(
     tokens: &mut TokenSet,
     http: &H,
 ) -> crate::Result<()> {
+    let creds = crate::google::config::GoogleCredentials::load(cfg)?;
+    if tokens.client_id != creds.client_id {
+        return Err(JinError::Auth(
+            "Google OAuth client changed; reconnect before syncing.".to_string(),
+        ));
+    }
     if !tokens.is_expired() {
         return Ok(());
     }
@@ -850,8 +856,6 @@ fn refresh_if_needed<H: HttpClient>(
             "No refresh token stored. Run 'jin auth login' to re-authenticate.".to_string(),
         )
     })?;
-
-    let creds = crate::google::config::GoogleCredentials::load(cfg)?;
 
     // M4: Route through the injected client (not hardcoded ReqwestPost)
     let new_tokens = crate::google::auth::refresh_access_token(
@@ -892,6 +896,10 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let root = tmp.path().to_path_buf();
         init(&root).unwrap();
+        let mut config = Config::load(&root).unwrap();
+        config.google.client_id = Some("test.apps.googleusercontent.com".to_string());
+        config.google.client_secret = Some("test-client-secret".to_string());
+        config.save().unwrap();
         (tmp, root)
     }
 

@@ -31,13 +31,16 @@
 
         <section data-first-run-target="step" data-first-run-step="welcome">
           <h1 id="first-run-title" tabindex="-1" data-first-run-target="heading">Welcome to Jin.</h1>
-          <p>Set up where Jin keeps your data, see the essentials, and choose a comfortable appearance before you begin.</p>
-          <div class="first-run__actions first-run__actions--single"><button type="button" class="btn-primary tap-target" data-action="click->first-run#next">Begin setup</button></div>
+          <p>Open the vault you use on another device, or create a new vault on this one.</p>
+          <div class="first-run__actions">
+            <button type="button" class="btn-secondary tap-target" data-action="click->first-run#chooseExistingVault">Use existing vault…</button>
+            <button type="button" class="btn-primary tap-target" data-action="click->first-run#next">Create new vault</button>
+          </div>
         </section>
 
         <section data-first-run-target="step" data-first-run-step="storage" hidden>
           <h1 tabindex="-1" data-first-run-target="heading">Choose where Jin stores your work.</h1>
-          <p>Jin stores your notes, tasks, and settings in the folder you choose. Select an empty folder or one already initialized by Jin.</p>
+          <p>Choose an empty folder for your new vault, or use the suggested location.</p>
           <div class="first-run__storage-field">
             <p class="first-run__field-label">Selected folder</p>
             <div class="first-run__path" data-first-run-target="selectedRoot" aria-live="polite">No folder selected yet</div>
@@ -46,7 +49,7 @@
             <div class="first-run__suggestion"><span class="first-run__field-label">Suggested folder</span><span class="first-run__suggested-path" data-first-run-suggested></span></div>
             <div class="first-run__folder-actions">
               <button type="button" class="btn-secondary tap-target" data-action="click->first-run#useSuggestedFolder">Use suggested folder</button>
-              <button type="button" class="btn-secondary tap-target" data-action="click->first-run#chooseFolder">Choose folder…</button>
+              <button type="button" class="btn-secondary tap-target" data-action="click->first-run#chooseNewVault">Create new vault…</button>
             </div>
           </div>
           <div class="first-run__actions">
@@ -1900,8 +1903,14 @@
             <section class="settings-section" aria-label="Google calendar accounts">
               <h3 class="settings-section__heading">Calendar Accounts</h3>
               <p class="text-callout color-secondary">
-                Connect an account to sign in with Google and discover its calendars.
+                Connect an account to sign in with Google and discover its calendars. For a shared vault, each computer signs in independently.
               </p>
+              <div class="jin-segmented-control settings-google-oauth-mode" role="group" aria-label="Google connection mode">
+                <button type="button" class="jin-segmented-control__item" aria-pressed="true" data-settings-target="googleComfortModeBtn" data-action="click->settings#selectGoogleComfortMode">Comfort</button>
+                <button type="button" class="jin-segmented-control__item" aria-pressed="false" data-settings-target="googleSovereignModeBtn" data-action="click->settings#selectGoogleSovereignMode">Full sovereign</button>
+              </div>
+              <p class="text-callout color-secondary" data-settings-target="googleOAuthModeDescription">Connect with Jin’s Google app in your browser.</p>
+              <p class="text-footnote color-secondary">Changing modes pauses existing Google accounts on this device until you reconnect them. Your calendar routes and events stay in place.</p>
               <div class="settings-section__actions settings-google-connect-actions">
                 <label class="settings-google-connect-name">
                   <span class="settings-row__label">Account name <span class="color-secondary">optional</span></span>
@@ -1925,15 +1934,19 @@
                   data-action="click->settings#cancelGoogleConnection"
                 >Cancel sign-in</button>
               </div>
-              <details class="text-callout color-secondary" data-settings-target="googleSetupDetails">
-                <summary>Set up Google Calendar</summary>
-                <p>In the same Google Cloud project, enable Calendar and create a Desktop app client. Download its JSON file, then import it here.</p>
+              <p class="text-callout color-secondary hidden" data-settings-target="googleClientSetupHint" hidden>
+                Choose your Desktop OAuth client JSON file, then Jin will open Google sign-in.
+              </p>
+              <details class="text-callout color-secondary" data-settings-target="googleSetupDetails" hidden>
+                <summary>Set up your own Google Cloud connection</summary>
+                <p>This is Full sovereign mode: your OAuth app stays under your Google Cloud project. It is separate from Jin Connect and is useful when you want to own the whole integration.</p>
                 <ol class="settings-google-setup-steps">
-                  <li><button type="button" class="btn-secondary tap-target" data-action="click->settings#openGoogleCalendarApi">Enable Calendar API</button></li>
-                  <li><button type="button" class="btn-secondary tap-target" data-action="click->settings#openGoogleOAuthClients">Create Desktop OAuth client</button></li>
-                  <li><button type="button" class="btn-secondary tap-target" data-action="click->settings#importGoogleClientJson">Import Google OAuth client JSON</button></li>
+                  <li>Create or select your Google Cloud project, then <button type="button" class="btn-secondary tap-target" data-action="click->settings#openGoogleCalendarApi">Enable Calendar API</button>.</li>
+                  <li>In Google Auth Platform, configure your app’s branding and audience. While it is in Testing, add the Google account you will use as a test user.</li>
+                  <li>In Clients, <button type="button" class="btn-secondary tap-target" data-action="click->settings#openGoogleOAuthClients">Create Desktop OAuth client</button> and download its JSON file.</li>
+                  <li><button type="button" class="btn-secondary tap-target" data-action="click->settings#importGoogleClientJson">Import Google OAuth client JSON</button>, then approve access in the browser.</li>
                 </ol>
-                <p class="settings-google-setup-note">If the consent screen is in Testing, add your Google email as a test user.</p>
+                <p class="settings-google-setup-note">Each computer stores its own authorization securely, so sign in again on every device that uses this shared vault.</p>
               </details>
               <div class="settings-row settings-calendar-row">
                 <div>
@@ -2175,9 +2188,16 @@
                   class="btn btn--secondary tap-target"
                   data-settings-target="changeStoreFolderBtn"
                   data-action="click->settings#changeStoreFolder"
-                  aria-label="Choose a different folder for the Jin store"
                 >
-                  Change store folder
+                  Switch vault…
+                </button>
+                <button
+                  class="btn btn--secondary tap-target"
+                  data-settings-target="closeStoreBtn"
+                  data-action="click->settings#closeStore"
+                  aria-label="Close the current vault and return to setup"
+                >
+                  Close vault
                 </button>
                 <span
                   data-settings-target="changeStoreFolderStatus"

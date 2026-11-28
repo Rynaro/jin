@@ -32,21 +32,36 @@ who want a separate Google project retain the BYO path below.
 ### 1. Create a testing project first
 
 Create a publisher-owned Google Cloud **testing** project first. Keep it
-separate from the production project that is created only after the pilot
-succeeds. Enable **Google Calendar API** under **APIs & Services → Library**,
-then configure **Google Auth Platform**:
+separate from production. These steps describe the current Google Cloud
+console labels. Google may move a field, but the same objects are under
+**Google Auth Platform** and **APIs & Services**. Start with Google's [OAuth
+consent-screen configuration](https://support.google.com/cloud/answer/15549257)
+and [desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app).
 
-1. **Branding** — use Jin's production name, support email, developer contact,
-   homepage, and privacy-policy URL.
-2. **Audience** — choose **External**. In the testing project, add the pilot
-   Google account under **Test users**. Testing authorizations and refresh
-   tokens can expire after seven days. The GUI test account can remain in
-   **Testing** throughout this pilot.
-3. **Data Access** — declare only Jin's current scopes: `openid`, `email`,
-   `https://www.googleapis.com/auth/calendar.events`, and
-   `https://www.googleapis.com/auth/calendar.calendarlist.readonly`.
-4. **Clients** — create a client with application type **Desktop app**, then
-   download its JSON. Use `installed.client_id` and `installed.client_secret`.
+1. Open [Google Cloud Console](https://console.cloud.google.com/), create or
+   select the testing project, and confirm the project selector shows it.
+2. Go to **APIs & Services → Library**, search for **Google Calendar API**, and
+   select **Enable**.
+3. Open **Google Auth Platform → Branding**. Enter the app name users should
+   see, an authorized support email, developer contact email, and URLs that you
+   actually control. The repository does not define a production homepage or
+   privacy-policy site, so do not invent a URL or use a local filesystem path.
+   Publish those pages on a domain you own before production verification.
+4. Open **Google Auth Platform → Audience**. Select **External** for a public
+   desktop app. Leave the project in **Testing** and add only the pilot Google
+   account under **Test users**. Google can expire testing authorizations and
+   refresh tokens after seven days.
+5. Open **Google Auth Platform → Data access → Add or remove scopes**. Declare
+   only the scopes Jin requests. `openid` identifies the signed-in account,
+   `email` displays the account identity, `calendar.events` reads and changes
+   events, and `calendar.calendarlist.readonly` discovers calendars the user
+   can select. Keep the scope list synchronized with the source code and the
+   verification submission.
+6. Open **Google Auth Platform → Clients → Create client**. Select
+   **Desktop app**, give it a recognizable name such as `Jin desktop testing`,
+   create it, and click **Download JSON**. Keep the downloaded file outside
+   the checkout with restrictive file permissions. Jin reads the `installed`
+   object, specifically `client_id` and `client_secret`.
 
 ### 2. Pilot one-click sign-in on macOS
 
@@ -99,55 +114,12 @@ current user's stored Jin root untouched. A separate macOS user is required to
 exercise first-run preferences and platform keychain state as a completely new
 desktop user.
 
-### 3. Create the production project after the pilot
+### 3. Production publishing and CI
 
-Create a second, publisher-owned Google Cloud project; do not reuse the testing
-client. Enable **Google Calendar API** and repeat the same **Google Auth
-Platform** Branding, **External** Audience, Data Access scopes, and **Desktop
-app** client setup above. The production project needs a verified publisher
-domain, accurate homepage and privacy-policy content, and Google's sensitive-
-scope verification before broad distribution. The verification submission needs
-a demonstration of consent and Jin's use of Calendar data. Publishing the
-consent screen as **In production** does not itself complete that review. See
-Google's [desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app)
-and [verification requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification).
-
-### 4. Add the production publisher client to GitHub Actions
-
-Keep the production JSON outside the repository. The release workflow reads two
-**repository** secrets at bundle build time (the workflow does not select a
-GitHub Actions environment):
-
-- `JIN_PUBLISHER_GOOGLE_CLIENT_ID`
-- `JIN_PUBLISHER_GOOGLE_CLIENT_SECRET`
-
-With GitHub CLI authenticated for `Rynaro/jin`, set them without putting either
-value in shell history:
-
-```sh
-(
-  set -eu
-  JIN_OAUTH_JSON="/absolute/path/outside/jin/publisher-desktop-client.json"
-  test -r "$JIN_OAUTH_JSON"
-  publisher_client_id="$(jq -er '.installed.client_id | strings | select(length > 0)' "$JIN_OAUTH_JSON")"
-  publisher_client_secret="$(jq -er '.installed.client_secret | strings | select(length > 0)' "$JIN_OAUTH_JSON")"
-  printf '%s' "$publisher_client_id" | gh secret set JIN_PUBLISHER_GOOGLE_CLIENT_ID --repo Rynaro/jin
-  printf '%s' "$publisher_client_secret" | gh secret set JIN_PUBLISHER_GOOGLE_CLIENT_SECRET --repo Rynaro/jin
-)
-```
-
-The subshell stops before either secret is updated if either JSON field is
-missing or empty; `gh secret set` receives each value on standard input, so no
-value is placed in shell history. Confirm the secrets appear by name in the
-repository's Actions secrets list. In the GitHub web UI, use **Rynaro/jin →
-Settings → Secrets and variables → Actions → Repository secrets → New
-repository secret** for each name. Do not commit the JSON or paste either value
-into a workflow file. A Desktop client is a public client, so embedding its
-metadata does not protect it as a server secret. User access and refresh tokens
-remain confidential and must never enter release secrets, logs, or source
-control. Maintain the prior client during rotation so existing refresh tokens
-can continue to work, and retain the BYO override for self-built and downstream
-packages.
+Follow the standalone [Google publisher setup guide](google-publisher-setup.md)
+for the production project, verification center, production Desktop client,
+and protected GitHub Actions environment. This smoke test remains focused on a
+local testing project and disposable calendar.
 
 ## Advanced BYO OAuth client
 

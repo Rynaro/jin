@@ -1,12 +1,8 @@
 //! Google OAuth client credentials for owner-configured and official builds.
 //!
-//! Priority order:
-//!   1. Owner overrides from `JIN_GOOGLE_CLIENT_ID` / `JIN_GOOGLE_CLIENT_SECRET`
-//!      and the per-vault `[google]` config. Existing per-field override behavior
-//!      is retained for these two owner sources.
-//!   2. The complete publisher-owned Desktop OAuth pair injected into an official
-//!      build with `JIN_PUBLISHER_GOOGLE_CLIENT_ID` and
-//!      `JIN_PUBLISHER_GOOGLE_CLIENT_SECRET` at compile time.
+//! Comfort uses the complete publisher-owned Desktop OAuth pair injected into
+//! an official build. Full sovereign uses owner environment/config credentials.
+//! Existing configurations without an explicit choice retain their owner setup.
 //!
 //! The client secret is non-confidential for Desktop/Installed-app OAuth clients (RFC 8252);
 //! PKCE removes reliance on it. Storing an owner-provided pair in config.toml is
@@ -14,6 +10,28 @@
 //! Desktop-client metadata, but must never contain user access or refresh tokens.
 
 use crate::JinError;
+
+/// Selects which Google OAuth application authorizes this device.
+///
+/// Comfort uses the Jin publisher client compiled into an official build.
+/// Sovereign uses credentials the vault owner supplies. The value is optional
+/// in persisted configuration so configurations created before this choice keep
+/// their established owner-credential behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoogleOAuthMode {
+    Comfort,
+    Sovereign,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct GoogleOAuthModeStatus {
+    pub mode: GoogleOAuthMode,
+    pub publisher_available: bool,
+    pub owner_configured: bool,
+    pub owner_complete: bool,
+    pub mode_locked_by_environment: bool,
+}
 
 /// Resolved OAuth client credentials (client_id + client_secret).
 #[derive(Debug, Clone)]
@@ -65,6 +83,7 @@ impl GoogleCredentials {
         }
         cfg.google.client_id = Some(installed.client_id);
         cfg.google.client_secret = Some(installed.client_secret);
+        cfg.google.oauth_mode = Some(GoogleOAuthMode::Sovereign);
         Ok(())
     }
 
@@ -78,6 +97,33 @@ impl GoogleCredentials {
             option_env!("JIN_PUBLISHER_GOOGLE_CLIENT_SECRET"),
         )
     }
+
+    pub fn mode_status(cfg: &crate::Config) -> GoogleOAuthModeStatus {
+        let environment_configured = nonempty_env("JIN_GOOGLE_CLIENT_ID").is_some()
+            || nonempty_env("JIN_GOOGLE_CLIENT_SECRET").is_some();
+        let owner_configured = environment_configured
+            || nonempty_config_value(&cfg.google.client_id).is_some()
+            || nonempty_config_value(&cfg.google.client_secret).is_some();
+        let owner_complete = nonempty_env("JIN_GOOGLE_CLIENT_ID")
+            .or_else(|| nonempty_config_value(&cfg.google.client_id))
+            .is_some()
+            && nonempty_env("JIN_GOOGLE_CLIENT_SECRET")
+                .or_else(|| nonempty_config_value(&cfg.google.client_secret))
+                .is_some();
+        GoogleOAuthModeStatus {
+            mode: effective_mode(cfg, environment_configured, owner_configured),
+            publisher_available: validate_publisher_pair(
+                option_env!("JIN_PUBLISHER_GOOGLE_CLIENT_ID"),
+                option_env!("JIN_PUBLISHER_GOOGLE_CLIENT_SECRET"),
+            )
+            .ok()
+            .flatten()
+            .is_some(),
+            owner_configured,
+            owner_complete,
+            mode_locked_by_environment: environment_configured,
+        }
+    }
 }
 
 fn resolve_credentials(
@@ -85,32 +131,52 @@ fn resolve_credentials(
     publisher_client_id: Option<&str>,
     publisher_client_secret: Option<&str>,
 ) -> crate::Result<GoogleCredentials> {
+    let environment_configured = nonempty_env("JIN_GOOGLE_CLIENT_ID").is_some()
+        || nonempty_env("JIN_GOOGLE_CLIENT_SECRET").is_some();
     let owner_client_id = nonempty_env("JIN_GOOGLE_CLIENT_ID")
         .or_else(|| nonempty_config_value(&cfg.google.client_id));
     let owner_client_secret = nonempty_env("JIN_GOOGLE_CLIENT_SECRET")
         .or_else(|| nonempty_config_value(&cfg.google.client_secret));
 
-    match (owner_client_id, owner_client_secret) {
-        (Some(client_id), Some(client_secret)) => Ok(GoogleCredentials {
-            client_id,
-            client_secret,
-        }),
-        (Some(_), None) => Err(missing_owner_credential("client_secret")),
-        (None, Some(_)) => Err(missing_owner_credential("client_id")),
-        (None, None) => {
-            match validate_publisher_pair(publisher_client_id, publisher_client_secret)? {
-                Some((client_id, client_secret)) => {
-                    Ok(publisher_credentials(client_id, client_secret))
-                }
-                None => Err(JinError::Auth(
-                    "Google OAuth is not configured for this build. \
-                 Import a Desktop OAuth client JSON in Settings or set \
-                 JIN_GOOGLE_CLIENT_ID and JIN_GOOGLE_CLIENT_SECRET."
-                        .to_string(),
-                )),
-            }
-        }
+    let owner_configured = owner_client_id.is_some() || owner_client_secret.is_some();
+    match effective_mode(cfg, environment_configured, owner_configured) {
+        GoogleOAuthMode::Sovereign => match (owner_client_id, owner_client_secret) {
+            (Some(client_id), Some(client_secret)) => Ok(GoogleCredentials { client_id, client_secret }),
+            (Some(_), None) => Err(missing_owner_credential("client_secret")),
+            (None, Some(_)) => Err(missing_owner_credential("client_id")),
+            (None, None) => Err(JinError::Auth(
+                "Full sovereign Google setup needs a Desktop OAuth client JSON. Switch to Full sovereign mode in Settings and import your client.".to_string(),
+            )),
+        },
+        GoogleOAuthMode::Comfort => match validate_publisher_pair(publisher_client_id, publisher_client_secret)? {
+            Some((client_id, client_secret)) => Ok(publisher_credentials(client_id, client_secret)),
+            None => Err(JinError::Auth(
+                "Jin Connect is not available in this build. Install an official Jin release, or choose Full sovereign mode and import your Desktop OAuth client JSON.".to_string(),
+            )),
+        },
     }
+}
+
+pub fn effective_mode(
+    cfg: &crate::Config,
+    environment_configured: bool,
+    owner_configured: bool,
+) -> GoogleOAuthMode {
+    if environment_configured {
+        return GoogleOAuthMode::Sovereign;
+    }
+    cfg.google.oauth_mode.unwrap_or(if owner_configured {
+        GoogleOAuthMode::Sovereign
+    } else {
+        GoogleOAuthMode::Comfort
+    })
+}
+
+/// Environment credentials are intentionally treated as an explicit sovereign
+/// deployment override. A UI preference must not silently supersede them.
+pub fn owner_environment_configured() -> bool {
+    nonempty_env("JIN_GOOGLE_CLIENT_ID").is_some()
+        || nonempty_env("JIN_GOOGLE_CLIENT_SECRET").is_some()
 }
 
 fn missing_owner_credential(field: &str) -> JinError {
@@ -179,6 +245,7 @@ mod tests {
     fn make_config_with_google(client_id: &str, client_secret: &str) -> crate::Config {
         let mut cfg = crate::Config::new(std::path::PathBuf::from("/tmp/test-jin"));
         cfg.google = GoogleConfig {
+            oauth_mode: None,
             client_id: Some(client_id.to_string()),
             client_secret: Some(client_secret.to_string()),
         };
@@ -214,12 +281,12 @@ mod tests {
         );
         let msg = err.to_string();
         assert!(
-            msg.contains("not configured for this build"),
-            "error should identify the missing build credentials: {msg}"
+            msg.contains("Jin Connect is not available"),
+            "missing publisher state should be clear: {msg}"
         );
         assert!(
-            msg.contains("Import a Desktop OAuth client JSON"),
-            "error should give the Settings recovery path: {msg}"
+            msg.contains("Full sovereign mode"),
+            "error should name the available recovery: {msg}"
         );
     }
 
@@ -242,6 +309,37 @@ mod tests {
             assert_eq!(credentials.client_secret, "publisher-client-secret");
             assert!(config.google.client_id.is_none());
             assert!(config.google.client_secret.is_none());
+        });
+    }
+
+    #[test]
+    fn fresh_config_defaults_to_comfort_and_ignores_saved_owner_client() {
+        with_no_owner_environment(|| {
+            let mut config =
+                make_config_with_google("owner.apps.googleusercontent.com", "owner-client-secret");
+            config.google.oauth_mode = Some(GoogleOAuthMode::Comfort);
+            let error = resolve_credentials(&config, None, None)
+                .expect_err("comfort must not silently use a saved owner client");
+            assert!(error.to_string().contains("Jin Connect is not available"));
+        });
+    }
+
+    #[test]
+    fn legacy_owner_configuration_remains_sovereign() {
+        with_no_owner_environment(|| {
+            let config =
+                make_config_with_google("owner.apps.googleusercontent.com", "owner-client-secret");
+            assert_eq!(
+                GoogleCredentials::mode_status(&config).mode,
+                GoogleOAuthMode::Sovereign
+            );
+            let credentials = resolve_credentials(
+                &config,
+                Some("publisher.apps.googleusercontent.com"),
+                Some("publisher-client-secret"),
+            )
+            .expect("legacy owner pair should remain usable");
+            assert_eq!(credentials.client_id, "owner.apps.googleusercontent.com");
         });
     }
 
@@ -328,6 +426,22 @@ mod tests {
             }
             assert!(config.google.client_id.is_none());
             assert!(config.google.client_secret.is_none());
+        });
+    }
+
+    #[test]
+    fn official_build_compiles_a_publisher_oauth_fallback() {
+        if std::env::var_os("JIN_TEST_EXPECT_PUBLISHER_OAUTH").is_none() {
+            return;
+        }
+        with_no_owner_environment(|| {
+            let config = crate::Config::new(std::path::PathBuf::from("/tmp/fresh-jin"));
+            let credentials = GoogleCredentials::load(&config)
+                .expect("the requested publisher compile-time pair must resolve on a fresh root");
+            assert!(credentials
+                .client_id
+                .ends_with(".apps.googleusercontent.com"));
+            assert!(!credentials.client_secret.trim().is_empty());
         });
     }
 

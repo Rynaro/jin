@@ -7,7 +7,7 @@ interface FixtureBridge {
   invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 }
 
-function freshBridge(scenario?: 'fresh-unconfigured' | 'import-cancel' | 'import-invalid'): FixtureBridge {
+function freshBridge(scenario?: 'fresh-unconfigured' | 'import-cancel' | 'import-invalid' | 'private-comfort'): FixtureBridge {
   const source = readFileSync(
     fileURLToPath(new URL('../../tools/tauri-fixture-init.js', import.meta.url)),
     'utf8',
@@ -28,6 +28,7 @@ describe('Google multi-account acceptance fixture', () => {
     expect(html.match(/>Calendar Accounts</g)).toHaveLength(1);
     expect(html).not.toContain('aria-label="Google Account"');
     expect(html).toContain('Connect Google Calendar');
+    expect(html).toContain('Full sovereign');
     expect(html).toContain('Import Google OAuth client JSON');
     expect(html).toContain('Account name <span class="color-secondary">optional</span>');
     expect(html.indexOf('Connect Google Calendar')).toBeLessThan(html.indexOf('Jin calendar'));
@@ -53,7 +54,17 @@ describe('Google multi-account acceptance fixture', () => {
     const bridge = freshBridge('fresh-unconfigured');
     await expect(bridge.invoke('list_google_accounts')).resolves.toEqual([]);
     await expect(bridge.invoke('google_client_configured')).resolves.toBe(false);
+    await expect(bridge.invoke('google_oauth_mode_status')).resolves.toMatchObject({ mode: 'sovereign', publisher_available: true });
     await expect(bridge.invoke('list_quarantined_sync_operations')).resolves.toEqual([]);
+  });
+
+  it('keeps Comfort honest when a private build lacks Jin Connect and can switch to sovereign setup', async () => {
+    const bridge = freshBridge('private-comfort');
+    await expect(bridge.invoke('google_oauth_mode_status')).resolves.toMatchObject({ mode: 'comfort', publisher_available: false });
+    await expect(bridge.invoke('google_client_configured')).resolves.toBe(false);
+    await expect(bridge.invoke('set_google_oauth_mode', { mode: 'sovereign' })).resolves.toBeUndefined();
+    await expect(bridge.invoke('google_oauth_mode_status')).resolves.toMatchObject({ mode: 'sovereign' });
+    await expect(bridge.invoke('google_client_configured')).resolves.toBe(false);
   });
 
   it('keeps import cancellation and invalid files unconfigured for retry', async () => {

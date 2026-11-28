@@ -39,6 +39,7 @@ use crate::JinError;
 
 const KEYRING_SERVICE: &str = "jin-oauth";
 const KEYRING_USER: &str = "google";
+const MISSING_LOCAL_ACCOUNT_TOKEN: &str = "Google authorization is not present on this device";
 
 fn account_keyring_user(account_id: &GoogleAccountId) -> String {
     format!("google/{}", account_id.as_str())
@@ -532,10 +533,13 @@ pub fn load_tokens_for_account(
     cfg.google_registry.account(account_id)?;
     match detect_backend(root, cfg) {
         StorageBackend::Keyring => {
-            let json = keyring::Entry::new(KEYRING_SERVICE, &account_keyring_user(account_id))
-                .map_err(|e| JinError::Auth(format!("keyring entry: {e}")))?
-                .get_password()
-                .map_err(|e| JinError::Auth(format!("keyring load: {e}")))?;
+            let entry = keyring::Entry::new(KEYRING_SERVICE, &account_keyring_user(account_id))
+                .map_err(|e| JinError::Auth(format!("keyring entry: {e}")))?;
+            let json = match entry.get_password() {
+                Ok(json) => json,
+                Err(keyring::Error::NoEntry) => return Err(missing_local_account_token()),
+                Err(error) => return Err(JinError::Auth(format!("keyring load: {error}"))),
+            };
             serde_json::from_str(&json)
                 .map_err(|e| JinError::Auth(format!("deserialize tokens from keyring: {e}")))
         }
@@ -545,8 +549,42 @@ pub fn load_tokens_for_account(
                     "JIN_TOKEN_PASSPHRASE is required for encrypted token storage".to_string(),
                 )
             })?;
-            EncryptedFileStore::for_account(root, account_id, passphrase)?.load()
+            if cfg.token_backend == "file" {
+                load_encrypted_account_tokens(root, account_id, passphrase)
+            } else {
+                // This is an implicit fallback after the keyring probe failed.
+                // Keep its normal storage error so a broken keyring session is
+                // never shown as a missing per-device authorization.
+                EncryptedFileStore::for_account(root, account_id, passphrase)?.load()
+            }
         }
+    }
+}
+
+/// Returns whether an account-token load failed because this device has no
+/// credential for that account. This deliberately distinguishes an absent
+/// entry from a locked or otherwise unavailable keychain, which must remain an
+/// actionable storage failure rather than being presented as a re-login.
+pub fn is_missing_local_account_token(error: &JinError) -> bool {
+    matches!(error, JinError::Auth(message) if message == MISSING_LOCAL_ACCOUNT_TOKEN)
+}
+
+fn missing_local_account_token() -> JinError {
+    JinError::Auth(MISSING_LOCAL_ACCOUNT_TOKEN.to_string())
+}
+
+fn load_encrypted_account_tokens(
+    root: &Path,
+    account_id: &GoogleAccountId,
+    passphrase: String,
+) -> crate::Result<TokenSet> {
+    let store = EncryptedFileStore::for_account(root, account_id, passphrase)?;
+    match std::fs::metadata(&store.path) {
+        Ok(_) => store.load(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(missing_local_account_token())
+        }
+        Err(error) => Err(JinError::Io(error)),
     }
 }
 
@@ -568,7 +606,7 @@ pub fn load_tokens_for_account_with_passphrase(
     passphrase: &str,
 ) -> crate::Result<TokenSet> {
     cfg.google_registry.account(account_id)?;
-    EncryptedFileStore::for_account(root, account_id, passphrase.to_string())?.load()
+    load_encrypted_account_tokens(root, account_id, passphrase.to_string())
 }
 
 /// Delete only one account's credentials. Cached events and mappings are not
@@ -807,6 +845,32 @@ mod tests {
             backend == StorageBackend::Keyring || backend == StorageBackend::EncryptedFile,
             "detect_backend must return a valid backend"
         );
+    }
+
+    #[test]
+    fn only_explicit_file_backend_classifies_an_absent_account_token_as_local_auth_missing() {
+        let tmp = TempDir::new().unwrap();
+        let mut cfg = crate::Config::new(tmp.path().to_path_buf());
+        cfg.token_backend = "file".to_string();
+        let account_id = cfg.google_registry.add_pending_account("Personal").unwrap();
+
+        let explicit = load_encrypted_account_tokens(
+            tmp.path(),
+            &account_id,
+            "classification-test".to_string(),
+        )
+        .unwrap_err();
+        assert!(is_missing_local_account_token(&explicit));
+
+        let implicit = EncryptedFileStore::for_account(
+            tmp.path(),
+            &account_id,
+            "classification-test".to_string(),
+        )
+        .unwrap()
+        .load()
+        .unwrap_err();
+        assert!(!is_missing_local_account_token(&implicit));
     }
 
     // ── Keyring graceful failure ──────────────────────────────────────────────

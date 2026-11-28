@@ -36,8 +36,8 @@ desktop app and command-line interface use the same Rust core.
   Calendar from **Settings → Calendars & Sync → Connect Google Calendar**.
   Self-built and downstream packages can supply their own OAuth client. Desktop
   reminders run on your device while Jin is open. The [Google Calendar setup
-  guide](docs/google-smoke-test.md) covers the publisher rollout, local pilot,
-  and advanced credential overrides.
+  guide](docs/google-publisher-setup.md) covers production CI. The [local smoke
+  test](docs/google-smoke-test.md) covers the pilot and credential overrides.
 
 ## Download
 
@@ -157,7 +157,8 @@ Your workspace’s Markdown and YAML files are canonical. Jin can rebuild its
 SQLite index from them, and the CLI supports export and import. Optional Google
 Calendar sync in an official desktop release starts with **Connect Google
 Calendar** on first install; when building from source, configure your own
-Google Desktop OAuth client. See the [setup guide](docs/google-smoke-test.md).
+Google Desktop OAuth client. See the [publisher setup guide](docs/google-publisher-setup.md)
+and [local smoke test](docs/google-smoke-test.md).
 Reminders are local to the desktop app and do not sync between devices.
 
 Portable workspaces use generic file synchronizers and do not require provider
@@ -208,7 +209,7 @@ covers packaging.
 | Topic | Where to go |
 | --- | --- |
 | First-run setup | [Getting started with the desktop app](docs/first-time-setup.md) |
-| Calendar connection | [Google Calendar setup and smoke test](docs/google-smoke-test.md) |
+| Calendar connection | [Google publisher setup](docs/google-publisher-setup.md) · [Local smoke test](docs/google-smoke-test.md) |
 | Architecture | [Architecture decisions](docs/adr/) |
 | Testing | [Testing strategy](docs/testing.md) · [GUI testing](docs/gui-testing.md) |
 | Questions or bugs | [GitHub Issues](https://github.com/Rynaro/jin/issues) |

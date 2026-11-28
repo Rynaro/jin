@@ -3,7 +3,7 @@
 //! the SQLite database or access index row types.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use crate::dto::{
     AgendaDto, DanglingEdgeDto, EventDetailCapabilitiesDto, EventDetailDto, EventDto, FolderDto,
@@ -12,6 +12,42 @@ use crate::dto::{
 use crate::index::{self, query, rebuild};
 use crate::store::{fs, history};
 use crate::{Config, JinError, Result};
+
+/// Resolve an index projection path under the root selected for this process.
+/// Current indexes store relative paths. The absolute form is read only for
+/// legacy indexes that still belong to this root, so a corrupt or stale cache
+/// cannot make a read escape into another vault.
+fn canonical_path(root: &Path, indexed_path: &str) -> Result<PathBuf> {
+    let path = Path::new(indexed_path);
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(JinError::Integrity(
+            "derived index contains an unsafe canonical path".to_string(),
+        ));
+    }
+    if path.is_absolute() {
+        return path
+            .starts_with(root)
+            .then(|| path.to_path_buf())
+            .ok_or_else(|| {
+                JinError::Integrity(
+                    "derived index points outside the active vault; reopen Jin to rebuild it"
+                        .to_string(),
+                )
+            });
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, Component::RootDir | Component::Prefix(_)))
+    {
+        return Err(JinError::Integrity(
+            "derived index contains an unsafe canonical path".to_string(),
+        ));
+    }
+    Ok(root.join(path))
+}
 
 pub fn list_capture_review(
     root: &Path,
@@ -95,7 +131,7 @@ pub fn get_note(root: &Path, id: &str) -> Result<NoteDto> {
         .map_err(JinError::Index)?
         .ok_or_else(|| JinError::NotFound(format!("note/{}", id)))?;
     // D3: read body fresh from disk (never from the index — body is not stored there).
-    let note_on_disk = fs::read_note(std::path::Path::new(&row.file_path))?;
+    let note_on_disk = fs::read_note(&canonical_path(root, &row.file_path)?)?;
     let backlinks = query::get_backlinks(&conn, &row.id).map_err(JinError::Index)?;
     let mention_candidates = query::list_notes(&conn, false, None)
         .map_err(JinError::Index)?
@@ -201,7 +237,7 @@ pub fn get_task(root: &Path, id: &str) -> Result<TaskDto> {
         .map_err(JinError::Index)?
         .ok_or_else(|| JinError::NotFound(format!("task/{}", id)))?;
     // D3: read body fresh from disk (never from the index — body is not stored there).
-    let task_on_disk = fs::read_task(std::path::Path::new(&row.file_path))?;
+    let task_on_disk = fs::read_task(&canonical_path(root, &row.file_path)?)?;
     let capture_review = task_on_disk.frontmatter.capture_review.clone();
     let backlinks = query::get_backlinks(&conn, &row.id).map_err(JinError::Index)?;
     let mut dto = TaskDto::from_row(&row)
@@ -230,21 +266,23 @@ pub fn list_events(root: &Path, include_deleted: bool) -> Result<Vec<EventDto>> 
     let rows = query::list_events(&conn, include_deleted).map_err(JinError::Index)?;
     let sync_conn = crate::sync::state::open_sync_db(&cfg.sync_dir()).ok();
     rows.iter()
-        .filter_map(|row| match fs::read_event(Path::new(&row.file_path)) {
-            Ok(event)
-                if event.frontmatter.source == crate::model::event::EventSource::Google
-                    && !event.frontmatter.recurrence.is_empty()
-                    && event.frontmatter.recurring_event_id.is_none() =>
-            {
-                None
+        .filter_map(|row| {
+            match canonical_path(root, &row.file_path).and_then(|path| fs::read_event(&path)) {
+                Ok(event)
+                    if event.frontmatter.source == crate::model::event::EventSource::Google
+                        && !event.frontmatter.recurrence.is_empty()
+                        && event.frontmatter.recurring_event_id.is_none() =>
+                {
+                    None
+                }
+                Ok(event) => Some(Ok(with_event_sync_context(
+                    EventDto::from_model(&event),
+                    &cfg,
+                    sync_conn.as_ref(),
+                    &row.id,
+                ))),
+                Err(error) => Some(Err(error)),
             }
-            Ok(event) => Some(Ok(with_event_sync_context(
-                EventDto::from_model(&event),
-                &cfg,
-                sync_conn.as_ref(),
-                &row.id,
-            ))),
-            Err(error) => Some(Err(error)),
         })
         .collect()
 }
@@ -257,7 +295,7 @@ pub fn get_event(root: &Path, id: &str) -> Result<EventDto> {
         .map_err(JinError::Index)?
         .ok_or_else(|| JinError::NotFound(format!("event/{}", id)))?;
     let backlinks = query::get_backlinks(&conn, &row.id).map_err(JinError::Index)?;
-    let event = fs::read_event(Path::new(&row.file_path))?;
+    let event = fs::read_event(&canonical_path(root, &row.file_path)?)?;
     let sync_conn = crate::sync::state::open_sync_db(&cfg.sync_dir()).ok();
     Ok(with_event_sync_context(
         EventDto::from_model(&event).with_backlinks(&backlinks),
@@ -283,7 +321,7 @@ pub fn get_event_detail(root: &Path, id: &str) -> Result<EventDetailDto> {
                 .map_err(JinError::Index)?
                 .ok_or_else(|| JinError::NotFound(format!("event/{id}")))?;
             let backlinks = query::get_backlinks(&conn, id).map_err(JinError::Index)?;
-            let bytes = std::fs::read(&row.file_path)?;
+            let bytes = std::fs::read(canonical_path(root, &row.file_path)?)?;
             let event = fs::parse_event_bytes(&bytes)?;
             let capabilities = super::events::event_detail_capabilities_unrecovered(root, &event)?;
             Ok(EventDetailDto {

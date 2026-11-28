@@ -223,6 +223,10 @@ pub fn migrate_singleton_with_failpoint(
             scope == "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
                 || scope == "https://www.googleapis.com/auth/calendar"
         });
+        needs_reauth |= match crate::google::config::GoogleCredentials::load(&config) {
+            Ok(credentials) => tokens.client_id != credentials.client_id,
+            Err(_) => true,
+        };
         if needs_reauth {
             config.google_registry.account_mut(&account_id)?.state =
                 GoogleAccountState::NeedsReauth;

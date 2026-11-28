@@ -2771,52 +2771,76 @@ pub fn reconcile_calendar_invitations(
             == Some(false);
         let explicit_invitation_signal =
             has_attendee_payload || attendees_were_omitted || organizer_declares_external;
-        let ownership = match crate::google::route_ownership::read(&config.events_dir(), event.id())
-        {
-            Ok(Some(ownership))
-                if ownership.provider == crate::google::account::GOOGLE_PROVIDER =>
-            {
-                ownership
-            }
-            Ok(_) => {
-                if !explicit_invitation_signal {
-                    center.clear_invitation_error_aliases(
-                        event.id(),
-                        &[&path_fallback_key, &fallback_key],
+        let mut ownership =
+            match crate::google::route_ownership::read(&config.events_dir(), event.id()) {
+                Ok(Some(ownership))
+                    if ownership.provider == crate::google::account::GOOGLE_PROVIDER =>
+                {
+                    ownership
+                }
+                Ok(_) => {
+                    if !explicit_invitation_signal {
+                        center.clear_invitation_error_aliases(
+                            event.id(),
+                            &[&path_fallback_key, &fallback_key],
+                        )?;
+                        continue;
+                    }
+                    incomplete_sources.insert(event.id().to_string());
+                    record_reconcile_error(
+                        &mut center,
+                        &mut report,
+                        &fallback_key,
+                        "route_missing",
+                        "Google invitation is missing exact route ownership",
+                        now,
                     )?;
                     continue;
                 }
-                incomplete_sources.insert(event.id().to_string());
-                record_reconcile_error(
-                    &mut center,
-                    &mut report,
-                    &fallback_key,
-                    "route_missing",
-                    "Google invitation is missing exact route ownership",
-                    now,
-                )?;
-                continue;
-            }
+                Err(error) => {
+                    if !explicit_invitation_signal {
+                        center.clear_invitation_error_aliases(
+                            event.id(),
+                            &[&path_fallback_key, &fallback_key],
+                        )?;
+                        continue;
+                    }
+                    incomplete_sources.insert(event.id().to_string());
+                    record_reconcile_error(
+                        &mut center,
+                        &mut report,
+                        &fallback_key,
+                        "route_invalid",
+                        &error.to_string(),
+                        now,
+                    )?;
+                    continue;
+                }
+            };
+        // Sidecars in a portable vault deliberately contain no device-local
+        // account id. Rebind the verified issuer+subject/calendar route to
+        // this Mac before consulting its local sync database or credentials.
+        match crate::google::route_ownership::resolve_local_binding(
+            &config.events_dir(),
+            event.id(),
+            &config.google_registry,
+        ) {
+            Ok(target) => ownership.account_id = target.account_id,
             Err(error) => {
-                if !explicit_invitation_signal {
-                    center.clear_invitation_error_aliases(
-                        event.id(),
-                        &[&path_fallback_key, &fallback_key],
+                if explicit_invitation_signal {
+                    incomplete_sources.insert(event.id().to_string());
+                    record_reconcile_error(
+                        &mut center,
+                        &mut report,
+                        &fallback_key,
+                        "route_not_authorized",
+                        &error.to_string(),
+                        now,
                     )?;
-                    continue;
                 }
-                incomplete_sources.insert(event.id().to_string());
-                record_reconcile_error(
-                    &mut center,
-                    &mut report,
-                    &fallback_key,
-                    "route_invalid",
-                    &error.to_string(),
-                    now,
-                )?;
                 continue;
             }
-        };
+        }
         let recurrence_key = match invitation_event_recurrence_key(&event) {
             Ok(recurrence_key) => recurrence_key,
             Err(error) => {
@@ -3410,10 +3434,17 @@ fn invitation_recurrence_scopes(
             let mut scopes = vec![InvitationRecurrenceScope::ThisOccurrence];
             if let Some(master_id) = event.frontmatter.master_id.as_deref() {
                 let route = crate::google::route_ownership::read(&config.events_dir(), master_id)?;
+                let master_target = crate::google::route_ownership::resolve_local_binding(
+                    &config.events_dir(),
+                    master_id,
+                    &config.google_registry,
+                );
                 if route.as_ref().is_some_and(|route| {
                     route.provider == crate::google::account::GOOGLE_PROVIDER
-                        && route.account_id == ownership.account_id
                         && route.calendar_id == ownership.calendar_id
+                }) && master_target.as_ref().is_ok_and(|target| {
+                    target.account_id == ownership.account_id
+                        && target.calendar_id == ownership.calendar_id
                 }) {
                     let destination = crate::sync::state::SyncDestination::google(
                         ownership.account_id.as_str().to_string(),
@@ -4138,9 +4169,14 @@ fn invitation_action_snapshot(
                 "Google series master is missing canonical route ownership".to_string(),
             )
         })?;
+    let master_target = crate::google::route_ownership::resolve_local_binding(
+        &config.events_dir(),
+        &master_id,
+        &config.google_registry,
+    )?;
     if ownership.provider != crate::google::account::GOOGLE_PROVIDER
-        || ownership.account_id.as_str() != payload.account_id
-        || ownership.calendar_id != payload.calendar_id
+        || master_target.account_id.as_str() != payload.account_id
+        || master_target.calendar_id != payload.calendar_id
     {
         return Err(JinError::InvalidInput(
             "event belongs to a different provider account/calendar route".to_string(),
@@ -4176,8 +4212,8 @@ fn invitation_action_snapshot(
         return Err(JinError::InvalidInput("self_attendee_changed".to_string()));
     }
     let destination = crate::sync::state::SyncDestination::google(
-        ownership.account_id.as_str().to_string(),
-        ownership.calendar_id.clone(),
+        master_target.account_id.as_str().to_string(),
+        master_target.calendar_id.clone(),
     );
     let sync = crate::sync::state::open_sync_db(&config.sync_dir())?;
     let mapping = crate::sync::state::get_scoped_entry_by_jin_id(

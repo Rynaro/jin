@@ -451,6 +451,14 @@ export interface GoogleAccountDto {
   calendars: GoogleCalendarDto[];
 }
 
+export interface GoogleOAuthModeStatusDto {
+  mode: 'comfort' | 'sovereign';
+  publisher_available: boolean;
+  owner_configured: boolean;
+  owner_complete: boolean;
+  mode_locked_by_environment: boolean;
+}
+
 export interface QuarantinedSyncOperationDto {
   event_title?: string;
   operation_id: string;
@@ -1006,6 +1014,7 @@ export interface FirstRunStateDto {
   status: 'in_progress' | 'completed';
   step: FirstRunStepDto;
   selected_root: string | null;
+  storage_mode?: 'create' | 'create_prepared' | 'unspecified';
 }
 
 export type LaunchStateDto =

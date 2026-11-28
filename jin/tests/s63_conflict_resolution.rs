@@ -32,6 +32,10 @@ fn make_root() -> (TempDir, std::path::PathBuf) {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path().to_path_buf();
     init(&root).unwrap();
+    let mut config = jin_core::Config::load(&root).unwrap();
+    config.google.client_id = Some("test.apps.googleusercontent.com".to_string());
+    config.google.client_secret = Some("test-client-secret".to_string());
+    config.save().unwrap();
     (tmp, root)
 }
 

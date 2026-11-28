@@ -23,6 +23,10 @@ test-data/
 *.swp
 *.swo
 
+# Python bytecode and local interpreter caches
+__pycache__/
+*.py[cod]
+
 # OS
 .DS_Store
 Thumbs.db

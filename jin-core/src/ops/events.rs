@@ -590,9 +590,16 @@ fn collaboration_capabilities(
         .and_then(|organizer| organizer.is_self)
         == Some(true);
     let route = crate::google::route_ownership::read(&cfg.events_dir(), event.id())?;
-    let calendar = route.as_ref().and_then(|route| {
+    let local_target = crate::google::route_ownership::resolve_local(
+        &cfg.events_dir(),
+        event.id(),
+        &cfg.google_registry,
+        false,
+    )
+    .ok();
+    let calendar = local_target.as_ref().and_then(|target| {
         cfg.google_registry.calendars.iter().find(|calendar| {
-            calendar.account_id == route.account_id && calendar.calendar_id == route.calendar_id
+            calendar.account_id == target.account_id && calendar.calendar_id == target.calendar_id
         })
     });
     let writable_route = calendar.is_some_and(|calendar| {
@@ -761,10 +768,16 @@ fn collaboration_capabilities(
 }
 
 fn account_principal_for_event(cfg: &crate::Config, event: &Event) -> Result<Option<String>> {
-    let route = crate::google::route_ownership::read(&cfg.events_dir(), event.id())?;
-    Ok(route.and_then(|route| {
+    let target = crate::google::route_ownership::resolve_local(
+        &cfg.events_dir(),
+        event.id(),
+        &cfg.google_registry,
+        false,
+    )
+    .ok();
+    Ok(target.and_then(|target| {
         cfg.google_registry
-            .account(&route.account_id)
+            .account(&target.account_id)
             .ok()
             .and_then(|account| account.principal.clone())
     }))

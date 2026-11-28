@@ -41,14 +41,14 @@
 import { Controller } from '@hotwired/stimulus';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
-  runSync, exportFiles, appConfig, setStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
-  listGoogleAccounts, addGoogleAccount, connectNewGoogleAccount, importGoogleClientJson, googleClientConfigured, renameGoogleAccount,
+  runSync, exportFiles, appConfig, chooseExistingVaultFolder, switchStoreRoot, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
+  listGoogleAccounts, addGoogleAccount, connectNewGoogleAccount, importGoogleClientJson, googleClientConfigured, googleOAuthModeStatus, setGoogleOAuthMode, renameGoogleAccount,
   connectGoogleAccount, cancelGoogleConnection, disconnectGoogleAccount, refreshGoogleCalendars, setGoogleCalendarEnabled,
   listQuarantinedSyncOperations, reviewQuarantinedSyncOperation, syncCalendarEvent,
   notificationStatus, requestNotificationPermission,
   openNotificationSettings, sendTestNotification,
 } from '../invoke';
-import type { GoogleAccountDto, NotificationStatusDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
+import type { GoogleAccountDto, GoogleOAuthModeStatusDto, NotificationStatusDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
 import { isJinErrorDto, toSyntheticErrorDto } from '../types/error';
 import {
   formatSyncResult, formatCalendarPauseReason,
@@ -140,7 +140,7 @@ export default class SettingsController extends Controller {
     'infoSchemaVersion',
     // Store root (P1 sovereignty)
     'changeStoreFolderBtn',
-    'changeStoreFolderStatus',
+    'changeStoreFolderStatus', 'closeStoreBtn',
     'workspaceStatus', 'workspaceCheckedAt', 'workspaceFileCount', 'workspaceMessage', 'workspaceMode', 'workspaceConflictGuidance',
     'workspaceConflicts', 'workspaceCheckBtn', 'workspaceRefreshBtn', 'workspaceOpenBtn',
     'workspaceActivity', 'workspaceActivitySection',
@@ -161,6 +161,8 @@ export default class SettingsController extends Controller {
     'connectGoogleCalendarBtn',
     'cancelGoogleConnectionBtn',
     'googleAccountsStatus',
+    'googleClientSetupHint',
+    'googleComfortModeBtn', 'googleSovereignModeBtn', 'googleOAuthModeDescription',
     'googleInitialSyncRetryBtn',
     'googleSetupDetails',
     'googleAccountsError',
@@ -205,6 +207,7 @@ export default class SettingsController extends Controller {
 
   declare changeStoreFolderBtnTarget: HTMLButtonElement;
   declare changeStoreFolderStatusTarget: HTMLElement;
+  declare closeStoreBtnTarget: HTMLButtonElement;
 
   declare workspaceStatusTarget: HTMLElement;
   declare workspaceCheckedAtTarget: HTMLElement;
@@ -247,6 +250,14 @@ export default class SettingsController extends Controller {
   declare readonly hasCancelGoogleConnectionBtnTarget: boolean;
   declare googleAccountsStatusTarget: HTMLElement;
   declare readonly hasGoogleAccountsStatusTarget: boolean;
+  declare googleClientSetupHintTarget: HTMLElement;
+  declare readonly hasGoogleClientSetupHintTarget: boolean;
+  declare googleComfortModeBtnTarget: HTMLButtonElement;
+  declare readonly hasGoogleComfortModeBtnTarget: boolean;
+  declare googleSovereignModeBtnTarget: HTMLButtonElement;
+  declare readonly hasGoogleSovereignModeBtnTarget: boolean;
+  declare googleOAuthModeDescriptionTarget: HTMLElement;
+  declare readonly hasGoogleOAuthModeDescriptionTarget: boolean;
   declare googleInitialSyncRetryBtnTarget: HTMLButtonElement;
   declare readonly hasGoogleInitialSyncRetryBtnTarget: boolean;
   declare googleSetupDetailsTarget: HTMLDetailsElement;
@@ -271,6 +282,11 @@ export default class SettingsController extends Controller {
   private notificationOperationGeneration = 0;
   private notificationActiveOperations = 0;
   private googleConnectionBusy = false;
+  private googleOAuthModeChanging = false;
+  private googleConnectionCheckingCredentials = false;
+  private googleClientImporting = false;
+  private googleClientConfiguredState: boolean | null = null;
+  private googleOAuthMode: GoogleOAuthModeStatusDto | null = null;
   private pendingGoogleReconnectId: string | null = null;
   private googleConnectionAttemptId: string | null = null;
   private googleConnectionGeneration = 0;
@@ -647,8 +663,39 @@ export default class SettingsController extends Controller {
     await this.beginGoogleConnection(alias || undefined, null);
   }
 
-  private async beginGoogleConnection(alias: string | undefined, accountId: string | null): Promise<void> {
-    if (this.googleConnectionBusy || this.googleConnectionCancelling) return;
+  async selectGoogleComfortMode(): Promise<void> {
+    await this.changeGoogleOAuthMode('comfort');
+  }
+
+  async selectGoogleSovereignMode(): Promise<void> {
+    await this.changeGoogleOAuthMode('sovereign');
+  }
+
+  private async changeGoogleOAuthMode(mode: 'comfort' | 'sovereign'): Promise<void> {
+    if (this.googleConnectionBusy || this.googleOAuthModeChanging || this.googleConnectionCancelling || this.googleOAuthMode?.mode_locked_by_environment) return;
+    if (this.googleOAuthMode?.mode === mode) return;
+    this.googleOAuthModeChanging = true;
+    this.setGoogleConnectionBusy(this.googleConnectionBusy);
+    try {
+      await setGoogleOAuthMode(mode);
+      await this.loadGoogleAccounts();
+      this.showGoogleAccountsStatus(mode === 'comfort'
+        ? 'Comfort mode selected. Reconnect any existing Google accounts to use Jin Connect.'
+        : 'Full sovereign mode selected. Reconnect any existing Google accounts after importing your client.');
+    } catch (error: unknown) {
+      this.showGoogleAccountsError(isJinErrorDto(error) ? error.message : toSyntheticErrorDto(error, 'Could not change Google connection mode.').message);
+    } finally {
+      this.googleOAuthModeChanging = false;
+      this.setGoogleConnectionBusy(this.googleConnectionBusy);
+    }
+  }
+
+  private async beginGoogleConnection(
+    alias: string | undefined,
+    accountId: string | null,
+    clientWasJustImported = false,
+  ): Promise<void> {
+    if (this.googleConnectionBusy || this.googleOAuthModeChanging || this.googleConnectionCancelling) return;
     const generation = ++this.googleConnectionGeneration;
     const attemptId = crypto.randomUUID();
     this.googleConnectionBusy = true;
@@ -657,22 +704,43 @@ export default class SettingsController extends Controller {
     this.pendingGoogleReconnectId = accountId;
     this.googleInitialPullAttemptId = attemptId;
     this.googleInitialPullResult = null;
+    this.googleConnectionCheckingCredentials = !clientWasJustImported;
     this.setGoogleConnectionBusy(true);
     this.showGoogleAccountsError('');
     this.showGoogleAccountsStatus('');
     try {
-      const configured = await googleClientConfigured();
+      const mode = this.googleOAuthMode ?? await googleOAuthModeStatus();
+      this.setGoogleOAuthModeState(mode);
+      const configured = clientWasJustImported || await googleClientConfigured();
       if (!this.isCurrentGoogleConnection(generation, attemptId)) return;
+      this.googleConnectionCheckingCredentials = false;
+      this.setGoogleClientConfiguredState(configured);
       if (!configured) {
+        if (mode.mode_locked_by_environment) {
+          this.showGoogleAccountsError(mode.owner_complete
+            ? 'Google credentials are controlled by this launch environment. Connect with the configured account, or restart without those environment values to choose a mode.'
+            : 'Google environment credentials are incomplete. Set both JIN_GOOGLE_CLIENT_ID and JIN_GOOGLE_CLIENT_SECRET, or restart without them before choosing a connection mode.');
+          return;
+        }
+        if (mode.mode !== 'sovereign') {
+          this.googleConnectionBusy = false;
+          this.googleConnectionAttemptId = null;
+          this.googleInitialPullAttemptId = null;
+          this.setGoogleConnectionBusy(false);
+          this.showGoogleAccountsError('Jin Connect is not available in this build. Select Full sovereign mode to use your own Google OAuth client.');
+          return;
+        }
         if (this.hasGoogleSetupDetailsTarget) {
           this.googleSetupDetailsTarget.open = true;
-          this.googleSetupDetailsTarget.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
         }
-        this.showGoogleAccountsStatus(accountId
-          ? 'Set up Google access, then import the Desktop OAuth client JSON to reconnect this account.'
-          : 'Set up Google access, then import the Desktop OAuth client JSON to connect.');
+        this.googleConnectionBusy = false;
+        this.googleConnectionAttemptId = null;
+        this.googleInitialPullAttemptId = null;
+        this.setGoogleConnectionBusy(false);
+        await this.chooseGoogleClientJson(alias, accountId);
         return;
       }
+      this.setGoogleConnectionBusy(true);
       this.showGoogleAccountsStatus('Complete Google sign-in in your system browser. Jin will finish connecting when you return.');
       this.googleConnectionBrowserStarted = true;
       const accounts = accountId
@@ -686,13 +754,15 @@ export default class SettingsController extends Controller {
       this.pendingGoogleReconnectId = null;
     } catch (error: unknown) {
       if (!this.isCurrentGoogleConnection(generation, attemptId)) return;
-      await this.loadGoogleAccounts();
+      this.pendingGoogleReconnectId = null;
+      await this.loadGoogleAccounts(true);
       if (!this.isCurrentGoogleConnection(generation, attemptId)) return;
       this.showGoogleAccountsStatus('');
       this.showGoogleAccountsError(isJinErrorDto(error) ? error.message : toSyntheticErrorDto(error, 'Could not connect Google Calendar.').message);
     } finally {
       if (!this.isCurrentGoogleConnection(generation, attemptId)) return;
       this.googleConnectionBusy = false;
+      this.googleConnectionCheckingCredentials = false;
       this.googleConnectionAttemptId = null;
       this.googleConnectionBrowserStarted = false;
       this.setGoogleConnectionBusy(false);
@@ -735,6 +805,8 @@ export default class SettingsController extends Controller {
   private finishGoogleConnectionCancellation(): void {
     ++this.googleConnectionGeneration;
     this.googleConnectionBusy = false;
+    this.googleConnectionCheckingCredentials = false;
+    this.googleClientImporting = false;
     this.googleConnectionAttemptId = null;
     this.googleConnectionBrowserStarted = false;
     this.pendingGoogleReconnectId = null;
@@ -750,8 +822,17 @@ export default class SettingsController extends Controller {
   }
 
   async importGoogleClientJson(): Promise<void> {
+    await this.chooseGoogleClientJson(
+      this.hasGoogleAccountAliasInputTarget ? this.googleAccountAliasInputTarget.value.trim() || undefined : undefined,
+      this.pendingGoogleReconnectId,
+    );
+  }
+
+  private async chooseGoogleClientJson(alias: string | undefined, accountId: string | null): Promise<void> {
     if (this.googleConnectionBusy || this.googleConnectionCancelling) return;
     this.googleConnectionBusy = true;
+    this.googleClientImporting = true;
+    this.pendingGoogleReconnectId = accountId;
     this.setGoogleConnectionBusy(true);
     this.showGoogleAccountsError('');
     this.showGoogleAccountsStatus('');
@@ -759,45 +840,60 @@ export default class SettingsController extends Controller {
     try {
       const imported = await importGoogleClientJson();
       if (imported) {
+        this.setGoogleClientConfiguredState(true);
         if (this.hasGoogleSetupDetailsTarget) this.googleSetupDetailsTarget.open = false;
         this.googleConnectionBusy = false;
+        this.googleClientImporting = false;
         this.setGoogleConnectionBusy(false);
         handingOffToGoogleConnection = true;
-        await this.beginGoogleConnection(
-          this.hasGoogleAccountAliasInputTarget ? this.googleAccountAliasInputTarget.value.trim() || undefined : undefined,
-          this.pendingGoogleReconnectId,
-        );
+        await this.beginGoogleConnection(alias, accountId, true);
       } else {
+        ++this.googleConnectionGeneration;
         this.showGoogleAccountsStatus('Google OAuth client import was cancelled. Your account was not changed.');
       }
     } catch (error: unknown) {
+      ++this.googleConnectionGeneration;
       this.showGoogleAccountsStatus('');
       this.showGoogleAccountsError(isJinErrorDto(error) ? error.message : toSyntheticErrorDto(error, 'Could not import the Google OAuth client JSON.').message);
     } finally {
       if (!handingOffToGoogleConnection) {
         this.googleConnectionBusy = false;
+        this.googleClientImporting = false;
         this.setGoogleConnectionBusy(false);
       }
     }
   }
 
   private setGoogleConnectionBusy(busy: boolean): void {
+    const controlsBusy = busy || this.googleOAuthModeChanging;
+    const modeControlsDisabled = controlsBusy || this.googleConnectionCancelling || this.googleOAuthMode?.mode_locked_by_environment === true;
+    if (this.hasGoogleComfortModeBtnTarget) this.googleComfortModeBtnTarget.disabled = modeControlsDisabled;
+    if (this.hasGoogleSovereignModeBtnTarget) this.googleSovereignModeBtnTarget.disabled = modeControlsDisabled;
     if (this.hasConnectGoogleCalendarBtnTarget) {
-      this.connectGoogleCalendarBtnTarget.disabled = busy || this.googleConnectionCancelling;
+      const comfortUnavailable = this.googleOAuthMode?.mode === 'comfort' && !this.googleOAuthMode.publisher_available;
+      this.connectGoogleCalendarBtnTarget.disabled = controlsBusy || this.googleConnectionCancelling || comfortUnavailable;
       this.connectGoogleCalendarBtnTarget.textContent = this.googleConnectionCancelling
         ? 'Cancelling Google sign-in…'
-        : busy
-          ? 'Opening Google sign-in…'
-          : 'Connect Google Calendar';
+        : this.googleOAuthModeChanging
+          ? 'Changing Google connection mode…'
+          : this.googleClientImporting || (!busy && this.googleOAuthMode?.mode === 'sovereign' && this.googleClientConfiguredState === false)
+          ? 'Choose Google client JSON…'
+          : this.googleConnectionCheckingCredentials
+            ? 'Checking Google setup…'
+            : busy
+              ? 'Opening Google sign-in…'
+              : this.googleOAuthMode?.mode === 'comfort'
+                ? comfortUnavailable ? 'Jin Connect unavailable' : 'Connect with Jin'
+                : 'Connect Google Calendar';
     }
     if (this.hasCancelGoogleConnectionBtnTarget) {
-      const canCancel = busy && this.googleConnectionAttemptId !== null;
+      const canCancel = busy && this.googleConnectionAttemptId !== null && !this.googleClientImporting;
       this.cancelGoogleConnectionBtnTarget.hidden = !canCancel;
       this.cancelGoogleConnectionBtnTarget.classList.toggle('hidden', !canCancel);
       this.cancelGoogleConnectionBtnTarget.disabled = this.googleConnectionCancelling;
     }
     if (this.hasGoogleAccountsListTarget) {
-      const disabled = busy || this.googleConnectionCancelling;
+      const disabled = controlsBusy || this.googleConnectionCancelling;
       this.googleAccountsListTarget
         .querySelectorAll<HTMLButtonElement>('button[data-google-account-connect]')
         .forEach(button => { button.disabled = disabled; });
@@ -822,13 +918,56 @@ export default class SettingsController extends Controller {
     }
   }
 
-  private async loadGoogleAccounts(): Promise<void> {
+  private async loadGoogleAccounts(allowDuringConnection = false): Promise<void> {
+    const refreshGeneration = this.googleConnectionGeneration;
     try {
-      this.renderGoogleAccounts(await listGoogleAccounts());
+      const [accounts, mode, configured] = await Promise.all([
+        listGoogleAccounts(), googleOAuthModeStatus(), googleClientConfigured(),
+      ]);
+      if ((!allowDuringConnection && (this.googleConnectionBusy || this.googleConnectionCancelling))
+        || refreshGeneration !== this.googleConnectionGeneration) return;
+      this.renderGoogleAccounts(accounts);
       this.showGoogleAccountsError('');
-      if (this.hasGoogleSetupDetailsTarget) this.googleSetupDetailsTarget.hidden = await googleClientConfigured();
+      this.setGoogleOAuthModeState(mode);
+      this.setGoogleClientConfiguredState(configured);
     } catch (error: unknown) {
+      if ((!allowDuringConnection && (this.googleConnectionBusy || this.googleConnectionCancelling))
+        || refreshGeneration !== this.googleConnectionGeneration) return;
       this.showGoogleAccountsError(isJinErrorDto(error) ? error.message : toSyntheticErrorDto(error, 'Could not load accounts.').message);
+    }
+  }
+
+  private setGoogleClientConfiguredState(configured: boolean): void {
+    this.googleClientConfiguredState = configured;
+    const sovereign = this.googleOAuthMode?.mode === 'sovereign';
+    if (this.hasGoogleSetupDetailsTarget) this.googleSetupDetailsTarget.hidden = !sovereign;
+    if (this.hasGoogleClientSetupHintTarget) {
+      this.googleClientSetupHintTarget.hidden = !sovereign || configured;
+      this.googleClientSetupHintTarget.classList.toggle('hidden', !sovereign || configured);
+    }
+    this.setGoogleConnectionBusy(this.googleConnectionBusy);
+  }
+
+  private setGoogleOAuthModeState(mode: GoogleOAuthModeStatusDto): void {
+    this.googleOAuthMode = mode;
+    if (this.hasGoogleComfortModeBtnTarget) {
+      this.googleComfortModeBtnTarget.setAttribute('aria-pressed', String(mode.mode === 'comfort'));
+      this.googleComfortModeBtnTarget.disabled = mode.mode_locked_by_environment || this.googleConnectionBusy || this.googleConnectionCancelling;
+    }
+    if (this.hasGoogleSovereignModeBtnTarget) {
+      this.googleSovereignModeBtnTarget.setAttribute('aria-pressed', String(mode.mode === 'sovereign'));
+      this.googleSovereignModeBtnTarget.disabled = mode.mode_locked_by_environment || this.googleConnectionBusy || this.googleConnectionCancelling;
+    }
+    if (this.hasGoogleOAuthModeDescriptionTarget) {
+      this.googleOAuthModeDescriptionTarget.textContent = mode.mode_locked_by_environment
+        ? mode.owner_complete
+          ? 'This launch uses Google credentials supplied by its environment.'
+          : 'This launch has incomplete Google environment credentials. Set both values or remove them before choosing a connection mode.'
+        : mode.mode === 'comfort'
+          ? mode.publisher_available
+            ? 'Connect with Jin’s Google app in your browser.'
+            : 'Jin Connect is unavailable in this private build. Choose Full sovereign to use your own Google OAuth app.'
+          : 'Use your own Google Cloud Desktop OAuth app. Your client stays on this device.';
     }
   }
 
@@ -918,7 +1057,7 @@ export default class SettingsController extends Controller {
       heading.appendChild(alias);
       const state = document.createElement('span');
       state.className = 'auth-status-pill jin-badge';
-      state.textContent = account.state === 'needs_reauth' ? 'Access expired · reconnect required' : account.state.replace('_', ' ');
+      state.textContent = account.state === 'needs_reauth' ? 'Reconnect on this device' : account.state.replace('_', ' ');
       state.dataset.state = account.state;
       heading.appendChild(state);
       card.appendChild(heading);
@@ -931,7 +1070,7 @@ export default class SettingsController extends Controller {
       if (account.state === 'needs_reauth') {
         const recovery = document.createElement('p');
         recovery.className = 'text-callout';
-        recovery.textContent = 'Calendar sync is paused. Reconnect your Google account, then review any changes awaiting approval below.';
+        recovery.textContent = 'Calendar sync is paused on this device. Reconnect this account here, then review any changes awaiting approval below.';
         card.appendChild(recovery);
       }
 
@@ -976,8 +1115,10 @@ export default class SettingsController extends Controller {
       connect.className = 'btn-primary tap-target';
       connect.textContent = account.state === 'pending'
         ? 'Retry'
-        : account.state === 'connected' || account.state === 'needs_reauth'
-          ? 'Reconnect'
+        : account.state === 'needs_reauth'
+          ? 'Reconnect on this device'
+          : account.state === 'connected'
+            ? 'Reconnect'
           : 'Connect';
       connect.dataset.googleAccountConnect = account.id;
       connect.disabled = this.googleConnectionBusy || this.googleConnectionCancelling;
@@ -1336,42 +1477,49 @@ export default class SettingsController extends Controller {
   // ── Store root (P1 sovereignty) ───────────────────────────────────────────
 
   /**
-   * changeStoreFolder — opens a native folder picker (tauri-plugin-dialog),
-   * persists the selected path via set_store_root, and displays a confirmation.
-   *
-   * The change takes effect on the next application launch (restart required).
+   * Switch to an initialized vault after the native picker returns a folder.
    */
   async changeStoreFolder(): Promise<void> {
     const btn = this.changeStoreFolderBtnTarget;
+    const closeBtn = this.closeStoreBtnTarget;
     const status = this.changeStoreFolderStatusTarget;
     btn.disabled = true;
+    closeBtn.disabled = true;
     status.textContent = '';
     status.removeAttribute('data-store-status');
 
     try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        directory: true,
-        multiple: false,
-        title: 'Choose Jin store folder',
-      });
-
-      if (!selected) {
-        // User cancelled — restore button.
+      const path = await chooseExistingVaultFolder();
+      if (!path) {
         btn.disabled = false;
+        closeBtn.disabled = false;
         return;
       }
-
-      const path = typeof selected === 'string' ? selected : (selected as string[])[0];
-      await setStoreRoot(path);
-      status.textContent = `Store folder set to "${path}". Restart the app to apply.`;
+      status.textContent = 'Switching vault…';
       status.setAttribute('data-store-status', 'saved');
+      await switchStoreRoot(path);
     } catch (err: unknown) {
       const message = isJinErrorDto(err) ? err.message : 'Could not change store folder.';
       status.textContent = message;
       status.setAttribute('data-store-status', 'error');
-    } finally {
       btn.disabled = false;
+      closeBtn.disabled = false;
+    }
+  }
+
+  async closeStore(): Promise<void> {
+    const status = this.changeStoreFolderStatusTarget;
+    this.closeStoreBtnTarget.disabled = true;
+    this.changeStoreFolderBtnTarget.disabled = true;
+    status.textContent = 'Closing this vault and returning to setup…';
+    status.setAttribute('data-store-status', 'saved');
+    try {
+      await closeStoreRoot();
+    } catch (err: unknown) {
+      status.textContent = isJinErrorDto(err) ? err.message : 'Could not close this vault.';
+      status.setAttribute('data-store-status', 'error');
+      this.closeStoreBtnTarget.disabled = false;
+      this.changeStoreFolderBtnTarget.disabled = false;
     }
   }
 

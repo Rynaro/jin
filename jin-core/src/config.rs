@@ -130,6 +130,9 @@ struct PortableWorkspace {
 /// the executable. Per-vault values remain a self-hosted override.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct GoogleConfig {
+    /// Explicit OAuth application choice. Missing values retain pre-mode owner credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_mode: Option<crate::google::config::GoogleOAuthMode>,
     /// OAuth client ID (ends in .apps.googleusercontent.com)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,

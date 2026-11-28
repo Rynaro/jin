@@ -11,6 +11,21 @@ use crate::{JinError, Result};
 
 use super::schema;
 
+/// Keep the derived index portable across a vault move. Canonical paths always
+/// originate below `root`, and consumers resolve this stored relative path from
+/// the root selected for the current Jin process.
+fn projection_path(root: &Path, path: &Path) -> Result<String> {
+    path.strip_prefix(root)
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|_| {
+            JinError::Integrity(format!(
+                "canonical path {} is outside vault {}",
+                path.display(),
+                root.display()
+            ))
+        })
+}
+
 /// Rebuild the entire index from `root`. Wipes and repopulates all tables.
 pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
     // Run before the destructive rebuild transaction. A cloud conflict copy
@@ -83,7 +98,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
                     fm.archived_at.map(|d| d.to_rfc3339()),
                     fm.created.to_rfc3339(),
                     fm.updated.to_rfc3339(),
-                    path.to_string_lossy().as_ref(),
+                    projection_path(root, path)?,
                 ],
             )
             .map_err(JinError::Index)?;
@@ -107,7 +122,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
             tx.execute(
                 "INSERT OR REPLACE INTO tags (slug, name, color, file_path)
                  VALUES (?1, ?2, ?3, ?4)",
-                params![fm.slug, fm.name, fm.color, path.to_string_lossy().as_ref(),],
+                params![fm.slug, fm.name, fm.color, projection_path(root, path)?,],
             )
             .map_err(JinError::Index)?;
         }
@@ -146,7 +161,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
                     note.frontmatter.updated.to_rfc3339(),
                     note.frontmatter.deleted_at.map(|d| d.to_rfc3339()),
                     tags_json,
-                    path.to_string_lossy().as_ref(),
+                    projection_path(root, path)?,
                     excerpt,
                     folder_path,
                     capture_review_state,
@@ -218,7 +233,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
                     task.frontmatter.deleted_at.map(|d| d.to_rfc3339()),
                     task.frontmatter.created.to_rfc3339(),
                     task.frontmatter.updated.to_rfc3339(),
-                    path.to_string_lossy().as_ref(),
+                    projection_path(root, path)?,
                     task.frontmatter.section_id,
                     tags_json,
                     task.frontmatter.position,
@@ -312,7 +327,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
                     fm.authority.to_string(),
                     fm.calendar_id,
                     fm.derived_from,
-                    path.to_string_lossy().as_ref(),
+                    projection_path(root, path)?,
                     start_utc,
                 ],
             )

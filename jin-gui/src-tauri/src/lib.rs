@@ -196,6 +196,8 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::google_accounts::cancel_google_connection,
             commands::google_accounts::import_google_client_json,
             commands::google_accounts::google_client_configured,
+            commands::google_accounts::google_oauth_mode_status,
+            commands::google_accounts::set_google_oauth_mode,
             commands::google_accounts::connect_google_account,
             commands::google_accounts::rename_google_account,
             commands::google_accounts::disconnect_google_account,
@@ -216,11 +218,16 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             // Store root (P1 sovereignty — user controls store location)
             commands::store_root::set_store_root,
             commands::store_root::get_store_root,
+            commands::store_root::switch_store_root,
+            commands::store_root::close_store_root,
             // First-run setup. These commands are the only bridge surface used
             // before an initialized root exists.
             commands::first_run::get_launch_state,
             commands::first_run::choose_first_run_root,
+            commands::first_run::choose_existing_vault_folder,
             commands::first_run::select_first_run_root,
+            commands::first_run::select_new_vault,
+            commands::first_run::attach_existing_vault,
             commands::first_run::save_first_run_step,
             commands::first_run::complete_first_run,
             commands::first_run::recover_store_root,

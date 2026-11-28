@@ -18,6 +18,11 @@ fn init_root() -> TempDir {
 #[test]
 fn google_client_import_is_local_validated_and_does_not_replace_existing_configuration() {
     let root = init_root();
+    jin_core::ops::google_accounts::set_oauth_mode(
+        root.path(),
+        jin_core::google::config::GoogleOAuthMode::Sovereign,
+    )
+    .expect("opt into sovereign mode");
     let valid = root.path().join("desktop-client.json");
     std::fs::write(
         &valid,
@@ -58,6 +63,11 @@ fn google_client_import_is_local_validated_and_does_not_replace_existing_configu
 #[test]
 fn invalid_google_client_import_keeps_vault_configuration_unchanged() {
     let root = init_root();
+    jin_core::ops::google_accounts::set_oauth_mode(
+        root.path(),
+        jin_core::google::config::GoogleOAuthMode::Sovereign,
+    )
+    .expect("opt into sovereign mode");
     let invalid = root.path().join("not-a-client.json");
     std::fs::write(&invalid, r#"{"web": {}}"#).expect("write invalid fixture");
 
@@ -70,6 +80,24 @@ fn invalid_google_client_import_keeps_vault_configuration_unchanged() {
     assert!(config.google.client_id.is_none());
     assert!(config.google.client_secret.is_none());
     assert!(config.google_registry.accounts.is_empty());
+}
+
+#[test]
+fn comfort_mode_refuses_owner_client_import() {
+    let root = init_root();
+    let client = root.path().join("desktop-client.json");
+    std::fs::write(
+        &client,
+        r#"{"installed":{"client_id":"desktop.apps.googleusercontent.com","client_secret":"desktop-secret"}}"#,
+    )
+    .expect("write fixture OAuth client");
+
+    let error =
+        jin_gui::commands::google_accounts::import_google_client_json_fn(root.path(), &client)
+            .expect_err("Comfort must not silently enter sovereign setup");
+    assert!(error.message.contains("Full sovereign"));
+    let config = jin_core::Config::load(root.path()).expect("load untouched config");
+    assert!(config.google.client_id.is_none());
 }
 
 fn create_workflow_list(root: &std::path::Path, name: &str, kind: &str) -> jin_core::dto::ListDto {

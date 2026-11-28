@@ -7,9 +7,9 @@ use crate::{JinError, Result};
 /// existing data (only creates missing dirs/files).
 ///
 /// K1: On every call, opens the index and applies the schema (which includes the
-/// idempotent ALTER for the `excerpt` column, D5 R1).  When the index schema
-/// sentinel is absent or outdated, runs a full rebuild to populate new columns
-/// (e.g. `excerpt`) for pre-existing notes (one-time, version-gated).
+/// idempotent ALTER for the `excerpt` column, D5 R1). When the schema sentinel
+/// is absent or outdated, or the derived rows still point at a prior vault
+/// location, rebuild the projection from canonical files.
 pub fn init(root: &Path) -> Result<Config> {
     if Config::is_portable_workspace(root) {
         return init_portable(root);
@@ -17,7 +17,7 @@ pub fn init(root: &Path) -> Result<Config> {
     if Config::config_path(root).exists() {
         let cfg = Config::load(root)?;
         // K1: schema apply + version-gated one-time rebuild.
-        version_gate_rebuild(root, &cfg)?;
+        version_gate_rebuild(root, &cfg, false)?;
         return Ok(cfg);
     }
 
@@ -47,9 +47,29 @@ pub fn init(root: &Path) -> Result<Config> {
     }
 
     // K1: set initial version sentinel on fresh index (no rebuild needed — empty).
-    version_gate_rebuild(root, &config)?;
+    version_gate_rebuild(root, &config, false)?;
 
     Ok(config)
+}
+
+/// Open and prepare an initialized vault without creating one when sync has
+/// not supplied the selected vault's metadata yet.
+pub fn init_existing(root: &Path) -> Result<Config> {
+    if Config::is_portable_workspace(root) {
+        return init_portable(root);
+    }
+    if Config::config_path(root).exists() {
+        let config = Config::load(root)?;
+        // Legacy vaults keep their derived index beside canonical files. A
+        // current schema sentinel from another device says nothing about
+        // whether that index includes files that have just arrived through a
+        // synchronizer, so attachment always rebuilds the projection.
+        version_gate_rebuild(root, &config, true)?;
+        return Ok(config);
+    }
+    Err(JinError::NotInitialized {
+        path: root.display().to_string(),
+    })
 }
 
 /// Initialize a workspace intended for a generic synchronized folder. Only
@@ -62,7 +82,16 @@ pub fn init_portable(root: &Path) -> Result<Config> {
     })?;
     if runtime_dir.join(crate::config::CONFIG_FILENAME).exists() {
         let cfg = Config::load(root)?;
-        version_gate_rebuild(root, &cfg)?;
+        crate::google::route_ownership::backfill_identities(
+            &cfg.events_dir(),
+            &cfg.google_registry,
+        )?;
+        crate::google::route_ownership::backfill_remote_bindings(
+            &cfg.events_dir(),
+            &cfg.sync_dir(),
+            &cfg.google_registry,
+        )?;
+        version_gate_rebuild(root, &cfg, false)?;
         return Ok(cfg);
     }
     let dirs = [
@@ -76,11 +105,10 @@ pub fn init_portable(root: &Path) -> Result<Config> {
     for dir in &dirs {
         std::fs::create_dir_all(dir)?;
     }
-    Config::create_portable_workspace(root)?;
     let config = Config::new_portable(root.to_path_buf())?;
     std::fs::create_dir_all(config.jin_dir())?;
     config.save()?;
-    version_gate_rebuild(root, &config)?;
+    version_gate_rebuild(root, &config, false)?;
     Ok(config)
 }
 
@@ -107,12 +135,15 @@ pub fn init_portable_workspace(root: &Path) -> Result<Config> {
 /// K1 implementation: open the index (which applies the schema migration),
 /// and if the schema version sentinel is missing or outdated run a full rebuild
 /// to populate the `excerpt` column for pre-existing notes, then set the sentinel.
-fn version_gate_rebuild(root: &Path, cfg: &Config) -> Result<()> {
+fn version_gate_rebuild(root: &Path, cfg: &Config, force: bool) -> Result<()> {
     use crate::index;
     use crate::index::schema;
 
     let conn = index::open(&cfg.index_path())?;
-    if schema::is_current_version(&conn).map_err(JinError::Index)? {
+    if !force
+        && schema::is_current_version(&conn).map_err(JinError::Index)?
+        && projection_paths_match_root(&conn, root)?
+    {
         // Already up-to-date; nothing to do.
         return Ok(());
     }
@@ -130,6 +161,28 @@ fn version_gate_rebuild(root: &Path, cfg: &Config) -> Result<()> {
     schema::set_version(&conn2).map_err(JinError::Index)?;
 
     Ok(())
+}
+
+/// Older indexes retain absolute paths. Detect every stale row during
+/// initialization so an interrupted older migration cannot reach a controller
+/// before the canonical projection is rebuilt.
+fn projection_paths_match_root(conn: &rusqlite::Connection, root: &Path) -> Result<bool> {
+    for table in ["notes", "tasks", "events", "lists", "tags"] {
+        let mut statement = conn
+            .prepare(&format!("SELECT file_path FROM {table}"))
+            .map_err(JinError::Index)?;
+        let paths = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(JinError::Index)?;
+        for path in paths {
+            let path = path.map_err(JinError::Index)?;
+            let path = Path::new(&path);
+            if path.is_absolute() && !path.starts_with(root) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -168,6 +221,216 @@ mod tests {
             sentinel.exists(),
             "sentinel should not be deleted by re-init"
         );
+    }
+
+    #[test]
+    fn init_existing_never_creates_a_missing_or_empty_vault() {
+        let parent = TempDir::new().unwrap();
+        let missing = parent.path().join("missing");
+        assert!(init_existing(&missing).is_err());
+
+        let empty = TempDir::new().unwrap();
+        assert!(init_existing(empty.path()).is_err());
+        assert!(!empty.path().join(".jin").exists());
+    }
+
+    #[test]
+    fn init_existing_rebuilds_a_current_legacy_index_from_newly_synced_files() {
+        use crate::ops::notes::{create_note, CreateNoteParams};
+
+        let source = TempDir::new().unwrap();
+        let target = TempDir::new().unwrap();
+        init(source.path()).unwrap();
+        init(target.path()).unwrap();
+
+        let _note = create_note(
+            &source.path().join("notes"),
+            CreateNoteParams {
+                title: "Synced after index".to_string(),
+                body: "canonical content".to_string(),
+                tags: vec![],
+                folder: String::new(),
+            },
+        )
+        .unwrap();
+        let source_note = std::fs::read_dir(source.path().join("notes"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let target_note = target
+            .path()
+            .join("notes")
+            .join(source_note.file_name().unwrap());
+        std::fs::copy(source_note, target_note).unwrap();
+
+        init_existing(target.path()).unwrap();
+        let notes = crate::ops::api::list_notes(target.path(), false, None, None).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].title, "Synced after index");
+    }
+
+    #[test]
+    fn init_rebuilds_a_current_index_after_a_legacy_vault_is_moved() {
+        use crate::model::event::{TemporalValue, ValueType};
+        use crate::ops::events::{create_event, CreateEventParams};
+        use crate::ops::lists::{create_list, CreateListParams};
+        use crate::ops::notes::{create_note, CreateNoteParams};
+
+        let parent = TempDir::new().unwrap();
+        let original = parent.path().join("old-nextcloud-location");
+        let relocated = parent.path().join("new-nextcloud-location");
+        init(&original).unwrap();
+
+        let note = create_note(
+            &original.join("notes"),
+            CreateNoteParams {
+                title: "Relocated note".to_string(),
+                body: "canonical note body".to_string(),
+                tags: vec![],
+                folder: String::new(),
+            },
+        )
+        .unwrap();
+        create_list(
+            &original,
+            CreateListParams {
+                name: "Relocated list".to_string(),
+                color: "accent".to_string(),
+                icon: "list".to_string(),
+                parent_id: None,
+                workflow_kind: None,
+            },
+        )
+        .unwrap();
+        let today = chrono::Local::now().date_naive();
+        let event = create_event(
+            &original.join("events"),
+            CreateEventParams {
+                title: "Relocated event".to_string(),
+                body: String::new(),
+                start: TemporalValue::Date(today),
+                end: TemporalValue::Date(today.succ_opt().unwrap()),
+                start_value_type: ValueType::Date,
+                end_value_type: ValueType::Date,
+                is_all_day: true,
+                start_tzid: None,
+                end_tzid: None,
+                floating: false,
+                ical_uid: None,
+                description: None,
+                location: None,
+                attendees: None,
+                conference_data: None,
+                reminders: None,
+            },
+        )
+        .unwrap();
+        crate::ops::api::refresh(&original).unwrap();
+
+        // Simulate an index created by an older Jin release. Its schema is
+        // current, but it serializes this canonical path as an absolute path
+        // under the old synchronizer location.
+        let source_note_path =
+            crate::store::fs::find_note_path(&original.join("notes"), &note.frontmatter.id)
+                .unwrap();
+        let expected_note_path = source_note_path
+            .strip_prefix(&original)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let config = Config::load(&original).unwrap();
+        let conn = crate::index::open(&config.index_path()).unwrap();
+        let source_note_path = source_note_path.to_string_lossy().into_owned();
+        conn.execute(
+            "UPDATE notes SET file_path = ?1 WHERE id = ?2",
+            [&source_note_path, &note.frontmatter.id],
+        )
+        .unwrap();
+        drop(conn);
+
+        std::fs::rename(&original, &relocated).unwrap();
+        init(&relocated).unwrap();
+
+        assert_eq!(
+            crate::ops::api::get_note(&relocated, &note.frontmatter.id)
+                .unwrap()
+                .body_markdown
+                .as_deref(),
+            Some("canonical note body")
+        );
+        assert!(crate::ops::api::list_lists(&relocated)
+            .unwrap()
+            .iter()
+            .any(|list| list.name == "Relocated list"));
+        assert_eq!(
+            crate::ops::api::get_event(&relocated, &event.frontmatter.id)
+                .unwrap()
+                .title,
+            "Relocated event"
+        );
+        assert!(crate::ops::api::today_projection_for_date(&relocated, Some(today)).is_ok());
+
+        let config = Config::load(&relocated).unwrap();
+        let conn = crate::index::open(&config.index_path()).unwrap();
+        let note_path: String = conn
+            .query_row(
+                "SELECT file_path FROM notes WHERE id = ?1",
+                [&note.frontmatter.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(note_path, expected_note_path);
+    }
+
+    #[test]
+    fn current_relative_projection_survives_a_legacy_vault_move() {
+        use crate::ops::notes::{create_note, CreateNoteParams};
+
+        let parent = TempDir::new().unwrap();
+        let original = parent.path().join("first-device");
+        let relocated = parent.path().join("second-device");
+        init(&original).unwrap();
+        let note = create_note(
+            &original.join("notes"),
+            CreateNoteParams {
+                title: "Portable projection".to_string(),
+                body: "same canonical note".to_string(),
+                tags: vec![],
+                folder: String::new(),
+            },
+        )
+        .unwrap();
+        crate::ops::api::refresh(&original).unwrap();
+        let expected_note_path =
+            crate::store::fs::find_note_path(&original.join("notes"), &note.frontmatter.id)
+                .unwrap()
+                .strip_prefix(&original)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+
+        std::fs::rename(&original, &relocated).unwrap();
+        init(&relocated).unwrap();
+
+        assert_eq!(
+            crate::ops::api::get_note(&relocated, &note.frontmatter.id)
+                .unwrap()
+                .body_markdown
+                .as_deref(),
+            Some("same canonical note")
+        );
+        let config = Config::load(&relocated).unwrap();
+        let conn = crate::index::open(&config.index_path()).unwrap();
+        let path: String = conn
+            .query_row(
+                "SELECT file_path FROM notes WHERE id = ?1",
+                [&note.frontmatter.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(path, expected_note_path);
     }
 
     #[test]

@@ -19,6 +19,7 @@ function view() {
       <section data-first-run-step="settings"><h1 tabindex="-1"></h1></section>
       <section data-first-run-step="review"><h1 tabindex="-1"></h1></section>
       <output></output><output></output><output></output><output></output><output></output>
+      <button data-action="click->first-run#chooseExistingVault">Use existing vault…</button>
       <button data-appearance="auto"></button><button data-appearance="light"></button><button data-appearance="dark"></button>
       <input type="range"><input type="checkbox"><button>Finish setup</button><aside><p data-first-run-recovery-message></p><p data-first-run-recovery-status></p><button data-first-run-open></button><button data-first-run-retry></button><button data-first-run-replace></button></aside><p role="alert"></p>
     </section>`;
@@ -35,7 +36,7 @@ function view() {
     selectedRootTarget: outputs[0], reviewRootTarget: outputs[1], reviewAppearanceTarget: outputs[2], reviewTextSizeTarget: outputs[3], reviewMotionTarget: outputs[4],
     appearanceButtonTargets: [...root.querySelectorAll<HTMLButtonElement>('[data-appearance]')],
     textSizeTarget: root.querySelector<HTMLInputElement>('[type=range]')!, reduceMotionTarget: root.querySelector<HTMLInputElement>('[type=checkbox]')!,
-    finishTarget: root.querySelectorAll<HTMLButtonElement>('button')[3], recoveryTarget: root.querySelector<HTMLElement>('aside')!, openWorkspaceTarget: root.querySelector<HTMLButtonElement>('[data-first-run-open]')!, recoveryStatusTarget: root.querySelector<HTMLElement>('[data-first-run-recovery-status]')!, errorTarget: root.querySelector<HTMLElement>('[role=alert]')!,
+    finishTarget: [...root.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Finish setup')!, recoveryTarget: root.querySelector<HTMLElement>('aside')!, openWorkspaceTarget: root.querySelector<HTMLButtonElement>('[data-first-run-open]')!, recoveryStatusTarget: root.querySelector<HTMLElement>('[data-first-run-recovery-status]')!, errorTarget: root.querySelector<HTMLElement>('[role=alert]')!,
     eyebrowTarget: root.querySelector<HTMLElement>('[data-first-run-eyebrow]')!,
   };
   return context;
@@ -67,6 +68,25 @@ describe('FirstRunController', () => {
     expect(mockInvoke).toHaveBeenCalledWith('choose_first_run_root', {});
     expect(context.state.selected_root).toBeNull();
     expect(context.render).not.toHaveBeenCalled();
+  });
+
+  it('attaches an existing vault through the native picker and leaves setup disabled while Jin restarts', async () => {
+    const context = view();
+    context.clearError = vi.fn(); context.showError = vi.fn(); context.message = (error: { message: string }) => error.message;
+    mockInvoke.mockResolvedValueOnce('/Users/fixture/Shared Jin').mockResolvedValueOnce(undefined);
+    await (FirstRunController.prototype as unknown as { chooseExistingVault(): Promise<void> }).chooseExistingVault.call(context);
+    expect(mockInvoke).toHaveBeenNthCalledWith(1, 'choose_existing_vault_folder', {});
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, 'attach_existing_vault', { path: '/Users/fixture/Shared Jin' });
+    expect([...context.element.querySelectorAll<HTMLButtonElement>('button')].every((button) => button.disabled)).toBe(true);
+  });
+
+  it('restores setup controls when attaching an existing vault fails', async () => {
+    const context = view();
+    context.clearError = vi.fn(); context.showError = vi.fn(); context.message = (error: { message: string }) => error.message;
+    mockInvoke.mockResolvedValueOnce('/Users/fixture/Shared Jin').mockRejectedValueOnce({ message: 'Let syncing finish.' });
+    await (FirstRunController.prototype as unknown as { chooseExistingVault(): Promise<void> }).chooseExistingVault.call(context);
+    expect([...context.element.querySelectorAll<HTMLButtonElement>('button')].every((button) => !button.disabled)).toBe(true);
+    expect(context.showError).toHaveBeenCalledWith('Let syncing finish.');
   });
 
   it('disables all setup buttons when Finish begins and surfaces a retryable failure', async () => {

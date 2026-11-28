@@ -39,12 +39,27 @@ open a PR.
 ### Google Calendar publisher client
 
 Official bundles receive `JIN_PUBLISHER_GOOGLE_CLIENT_ID` and
-`JIN_PUBLISHER_GOOGLE_CLIENT_SECRET` from repository secrets at native bundle
-build time. Before merging a release pull request, confirm both secret names
-are present, the production Google Auth Platform consent screen is ready, and
-the client has not been replaced unexpectedly. The full Google Cloud setup,
-pilot instructions, scope list, and rotation guidance are in the
-[Google Calendar setup guide](google-smoke-test.md#official-release-publisher-owned-google-oauth).
+`JIN_PUBLISHER_GOOGLE_CLIENT_SECRET` from the protected GitHub Actions
+environment `publisher-release` at native bundle build time. Configure that
+environment so deployments are allowed only from the `main` branch. Approval
+by release maintainers is recommended. Required-reviewer protection must not
+prevent a solo maintainer from approving their own deployment. Do not allow pull requests or arbitrary
+tags to use it. The workflow checks out the exact release SHA after a push to
+`main`; the environment restriction protects the credential-bearing build
+while the tag and draft release are produced from that SHA.
+
+Keep both values as environment secrets, not repository or organization
+secrets. Before merging a release pull request, confirm both names are present in
+`publisher-release`, the production Google Auth Platform consent
+screen is ready, and the client has not been replaced unexpectedly. If the
+production client is not ready, leave the environment secrets unset. The
+release workflow must fail closed before any official bundle is built. Remove
+any old repository- or organization-level copies of these names after migration,
+because GitHub can otherwise resolve a lower-level secret when an environment
+secret is absent. The
+full Google Cloud setup, pilot instructions, scope list, and rotation guidance
+are in the [production Google publisher setup guide](google-publisher-setup.md)
+and the [local Google Calendar smoke test](google-smoke-test.md).
 
 Before merging a release pull request, check the existing platform build
 evidence and run the [native GUI checklist](gui-testing.md) on macOS, Linux,
@@ -65,6 +80,12 @@ If a build or upload fails, use **Re-run failed jobs** on that Release Please
 workflow run. This keeps the original release output and repeats only failed
 work; re-running all jobs after release creation may skip builds because no
 new release is created. Do not move a published tag or reuse a failed asset.
+
+The Google OAuth client is public desktop-app metadata. It is used to build the
+official client configuration and is not a substitute for code signing. Jin's
+user access and refresh tokens are issued during sign-in and remain on the
+user's device. Never put those tokens in GitHub Actions, release assets, logs,
+or source control.
 
 ## Signing and support
 

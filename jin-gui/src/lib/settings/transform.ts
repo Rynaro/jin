@@ -326,6 +326,9 @@ export function formatCalendarPauseReason(reason: string): string {
   const messages: Record<string, string> = {
     timezone_required: 'Choose a valid timezone in the event editor before retrying Google sync.',
     credentials_revoked: 'Google access expired. Reconnect the account before retrying.',
+    oauth_client_changed: 'The Google OAuth app changed. Reconnect this account before retrying.',
+    oauth_client_mode_changed: 'The Google connection mode changed. Reconnect this account before retrying.',
+    local_authorization_missing: 'Google sync needs authorization on this device. Reconnect the account before retrying.',
     account_disconnected: 'This account was disconnected. Reconnect it before retrying.',
     provider_permission_changed: 'Account or calendar access changed. Review the destination before retrying.',
     interrupted_provider_write_requires_review: 'The previous sync was interrupted. Google may already have received the change.',
