@@ -11,8 +11,9 @@ use tauri_plugin_dialog::DialogExt;
 use crate::{
     error::JinErrorDto,
     root_resolver::{
-        read_first_run_state, validate_first_run_root, write_first_run_state, write_persisted_root,
-        FirstRunState, FirstRunStatus, FirstRunStep, LaunchState,
+        read_first_run_state, validate_existing_vault, validate_first_run_root,
+        validate_new_vault_root, write_first_run_state, write_persisted_root, FirstRunState,
+        FirstRunStatus, FirstRunStep, FirstRunStorageMode, LaunchState,
     },
     state::AppState,
 };
@@ -187,10 +188,39 @@ where
 {
     first_run.status = FirstRunStatus::InProgress;
     first_run.step = FirstRunStep::Review;
+    if first_run.storage_mode == FirstRunStorageMode::Create {
+        // A retry may follow after initialization succeeded but persisting the
+        // pointer did not. Record that preparation has begun so that retry can
+        // safely finish the same selected creation rather than rejecting it as
+        // an existing vault.
+        first_run.storage_mode = FirstRunStorageMode::CreatePrepared;
+    }
     save_state(first_run).map_err(|error| bootstrap_error(error, true))?;
     initialize(root).map_err(|error| bootstrap_error(error, true))?;
     save_root(root).map_err(|error| bootstrap_error(error, true))?;
     first_run.status = FirstRunStatus::Completed;
+    save_state(first_run).map_err(|error| bootstrap_error(error, true))?;
+    Ok(())
+}
+
+/// The attach path prepares storage before this point. Its original setup state
+/// is persisted as a guard before the new root pointer, so an interrupted
+/// completion never opens the new vault without the user seeing setup again.
+fn finalize_existing_vault_with<SaveState, SaveRoot>(
+    first_run: &mut FirstRunState,
+    root: &std::path::Path,
+    mut save_state: SaveState,
+    mut save_root: SaveRoot,
+) -> Result<(), JinErrorDto>
+where
+    SaveState: FnMut(&FirstRunState) -> Result<(), String>,
+    SaveRoot: FnMut(&std::path::Path) -> Result<(), String>,
+{
+    save_state(first_run).map_err(|error| bootstrap_error(error, true))?;
+    save_root(root).map_err(|error| bootstrap_error(error, true))?;
+    first_run.status = FirstRunStatus::Completed;
+    first_run.step = FirstRunStep::Review;
+    first_run.selected_root = Some(root.display().to_string());
     save_state(first_run).map_err(|error| bootstrap_error(error, true))?;
     Ok(())
 }
@@ -213,6 +243,7 @@ where
         status: FirstRunStatus::Completed,
         step: FirstRunStep::Review,
         selected_root: Some(root.display().to_string()),
+        storage_mode: FirstRunStorageMode::Unspecified,
     };
     save_state(&completed).map_err(|error| bootstrap_error(error, true))?;
     Ok(completed)
@@ -233,6 +264,16 @@ pub async fn get_launch_state(
 
 /// Open the platform's real directory picker. Closing it returns `None` and
 /// leaves the saved candidate untouched.
+async fn pick_vault_folder(app: tauri::AppHandle) -> Result<Option<String>, JinErrorDto> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |path| {
+        let _ = sender.send(path.map(|path| path.to_string()));
+    });
+    receiver
+        .await
+        .map_err(|_| bootstrap_error("The folder picker closed unexpectedly. Try again.", true))
+}
+
 #[tauri::command]
 pub async fn choose_first_run_root(
     app: tauri::AppHandle,
@@ -251,13 +292,29 @@ pub async fn choose_first_run_root(
             "Storage selection is only available during first-run setup.",
         ));
     }
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_folder(move |path| {
-        let _ = sender.send(path.map(|path| path.to_string()));
-    });
-    receiver
-        .await
-        .map_err(|_| bootstrap_error("The folder picker closed unexpectedly. Try again.", true))
+    pick_vault_folder(app).await
+}
+
+/// Choose an existing vault from setup or Settings. The subsequent attach or
+/// switch command still validates and prepares the selected folder.
+#[tauri::command]
+pub async fn choose_existing_vault_folder(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<String>, JinErrorDto> {
+    if matches!(
+        state.launch,
+        LaunchState::RootUnavailable {
+            env_locked: true,
+            ..
+        }
+    ) || std::env::var_os("JIN_ROOT").is_some_and(|value| !value.is_empty())
+    {
+        return Err(usage_error(
+            "Vault selection is unavailable while JIN_ROOT is set.",
+        ));
+    }
+    pick_vault_folder(app).await
 }
 
 #[tauri::command]
@@ -276,10 +333,78 @@ pub async fn select_first_run_root(
     first_run.status = FirstRunStatus::InProgress;
     first_run.selected_root = Some(root.display().to_string());
     first_run.step = FirstRunStep::Storage;
+    first_run.storage_mode = FirstRunStorageMode::Unspecified;
     write_first_run_state(&config_dir, &first_run).map_err(|error| {
         bootstrap_error(format!("Could not save setup progress: {error}"), true)
     })?;
     Ok(first_run)
+}
+
+async fn select_new_root(
+    path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<FirstRunState, JinErrorDto> {
+    let _serial = state
+        .bootstrap_gate
+        .lock()
+        .map_err(|_| bootstrap_error("Setup state is unavailable.", true))?;
+    let config_dir = config_dir_or_err()?;
+    let mut first_run = first_run_state(&state, &config_dir)?;
+    let root = PathBuf::from(path.trim());
+    validate_new_vault_root(&root).map_err(usage_error)?;
+    first_run.status = FirstRunStatus::InProgress;
+    first_run.selected_root = Some(root.display().to_string());
+    first_run.step = FirstRunStep::Storage;
+    first_run.storage_mode = FirstRunStorageMode::Create;
+    write_first_run_state(&config_dir, &first_run).map_err(|error| {
+        bootstrap_error(format!("Could not save setup progress: {error}"), true)
+    })?;
+    Ok(first_run)
+}
+
+/// Attach a complete vault immediately and restart into its immutable root.
+#[tauri::command]
+pub async fn attach_existing_vault(
+    path: String,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), JinErrorDto> {
+    let _serial = state
+        .bootstrap_gate
+        .lock()
+        .map_err(|_| bootstrap_error("Setup state is unavailable.", true))?;
+    let config_dir = config_dir_or_err()?;
+    let mut first_run = first_run_state(&state, &config_dir)?;
+    let root = PathBuf::from(path.trim());
+    validate_existing_vault(&root).map_err(usage_error)?;
+    jin_core::ops::init_existing(&root).map_err(|error| {
+        bootstrap_error(
+            format!("Could not attach the selected vault: {error}"),
+            true,
+        )
+    })?;
+    finalize_existing_vault_with(
+        &mut first_run,
+        &root,
+        |next| {
+            write_first_run_state(&config_dir, next)
+                .map_err(|error| format!("Could not save setup progress: {error}"))
+        },
+        |candidate| {
+            write_persisted_root(&config_dir, &candidate.display().to_string())
+                .map_err(|error| format!("Could not save the selected vault: {error}"))
+        },
+    )?;
+    app.request_restart();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn select_new_vault(
+    path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<FirstRunState, JinErrorDto> {
+    select_new_root(path, state).await
 }
 
 #[tauri::command]
@@ -331,7 +456,14 @@ pub async fn complete_first_run(
     if first_run.step != FirstRunStep::Review {
         return Err(usage_error("Review setup before finishing."));
     }
-    validate_first_run_root(&root).map_err(usage_error)?;
+    match first_run.storage_mode {
+        FirstRunStorageMode::Create => validate_new_vault_root(&root).map_err(usage_error)?,
+        FirstRunStorageMode::CreatePrepared | FirstRunStorageMode::Unspecified => {
+            validate_first_run_root(&root).map_err(usage_error)?
+        }
+    }
+
+    let storage_mode = first_run.storage_mode;
 
     finalize_first_run_with(
         &mut first_run,
@@ -341,7 +473,9 @@ pub async fn complete_first_run(
                 .map_err(|error| format!("Could not save setup progress: {error}"))
         },
         |candidate| {
-            if jin_core::Config::load(candidate).is_ok() {
+            if storage_mode == FirstRunStorageMode::Unspecified
+                && jin_core::Config::load(candidate).is_ok()
+            {
                 jin_core::ops::init(candidate)
             } else {
                 jin_core::ops::init_portable_workspace(candidate)
@@ -521,6 +655,7 @@ mod tests {
             status: FirstRunStatus::InProgress,
             step: FirstRunStep::Review,
             selected_root: Some(root.display().to_string()),
+            storage_mode: FirstRunStorageMode::Unspecified,
         };
         finalize_first_run_with(
             &mut state,
@@ -556,6 +691,7 @@ mod tests {
             status: FirstRunStatus::InProgress,
             step: FirstRunStep::Review,
             selected_root: Some(root.display().to_string()),
+            storage_mode: FirstRunStorageMode::Unspecified,
         };
         let error = finalize_first_run_with(
             &mut state,
@@ -570,6 +706,33 @@ mod tests {
 
         finalize_first_run_with(&mut state, root, |_| Ok(()), |_| Ok(()), |_| Ok(())).unwrap();
         assert_eq!(state.status, FirstRunStatus::Completed);
+    }
+
+    #[test]
+    fn existing_vault_attach_keeps_the_prior_setup_state_until_completion() {
+        let root = std::path::Path::new("/tmp/Attached");
+        let mut state = FirstRunState::default();
+        let saved = RefCell::new(Vec::new());
+
+        let error = finalize_existing_vault_with(
+            &mut state,
+            root,
+            |next| {
+                saved.borrow_mut().push(next.clone());
+                if saved.borrow().len() == 2 {
+                    Err("completion state write failed".to_string())
+                } else {
+                    Ok(())
+                }
+            },
+            |_| Ok(()),
+        )
+        .expect_err("a failed completion write must preserve setup");
+
+        assert!(error.retriable);
+        assert_eq!(saved.borrow()[0], FirstRunState::default());
+        assert_eq!(state.status, FirstRunStatus::Completed);
+        assert_eq!(state.selected_root.as_deref(), Some("/tmp/Attached"));
     }
 
     #[test]

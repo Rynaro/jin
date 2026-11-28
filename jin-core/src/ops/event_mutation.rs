@@ -525,10 +525,13 @@ impl<'a> EventMutationService<'a> {
             };
             self.write_journal(&journal)?;
             fs::write_event(&self.config.events_dir(), &event)?;
-            crate::google::route_ownership::write(
+            crate::google::route_ownership::write_bound(
                 &self.config.events_dir(),
                 event.id(),
                 &journal.target,
+                self.config
+                    .google_registry
+                    .account(&journal.target.account_id)?,
             )?;
             self.finalize(journal)?;
         } else {
@@ -560,10 +563,13 @@ impl<'a> EventMutationService<'a> {
         operation_id: &str,
     ) -> crate::Result<crate::ops::events::EditEventOutcome> {
         validate_operation_id(operation_id)?;
-        if let Some(ownership) =
-            crate::google::route_ownership::read(&self.config.events_dir(), event_id)?
-        {
-            let target = EventSyncTarget::new(ownership.account_id, ownership.calendar_id)?;
+        if crate::google::route_ownership::read(&self.config.events_dir(), event_id)?.is_some() {
+            let target = crate::google::route_ownership::resolve_local(
+                &self.config.events_dir(),
+                event_id,
+                &self.config.google_registry,
+                true,
+            )?;
             let event = self.edit(event_id, edit_token, patch, target, scope, operation_id)?;
             return Ok(crate::ops::events::EditEventOutcome {
                 event,
@@ -654,10 +660,13 @@ impl<'a> EventMutationService<'a> {
         event_id: &str,
         scope: Option<RecurrenceMutationScope>,
     ) -> crate::Result<Event> {
-        if let Some(ownership) =
-            crate::google::route_ownership::read(&self.config.events_dir(), event_id)?
-        {
-            let target = EventSyncTarget::new(ownership.account_id, ownership.calendar_id)?;
+        if crate::google::route_ownership::read(&self.config.events_dir(), event_id)?.is_some() {
+            let target = crate::google::route_ownership::resolve_local(
+                &self.config.events_dir(),
+                event_id,
+                &self.config.google_registry,
+                true,
+            )?;
             return self.delete(
                 event_id,
                 target,
@@ -693,11 +702,19 @@ impl<'a> EventMutationService<'a> {
         let (auth_generation, route_generation) = self.validate_target(&target, true)?;
         let path = fs::find_event_path(&self.config.events_dir(), event_id)?;
         let mut event = fs::read_event(&path)?;
-        if let Some(existing) =
-            crate::google::route_ownership::read(&self.config.events_dir(), event_id)?
-        {
-            let existing_target = EventSyncTarget::new(existing.account_id, existing.calendar_id)?;
-            crate::google::route_ownership::validate(&self.config.events_dir(), event_id, &target)?;
+        if crate::google::route_ownership::read(&self.config.events_dir(), event_id)?.is_some() {
+            let existing_target = crate::google::route_ownership::resolve_local(
+                &self.config.events_dir(),
+                event_id,
+                &self.config.google_registry,
+                true,
+            )?;
+            crate::google::route_ownership::validate_local(
+                &self.config.events_dir(),
+                event_id,
+                &target,
+                &self.config.google_registry,
+            )?;
             if existing_target == target {
                 return Ok(event);
             }
@@ -728,10 +745,13 @@ impl<'a> EventMutationService<'a> {
         };
         self.write_journal(&journal)?;
         fs::write_event(&self.config.events_dir(), &event)?;
-        crate::google::route_ownership::write(
+        crate::google::route_ownership::write_bound(
             &self.config.events_dir(),
             event_id,
             &journal.target,
+            self.config
+                .google_registry
+                .account(&journal.target.account_id)?,
         )?;
         self.finalize(journal)?;
         self.refresh_index()?;
@@ -1276,15 +1296,19 @@ impl<'a> EventMutationService<'a> {
                 &self.config.events_dir(),
                 &journal.event_id,
             )? {
-                Some(_) => crate::google::route_ownership::validate(
+                Some(_) => crate::google::route_ownership::validate_local(
                     &self.config.events_dir(),
                     &journal.event_id,
                     &journal.target,
+                    &self.config.google_registry,
                 )?,
-                None => crate::google::route_ownership::write(
+                None => crate::google::route_ownership::write_bound(
                     &self.config.events_dir(),
                     &journal.event_id,
                     &journal.target,
+                    self.config
+                        .google_registry
+                        .account(&journal.target.account_id)?,
                 )?,
             }
             self.finalize(journal.clone())?;
@@ -1336,7 +1360,12 @@ impl<'a> EventMutationService<'a> {
                 "moving an already-published event between calendars is not supported".to_string(),
             ));
         }
-        crate::google::route_ownership::validate(&self.config.events_dir(), event.id(), target)
+        crate::google::route_ownership::validate_local(
+            &self.config.events_dir(),
+            event.id(),
+            target,
+            &self.config.google_registry,
+        )
     }
 
     fn journal_dir(&self) -> PathBuf {

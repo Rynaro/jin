@@ -5,10 +5,12 @@ use jin_gui::root_resolver::{resolve_launch_state, LaunchState};
 
 fn main() {
     let (root, mut launch) = resolve_launch();
-    // A synchronized portable folder arrives without this device's derived
-    // state. Bootstrap it before the GUI creates controllers.
-    if !matches!(launch, LaunchState::FirstRun { .. })
-        && jin_core::Config::is_portable_workspace(&root)
+    // Prepare the derived projection before GUI controllers read it. This also
+    // repairs a legacy vault whose SQLite rows still reference a former
+    // Nextcloud or cloud-drive location after the vault was moved.
+    if matches!(&launch, LaunchState::Ready { .. })
+        || (matches!(&launch, LaunchState::RootUnavailable { .. })
+            && jin_core::Config::is_portable_workspace(&root))
     {
         match jin_core::ops::init(&root) {
             Ok(_) => {

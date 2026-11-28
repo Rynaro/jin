@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use sha2::Digest;
+
 use crate::google::account::{GoogleAccountId, GoogleAccountState};
 use crate::google::client::CalendarClient;
 use crate::google::client::HttpClient;
@@ -156,6 +158,13 @@ pub fn login_account_cancellable(
         // overwritten with the stale pre-auth snapshot.
         let mut next = Config::load(root)?;
         attempt.ensure_active()?;
+        let current_credentials = crate::google::config::GoogleCredentials::load(&next)?;
+        if current_credentials.client_id != credentials.client_id {
+            return Err(JinError::Auth(
+                "Google OAuth client changed while sign-in was open. Reconnect this account again."
+                    .to_string(),
+            ));
+        }
         // Identity must be accepted before any credential replacement occurs.
         if next.google_registry.accounts.iter().any(|account| {
             &account.id != account_id
@@ -267,6 +276,91 @@ pub fn disconnect_account(root: &Path, account_id: &GoogleAccountId) -> crate::R
     Ok(())
 }
 
+/// Change the OAuth application used on this device. Existing routes and
+/// cached calendar data stay intact, while connected accounts are paused until
+/// they authorize against the newly selected client.
+pub fn set_oauth_mode(
+    root: &Path,
+    mode: crate::google::config::GoogleOAuthMode,
+) -> crate::Result<()> {
+    if crate::google::config::owner_environment_configured() {
+        return Err(JinError::Auth(
+            "Google OAuth mode is controlled by JIN_GOOGLE_CLIENT_ID and JIN_GOOGLE_CLIENT_SECRET for this launch."
+                .to_string(),
+        ));
+    }
+    let config = Config::load(root)?;
+    let status = crate::google::config::GoogleCredentials::mode_status(&config);
+    if status.mode == mode {
+        if config.google.oauth_mode != Some(mode) {
+            let mut explicit = config;
+            explicit.google.oauth_mode = Some(mode);
+            explicit.save()?;
+        }
+        return Ok(());
+    }
+    let mut account_ids = config
+        .google_registry
+        .accounts
+        .iter()
+        .map(|account| account.id.clone())
+        .collect::<Vec<_>>();
+    account_ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    // Keep all account locks until the changed client selection and every
+    // account generation are durable. This prevents an old-client browser
+    // attempt from committing between the selection and the pause.
+    let _locks = account_ids
+        .iter()
+        .map(|account_id| crate::ops::sync::acquire_refresh_lock(root, account_id))
+        .collect::<crate::Result<Vec<_>>>()?;
+
+    let mut current = Config::load(root)?;
+    let current_status = crate::google::config::GoogleCredentials::mode_status(&current);
+    if current_status.mode == mode {
+        if current.google.oauth_mode != Some(mode) {
+            current.google.oauth_mode = Some(mode);
+            current.save()?;
+        }
+        return Ok(());
+    }
+    let paused = current
+        .google_registry
+        .accounts
+        .iter()
+        .filter(|account| account.state == GoogleAccountState::Connected)
+        .map(|account| account.id.clone())
+        .collect::<Vec<_>>();
+    // Pause all queued work before persisting the new client choice. If that
+    // local database cannot be updated, the old mode remains selected and a
+    // retry performs the complete transition again.
+    let conn = crate::sync::state::open_sync_db(&current.sync_dir())?;
+    let paused = paused
+        .iter()
+        .map(|account_id| account_id.as_str().to_string())
+        .collect::<Vec<_>>();
+    crate::sync::state::clear_accounts_state_with_reason(
+        &conn,
+        crate::google::account::GOOGLE_PROVIDER,
+        &paused,
+        "oauth_client_mode_changed",
+    )?;
+    // Retain local credentials until reconnect replaces them. The account
+    // generation and active-client checks make them unusable meanwhile, and
+    // retention keeps a mode switch recoverable if setup is interrupted.
+    current.google.oauth_mode = Some(mode);
+    for account in current
+        .google_registry
+        .accounts
+        .iter_mut()
+        .filter(|account| account.state == GoogleAccountState::Connected)
+    {
+        account.state = GoogleAccountState::NeedsReauth;
+        account.auth_generation = account.auth_generation.saturating_add(1);
+    }
+    current.save()?;
+    Ok(())
+}
+
 pub fn refresh_calendars<H: HttpClient>(
     root: &Path,
     account_id: &GoogleAccountId,
@@ -345,9 +439,20 @@ pub fn refresh_event_details<H: HttpClient>(
                 .to_string(),
         });
     }
-    crate::google::route_ownership::validate(&cfg.events_dir(), event_id, &target)?;
+    crate::google::route_ownership::validate_local(
+        &cfg.events_dir(),
+        event_id,
+        &target,
+        &cfg.google_registry,
+    )?;
     let local_event =
         crate::store::fs::read_event(&cfg.events_dir().join(format!("{event_id}.md")))?;
+    let local_revision = format!(
+        "sha256:{:x}",
+        sha2::Sha256::digest(std::fs::read(
+            cfg.events_dir().join(format!("{event_id}.md"))
+        )?)
+    );
     let destination = crate::sync::state::SyncDestination::google(
         account_id.as_str().to_string(),
         calendar_id.to_string(),
@@ -364,6 +469,15 @@ pub fn refresh_event_details<H: HttpClient>(
         return Err(JinError::OperationBlocked {
             operation_id: event_id.to_string(),
             reason: reason.to_string(),
+        });
+    }
+    if Config::is_portable_workspace(root)
+        && crate::google::route_ownership::is_clean(&cfg.events_dir(), event_id)? != Some(true)
+    {
+        return Err(JinError::OperationBlocked {
+            operation_id: event_id.to_string(),
+            reason: "event has shared local changes; sync or review them before refreshing Google details"
+                .to_string(),
         });
     }
     let entry = crate::sync::state::list_scoped_entries_by_jin_id(&conn, event_id)?
@@ -399,6 +513,19 @@ pub fn refresh_event_details<H: HttpClient>(
             response.status
         )));
     }
+    let current_revision = format!(
+        "sha256:{:x}",
+        sha2::Sha256::digest(std::fs::read(
+            cfg.events_dir().join(format!("{event_id}.md"))
+        )?)
+    );
+    if current_revision != local_revision {
+        return Err(JinError::OperationBlocked {
+            operation_id: event_id.to_string(),
+            reason: "event changed in the shared vault while Google details were loading"
+                .to_string(),
+        });
+    }
     let mut frontmatter =
         crate::google::mapping::google_to_jin(&response.body, event_id, calendar_id)?;
     frontmatter.source = local_event.frontmatter.source.clone();
@@ -414,14 +541,26 @@ pub fn refresh_event_details<H: HttpClient>(
     if frontmatter.original_start.is_none() {
         frontmatter.original_start = local_event.frontmatter.original_start.clone();
     }
-    crate::store::fs::write_event(
+    let projected = crate::model::Event {
+        frontmatter,
+        body: local_event.body,
+    };
+    let projected_revision = format!(
+        "sha256:{:x}",
+        sha2::Sha256::digest(crate::store::fs::render_event_bytes(&projected)?)
+    );
+    crate::store::fs::write_event(&cfg.events_dir(), &projected)?;
+    crate::google::route_ownership::preserve_or_write_bound(
         &cfg.events_dir(),
-        &crate::model::Event {
-            frontmatter,
-            body: local_event.body,
-        },
+        event_id,
+        &target,
+        &cfg.google_registry,
     )?;
-    crate::google::route_ownership::write(&cfg.events_dir(), event_id, &target)?;
+    crate::google::route_ownership::stamp_clean_if_current(
+        &cfg.events_dir(),
+        event_id,
+        &projected_revision,
+    )?;
     crate::sync::state::upsert_scoped_entry(
         &conn,
         &crate::sync::state::ScopedEventSyncEntry {
@@ -563,11 +702,112 @@ mod tests {
         crate::ops::init(root.path()).unwrap();
         let mut config = Config::load(root.path()).unwrap();
         config.google = GoogleConfig {
+            oauth_mode: None,
             client_id: Some("test.apps.googleusercontent.com".to_string()),
             client_secret: Some("test-secret".to_string()),
         };
         config.save().unwrap();
         root
+    }
+
+    #[test]
+    fn selecting_the_effective_legacy_sovereign_mode_keeps_connected_accounts_active() {
+        let (root, account_id) = connected_account();
+        let mut config = Config::load(root.path()).unwrap();
+        config.google = GoogleConfig {
+            oauth_mode: None,
+            client_id: Some("legacy.apps.googleusercontent.com".to_string()),
+            client_secret: Some("legacy-secret".to_string()),
+        };
+        config.save().unwrap();
+
+        set_oauth_mode(
+            root.path(),
+            crate::google::config::GoogleOAuthMode::Sovereign,
+        )
+        .unwrap();
+
+        let current = Config::load(root.path()).unwrap();
+        assert_eq!(
+            current.google.oauth_mode,
+            Some(crate::google::config::GoogleOAuthMode::Sovereign)
+        );
+        assert_eq!(
+            current.google_registry.account(&account_id).unwrap().state,
+            GoogleAccountState::Connected
+        );
+    }
+
+    #[test]
+    fn changing_modes_quarantines_connected_accounts_and_a_busy_lock_keeps_state_unchanged() {
+        let (root, account_id) = connected_account();
+        let mut config = Config::load(root.path()).unwrap();
+        config.google = GoogleConfig {
+            oauth_mode: Some(crate::google::config::GoogleOAuthMode::Sovereign),
+            client_id: Some("legacy.apps.googleusercontent.com".to_string()),
+            client_secret: Some("legacy-secret".to_string()),
+        };
+        config.save().unwrap();
+
+        let destination =
+            crate::sync::state::SyncDestination::google(account_id.as_str(), "primary");
+        let conn = crate::sync::state::open_sync_db(&config.sync_dir()).unwrap();
+        crate::sync::state::enqueue_outbox(
+            &conn,
+            &crate::sync::state::OutboxOperation {
+                operation_id: "mode-switch-pending".to_string(),
+                destination: destination.clone(),
+                jin_id: "event-1".to_string(),
+                recurrence_key: crate::sync::state::MASTER_RECURRENCE_KEY.to_string(),
+                google_event_id: Some("remote-1".to_string()),
+                operation: crate::sync::state::OutboxOperationKind::Patch,
+                base_etag: None,
+                canonical_revision: "revision".to_string(),
+                auth_generation: 0,
+                route_generation: 0,
+                payload: None,
+                state: "pending".to_string(),
+                pause_reason: None,
+                reviewed: false,
+            },
+        )
+        .unwrap();
+
+        let lock = crate::ops::sync::acquire_refresh_lock(root.path(), &account_id).unwrap();
+        assert!(
+            set_oauth_mode(root.path(), crate::google::config::GoogleOAuthMode::Comfort).is_err()
+        );
+        let unchanged = Config::load(root.path()).unwrap();
+        assert_eq!(
+            unchanged.google.oauth_mode,
+            Some(crate::google::config::GoogleOAuthMode::Sovereign)
+        );
+        assert_eq!(
+            unchanged
+                .google_registry
+                .account(&account_id)
+                .unwrap()
+                .state,
+            GoogleAccountState::Connected
+        );
+        drop(lock);
+
+        set_oauth_mode(root.path(), crate::google::config::GoogleOAuthMode::Comfort).unwrap();
+        let changed = Config::load(root.path()).unwrap();
+        assert_eq!(
+            changed.google.oauth_mode,
+            Some(crate::google::config::GoogleOAuthMode::Comfort)
+        );
+        let account = changed.google_registry.account(&account_id).unwrap();
+        assert_eq!(account.state, GoogleAccountState::NeedsReauth);
+        assert_eq!(account.auth_generation, 2);
+        let paused = crate::sync::state::list_route_outbox(&conn, &destination, "paused").unwrap();
+        assert_eq!(paused.len(), 1);
+        assert_eq!(
+            paused[0].pause_reason.as_deref(),
+            Some("oauth_client_mode_changed")
+        );
+        assert!(!paused[0].reviewed);
     }
 
     #[test]
@@ -613,7 +853,7 @@ mod tests {
             } else {
                 let error = prepare_new_account(root.path(), None).unwrap_err();
 
-                assert!(error.to_string().contains("not configured for this build"));
+                assert!(error.to_string().contains("Jin Connect is not available"));
                 assert!(!config.google_v2_active());
                 assert!(config.google_registry.accounts.is_empty());
             }

@@ -51,6 +51,7 @@
     return Array.from(collapsed).slice(0, 200).join('');
   }
   function firstRunEnabled() { return fixtureStorageGet('jin.fixture.firstRun') === 'true'; }
+  function activeRoot() { return fixtureStorageGet('jin.fixture.activeRoot') || '/Users/fixture/Jin shared folder'; }
   function firstRunState() {
     try {
       var saved = JSON.parse(fixtureStorageGet('jin.fixture.firstRunState') || 'null');
@@ -72,7 +73,7 @@
     return {
       status: attention ? 'attention' : 'ready',
       portable: true,
-      root_path: '/Users/fixture/Jin shared folder',
+      root_path: activeRoot(),
       recovery_path: '/Users/fixture/Library/Application Support/Jin/history',
       checked_at: scenario === 'stale' ? '2026-06-29T10:00:00Z' : '2026-07-01T10:00:00Z',
       canonical_file_count: attention ? 16 : 14,
@@ -170,20 +171,29 @@
     }
   ];
   var googleClientReady = true;
+  var googleOAuthMode = { mode: 'comfort', publisher_available: true, owner_configured: false, owner_complete: false, mode_locked_by_environment: false };
   // Deterministic connection-flow fixtures for browser QA. Set
   // localStorage.jin.fixture.googleScenario before reload to one of
-  // `fresh-unconfigured`, `import-cancel`, or `import-invalid`.
+  // `fresh-unconfigured`, `import-cancel`, `import-invalid`, or
+  // `private-comfort`.
   function googleScenario() {
     var scenario = fixtureStorageGet('jin.fixture.googleScenario');
-    if (scenario && scenario !== 'fresh-unconfigured' && scenario !== 'import-cancel' && scenario !== 'import-invalid') {
+    if (scenario && scenario !== 'fresh-unconfigured' && scenario !== 'import-cancel' && scenario !== 'import-invalid' && scenario !== 'private-comfort') {
       throw new Error('Unsupported Jin Google scenario: ' + scenario);
     }
     return scenario;
   }
   if (googleScenario()) googleClientReady = false;
+  if (googleScenario() === 'import-cancel' || googleScenario() === 'import-invalid') {
+    googleOAuthMode.mode = 'sovereign';
+  }
+  if (googleScenario() === 'private-comfort') {
+    googleOAuthMode.publisher_available = false;
+  }
   if (googleScenario() === 'fresh-unconfigured') {
     googleAccounts = [];
     googleClientReady = false;
+    googleOAuthMode.mode = 'sovereign';
   }
   function syncContext(accountId, calendarId, state) {
     var account = googleAccounts.find(function findAccount(item) { return item.id === accountId; });
@@ -781,20 +791,35 @@
           ? { mode: 'root_unavailable', root: '/Users/fixture/Missing', reason: 'Your previously selected Jin folder is unavailable.', env_locked: false }
           : firstRunEnabled()
           ? { mode: 'first_run', state: clone(firstRunState()), suggested_root: '/Users/fixture/Jin' }
-          : { mode: 'ready', root: '/Users/fixture/Jin' });
+          : { mode: 'ready', root: activeRoot() });
       }
-      if (cmd === 'choose_first_run_root') {
+      if (cmd === 'choose_first_run_root' || cmd === 'choose_existing_vault_folder') {
         var pickerMode = fixtureStorageGet('jin.fixture.firstRunPicker');
         if (pickerMode === 'cancel') return Promise.resolve(null);
         if (pickerMode === 'error') return Promise.reject({ code: 1, kind: 'other', message: 'Fixture picker error.', retriable: true });
         return Promise.resolve('/Users/fixture/Jin');
       }
-      if (cmd === 'select_first_run_root') {
+      if (cmd === 'select_first_run_root' || cmd === 'select_new_vault') {
         var selectedFirstRun = firstRunState();
         selectedFirstRun.selected_root = String(options.path || '/Users/fixture/Jin');
         selectedFirstRun.step = 'storage';
         saveFirstRunState(selectedFirstRun);
         return Promise.resolve(clone(selectedFirstRun));
+      }
+      if (cmd === 'attach_existing_vault' || cmd === 'switch_store_root') {
+        if (fixtureStorageGet('jin.fixture.attachError') === 'true') {
+          return Promise.reject({ code: 1, kind: 'other', message: 'That vault is not available yet. Let syncing finish, then try again.', retriable: true });
+        }
+        fixtureStorageSet('jin.fixture.activeRoot', String(options.path || '/Users/fixture/Jin'));
+        fixtureStorageSet('jin.fixture.firstRun', 'false');
+        fixtureStorageSet('jin.fixture.firstRunState', JSON.stringify({ schema_version: 1, status: 'completed', step: 'review', selected_root: String(options.path || '/Users/fixture/Jin') }));
+        return Promise.resolve();
+      }
+      if (cmd === 'close_store_root') {
+        fixtureStorageRemove('jin.fixture.activeRoot');
+        fixtureStorageSet('jin.fixture.firstRun', 'true');
+        fixtureStorageSet('jin.fixture.firstRunState', JSON.stringify({ schema_version: 1, status: 'in_progress', step: 'welcome', selected_root: null }));
+        return Promise.resolve();
       }
       if (cmd === 'save_first_run_step') {
         var movedFirstRun = firstRunState();
@@ -1390,6 +1415,17 @@
       if (cmd === 'calendar_range_projection') return Promise.resolve(clone(fixtureCalendarProjection(options.input)));
       if (cmd === 'list_google_accounts') return Promise.resolve(clone(googleAccounts));
       if (cmd === 'google_client_configured') return Promise.resolve(googleClientReady);
+      if (cmd === 'google_oauth_mode_status') return Promise.resolve(clone(googleOAuthMode));
+      if (cmd === 'set_google_oauth_mode') {
+        if (options.mode !== 'comfort' && options.mode !== 'sovereign') return Promise.reject(new Error('Google OAuth mode must be comfort or sovereign'));
+        googleOAuthMode.mode = options.mode;
+        googleClientReady = options.mode === 'comfort' ? googleOAuthMode.publisher_available : false;
+        googleAccounts.forEach(function pauseAccount(account) {
+          if (account.state === 'connected') { account.state = 'needs_reauth'; account.auth_generation += 1; }
+        });
+        refreshSyncContexts();
+        return Promise.resolve();
+      }
       if (cmd === 'add_google_account') {
         var alias = String(options.alias || '').trim();
         if (!alias) return Promise.reject(new Error('account alias is required'));
@@ -1934,6 +1970,7 @@
         return Promise.resolve(projection);
       }
       if (cmd === 'notification_status') return Promise.resolve(clone(notificationState));
+      if (cmd === 'app_config' || cmd === 'get_config') return Promise.resolve(Object.assign({}, fixtures[cmd], { root_path: activeRoot() }));
       if (cmd === 'request_notification_permission') {
         notificationState = Object.assign({}, notificationState, {
           permission: 'granted', reason: 'macOS allows Jin notifications.', can_request: false

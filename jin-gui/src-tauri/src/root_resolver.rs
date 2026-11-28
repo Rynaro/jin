@@ -2,7 +2,7 @@
 //!
 //! Precedence (highest → lowest):
 //!   1. `JIN_ROOT` environment variable — explicit override for power users and CI.
-//!   2. Persisted store path — user changed it via Settings → "Change store folder".
+//!   2. Persisted store path — user changed it via Settings → "Switch vault".
 //!      Written to `<OS config dir>/jin-gui/store_path.json`.
 //!   3. Default `~/Jin` — sensible per-user default; NEVER `std::env::current_dir()`.
 //!
@@ -39,6 +39,8 @@ pub struct FirstRunState {
     pub step: FirstRunStep,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_root: Option<String>,
+    #[serde(default, skip_serializing_if = "is_unspecified_storage_mode")]
+    pub storage_mode: FirstRunStorageMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,6 +60,21 @@ pub enum FirstRunStep {
     Review,
 }
 
+/// The durable intent behind a selected setup folder. Older interrupted setup
+/// records have no mode and retain the historical permissive behavior.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FirstRunStorageMode {
+    #[default]
+    Unspecified,
+    Create,
+    CreatePrepared,
+}
+
+fn is_unspecified_storage_mode(mode: &FirstRunStorageMode) -> bool {
+    matches!(mode, FirstRunStorageMode::Unspecified)
+}
+
 impl FirstRunState {
     pub fn new() -> Self {
         Self {
@@ -65,6 +82,7 @@ impl FirstRunState {
             status: FirstRunStatus::InProgress,
             step: FirstRunStep::Welcome,
             selected_root: None,
+            storage_mode: FirstRunStorageMode::Unspecified,
         }
     }
 }
@@ -134,6 +152,16 @@ pub fn write_persisted_root(config_dir: &Path, store_root: &str) -> std::io::Res
     write_json_atomic(&file, &cfg)
 }
 
+/// Forget a selection without altering the vault itself.
+pub fn clear_persisted_root(config_dir: &Path) -> std::io::Result<()> {
+    let file = config_dir.join(CONFIG_FILE_SUBPATH);
+    match std::fs::remove_file(file) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 pub fn read_first_run_state(config_dir: &Path) -> Option<FirstRunState> {
     let file = config_dir.join(FIRST_RUN_STATE_SUBPATH);
     let text = std::fs::read_to_string(file).ok()?;
@@ -173,6 +201,30 @@ pub fn validate_first_run_root(root: &Path) -> Result<(), String> {
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(format!("Cannot use that folder: {error}")),
+    }
+    Ok(())
+}
+
+pub fn validate_existing_vault(root: &Path) -> Result<(), String> {
+    if !root.is_absolute() {
+        return Err("Choose an absolute vault folder.".to_string());
+    }
+    match std::fs::metadata(root) {
+        Ok(metadata) if !metadata.is_dir() => Err("Choose a folder, not a file.".to_string()),
+        Ok(_) if root_is_initialized(root) => Ok(()),
+        Ok(_) => Err("That folder is not a complete Jin vault. Let syncing finish, then choose the vault folder again.".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err("That vault folder is not available yet. Let syncing finish, then try again.".to_string()),
+        Err(error) => Err(format!("Cannot inspect that vault folder: {error}")),
+    }
+}
+
+pub fn validate_new_vault_root(root: &Path) -> Result<(), String> {
+    validate_first_run_root(root)?;
+    if root_is_initialized(root) {
+        return Err(
+            "That folder already contains a Jin vault. Choose Use existing vault instead."
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -453,6 +505,21 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_vault_enters_setup_even_when_an_old_pointer_and_default_exist() {
+        let home = TempDir::new().unwrap();
+        let config = TempDir::new().unwrap();
+        let default_root = home.path().join("Jin");
+        let old_root = home.path().join("Archive");
+        jin_core::ops::init(&default_root).unwrap();
+        jin_core::ops::init(&old_root).unwrap();
+        write_persisted_root(config.path(), &old_root.display().to_string()).unwrap();
+        write_first_run_state(config.path(), &FirstRunState::default()).unwrap();
+
+        let (_, launch) = resolve_launch_state(None, Some(home.path()), Some(config.path()));
+        assert!(matches!(launch, LaunchState::FirstRun { .. }));
+    }
+
+    #[test]
     fn explicit_missing_root_is_recoverable_and_never_falls_back() {
         let home = TempDir::new().unwrap();
         let config = TempDir::new().unwrap();
@@ -492,6 +559,7 @@ mod tests {
             status: FirstRunStatus::InProgress,
             step: FirstRunStep::Storage,
             selected_root: Some(empty.path().display().to_string()),
+            storage_mode: FirstRunStorageMode::Unspecified,
         };
         write_first_run_state(config.path(), &state).unwrap();
         assert_eq!(read_first_run_state(config.path()), Some(state));

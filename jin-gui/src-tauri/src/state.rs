@@ -83,6 +83,13 @@ impl AppState {
         }
     }
 
+    pub fn google_connection_active(&self) -> bool {
+        self.google_connection
+            .lock()
+            .expect("Google connection lock poisoned")
+            .is_some()
+    }
+
     pub fn cancel_google_connection(&self, attempt_id: &str) -> bool {
         let active = self
             .google_connection

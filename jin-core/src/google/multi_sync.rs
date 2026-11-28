@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::google::account::EventSyncTarget;
-use crate::google::client::{CalendarClient, HttpClient};
+use crate::google::client::{google_event_id_to_ulid, CalendarClient, HttpClient};
 use crate::google::mapping::google_to_jin;
 use crate::google::secrets::TokenSet;
 use crate::store::fs;
@@ -45,6 +45,80 @@ fn recurrence_key(item: &serde_json::Value) -> String {
         .unwrap_or_else(|| MASTER_RECURRENCE_KEY.to_string())
 }
 
+fn canonical_id_for_remote(
+    root: &Path,
+    target: &EventSyncTarget,
+    provider_subject: &str,
+    item: &serde_json::Value,
+) -> crate::Result<Option<String>> {
+    if let Some(remote_id) = item.get("id").and_then(|value| value.as_str()) {
+        if let Some(jin_id) = google_event_id_to_ulid(remote_id) {
+            let event_path = root.join("events").join(fs::event_filename(&jin_id));
+            if event_path.exists() {
+                if crate::google::route_ownership::read(&root.join("events"), &jin_id)?.is_none() {
+                    return Err(crate::JinError::Integrity(
+                        "Google resource id collides with an unrouted local event".to_string(),
+                    ));
+                }
+                return Ok(Some(jin_id));
+            }
+        }
+    }
+    // Google-native resource ids are opaque, so they cannot be decoded by
+    // `google_event_id_to_ulid`.  A v2 route sidecar is the migration index
+    // for pre-existing records; for a resource not in that index, derive a
+    // stable id without scanning the whole vault once per remote event.
+    deterministic_native_id(target, provider_subject, item)
+}
+
+fn bound_canonical_id(
+    bindings: &HashMap<(String, String), String>,
+    item: &serde_json::Value,
+) -> Option<String> {
+    item.get("id")
+        .and_then(|value| value.as_str())
+        .and_then(|remote_id| bindings.get(&(remote_id.to_string(), recurrence_key(item))))
+        .cloned()
+}
+
+fn deterministic_native_id(
+    target: &EventSyncTarget,
+    provider_subject: &str,
+    item: &serde_json::Value,
+) -> crate::Result<Option<String>> {
+    let Some(remote_id) = item.get("id").and_then(|value| value.as_str()) else {
+        return Ok(None);
+    };
+    let mut identity = Sha256::new();
+    identity.update(b"jin/google-resource/v1\0");
+    identity.update(provider_subject.as_bytes());
+    identity.update(b"\0");
+    identity.update(target.calendar_id.as_bytes());
+    identity.update(b"\0");
+    identity.update(remote_id.as_bytes());
+    identity.update(b"\0");
+    identity.update(recurrence_key(item).as_bytes());
+    let digest = identity.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    Ok(Some(ulid::Ulid::from_bytes(bytes).to_string()))
+}
+
+fn preserve_or_write_bound_route(
+    root: &Path,
+    event_id: &str,
+    target: &EventSyncTarget,
+) -> crate::Result<()> {
+    let events_dir = root.join("events");
+    let config = crate::Config::load(root)?;
+    crate::google::route_ownership::preserve_or_write_bound(
+        &events_dir,
+        event_id,
+        target,
+        &config.google_registry,
+    )
+}
+
 /// Outbox metadata stays local and must never be sent as a Google Event field.
 /// Older rows predate the immutable policy and retain the stable `all` default.
 fn organizer_payload_and_updates(
@@ -80,6 +154,24 @@ pub fn pull_destination<H: HttpClient>(
         target.account_id.as_str().to_string(),
         target.calendar_id.clone(),
     );
+    let config = crate::Config::load(root)?;
+    let portable_workspace = crate::Config::is_portable_workspace(root);
+    let provider_subject = config
+        .google_registry
+        .account(&target.account_id)?
+        .provider_subject
+        .as_deref()
+        .ok_or_else(|| {
+            crate::JinError::Auth(
+                "Google account identity must be verified before syncing".to_string(),
+            )
+        })?
+        .to_string();
+    let mut portable_bindings = crate::google::route_ownership::remote_bindings(
+        &config.events_dir(),
+        target,
+        &config.google_registry,
+    )?;
     state::ensure_destination(conn, &destination, 0, 0)?;
     let mut result = DestinationSyncResult {
         account_id: target.account_id.to_string(),
@@ -139,9 +231,19 @@ pub fn pull_destination<H: HttpClient>(
                 continue;
             };
             let key = recurrence_key(item);
-            let jin_id = state::get_scoped_entry_by_remote_id(conn, &destination, remote_id, &key)?
-                .map(|entry| entry.jin_id)
-                .unwrap_or_else(crate::id::new_ulid);
+            let mapped = state::get_scoped_entry_by_remote_id(conn, &destination, remote_id, &key)?;
+            // A portable route can identify a cancellation even when this
+            // device has not built its local map yet.
+            let jin_id = if let Some(entry) = mapped {
+                entry.jin_id
+            } else if let Some(jin_id) = bound_canonical_id(&portable_bindings, item) {
+                jin_id
+            } else if item.get("status").and_then(|value| value.as_str()) == Some("cancelled") {
+                continue;
+            } else {
+                canonical_id_for_remote(root, target, &provider_subject, item)?
+                    .unwrap_or_else(crate::id::new_ulid)
+            };
             planned_ids.insert(remote_id.to_string(), jin_id);
         }
         for item in &items {
@@ -164,7 +266,24 @@ pub fn pull_destination<H: HttpClient>(
                 MASTER_RECURRENCE_KEY,
             )?
             .map(|entry| entry.jin_id)
-            .unwrap_or_else(crate::id::new_ulid);
+            .or_else(|| {
+                portable_bindings
+                    .get(&(
+                        master_remote_id.to_string(),
+                        MASTER_RECURRENCE_KEY.to_string(),
+                    ))
+                    .cloned()
+            })
+            .or_else(|| {
+                deterministic_native_id(
+                    target,
+                    &provider_subject,
+                    &serde_json::json!({"id": master_remote_id}),
+                )
+                .ok()
+                .flatten()
+            })
+            .ok_or_else(|| crate::JinError::Integrity("recurring master missing id".to_string()))?;
             planned_ids.insert(master_remote_id.to_string(), master_jin_id.clone());
             // Persist the occurrence→master reservation so a later page or
             // incremental response assigns the real master the same Jin id.
@@ -197,59 +316,156 @@ pub fn pull_destination<H: HttpClient>(
                 .get(remote_id)
                 .cloned()
                 .unwrap_or_else(crate::id::new_ulid);
+            let current_path = root.join("events").join(fs::event_filename(&jin_id));
+            if current_path.exists()
+                && crate::google::route_ownership::read(&root.join("events"), &jin_id)?.is_some()
+            {
+                crate::google::route_ownership::validate_local(
+                    &root.join("events"),
+                    &jin_id,
+                    target,
+                    &config.google_registry,
+                )?;
+            }
             if item.get("status").and_then(|value| value.as_str()) == Some("cancelled") {
-                if let Some(existing) = existing {
-                    let path = root.join("events").join(format!("{}.md", existing.jin_id));
-                    if path.exists() {
-                        let mut event = fs::read_event(&path)?;
-                        if event.frontmatter.source == crate::model::event::EventSource::Jin {
-                            state::delete_scoped_entry(conn, &destination, &existing.jin_id, &key)?;
-                            if key == MASTER_RECURRENCE_KEY {
-                                crate::google::route_ownership::clear(
-                                    &root.join("events"),
-                                    &existing.jin_id,
-                                )?;
-                            }
-                            crate::sync::audit::append_scoped_audit_entry(
-                                &crate::Config::load(root)?.sync_dir(),
-                                &crate::sync::audit::ScopedAuditEntry {
-                                    timestamp: Utc::now().to_rfc3339(),
-                                    operation_id: format!(
-                                        "remote-delete:{}:{}",
-                                        existing.jin_id, key
-                                    ),
-                                    operation: "remote_cancel".to_string(),
-                                    provider: destination.provider.clone(),
-                                    account_id: destination.account_id.clone(),
-                                    calendar_id: destination.calendar_id.clone(),
-                                    jin_id: existing.jin_id.clone(),
-                                    recurrence_key: key.clone(),
-                                    google_event_id: existing.google_event_id.clone(),
-                                    base_etag: existing.etag.clone(),
-                                    remote_etag: item
-                                        .get("etag")
-                                        .and_then(|v| v.as_str())
-                                        .map(str::to_string),
-                                    attempted_delta: serde_json::json!({}),
-                                    attempted_post_hash: "none".to_string(),
-                                    remote_snapshot: item.clone(),
-                                    remote_snapshot_hash: format!(
-                                        "sha256:{:x}",
-                                        Sha256::digest(
-                                            serde_json::to_vec(&item).unwrap_or_default()
-                                        )
-                                    ),
-                                    resolution: "unpublish".to_string(),
-                                    winner: "jin".to_string(),
-                                },
-                            )?;
-                        } else {
-                            event.frontmatter.status = crate::model::event::EventStatus::Cancelled;
-                            event.frontmatter.updated = Utc::now().fixed_offset();
-                            fs::write_event(&root.join("events"), &event)?;
+                let mapped_jin_id = existing
+                    .as_ref()
+                    .map(|entry| entry.jin_id.clone())
+                    .unwrap_or_else(|| jin_id.clone());
+                let path = root.join("events").join(format!("{mapped_jin_id}.md"));
+                if path.exists() {
+                    if portable_workspace
+                        && crate::google::route_ownership::is_clean(
+                            &root.join("events"),
+                            &mapped_jin_id,
+                        )? != Some(true)
+                    {
+                        // The provider tombstone is acknowledged locally,
+                        // but never used to overwrite/delete a divergent
+                        // shared canonical file.  Removing this device's
+                        // map prevents a stale later pull from treating it
+                        // as a clean provider projection.
+                        if existing.is_some() {
+                            state::delete_scoped_entry(conn, &destination, &mapped_jin_id, &key)?;
                         }
+                        result.errors.push(format!(
+                            "preserved local changes for {} after Google cancellation",
+                            mapped_jin_id
+                        ));
+                        continue;
+                    }
+                    let mut event = fs::read_event(&path)?;
+                    if event.frontmatter.source == crate::model::event::EventSource::Jin {
+                        if existing.is_some() {
+                            state::delete_scoped_entry(conn, &destination, &mapped_jin_id, &key)?;
+                        }
+                        if key == MASTER_RECURRENCE_KEY {
+                            crate::google::route_ownership::clear(
+                                &root.join("events"),
+                                &mapped_jin_id,
+                            )?;
+                        }
+                        crate::sync::audit::append_scoped_audit_entry(
+                            &crate::Config::load(root)?.sync_dir(),
+                            &crate::sync::audit::ScopedAuditEntry {
+                                timestamp: Utc::now().to_rfc3339(),
+                                operation_id: format!("remote-delete:{}:{}", mapped_jin_id, key),
+                                operation: "remote_cancel".to_string(),
+                                provider: destination.provider.clone(),
+                                account_id: destination.account_id.clone(),
+                                calendar_id: destination.calendar_id.clone(),
+                                jin_id: mapped_jin_id.clone(),
+                                recurrence_key: key.clone(),
+                                google_event_id: existing
+                                    .as_ref()
+                                    .and_then(|entry| entry.google_event_id.clone()),
+                                base_etag: existing.as_ref().and_then(|entry| entry.etag.clone()),
+                                remote_etag: item
+                                    .get("etag")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string),
+                                attempted_delta: serde_json::json!({}),
+                                attempted_post_hash: "none".to_string(),
+                                remote_snapshot: item.clone(),
+                                remote_snapshot_hash: format!(
+                                    "sha256:{:x}",
+                                    Sha256::digest(serde_json::to_vec(&item).unwrap_or_default())
+                                ),
+                                resolution: "unpublish".to_string(),
+                                winner: "jin".to_string(),
+                            },
+                        )?;
+                    } else {
+                        event.frontmatter.status = crate::model::event::EventStatus::Cancelled;
+                        event.frontmatter.updated = Utc::now().fixed_offset();
+                        let cancelled_revision = format!(
+                            "sha256:{:x}",
+                            Sha256::digest(fs::render_event_bytes(&event)?)
+                        );
+                        fs::write_event(&root.join("events"), &event)?;
+                        crate::google::route_ownership::stamp_clean_if_current(
+                            &root.join("events"),
+                            &mapped_jin_id,
+                            &cancelled_revision,
+                        )?;
                     }
                 }
+                continue;
+            }
+            // A first pull on another device only establishes its local map
+            // for a pre-existing canonical event. It must not overwrite a
+            // newer edit that has arrived through the shared vault but has not
+            // reached Google yet.
+            let canonical_clean = if current_path.exists() {
+                crate::google::route_ownership::is_clean(&root.join("events"), &jin_id)?
+            } else {
+                Some(true)
+            };
+            if portable_workspace && current_path.exists() && canonical_clean != Some(true) {
+                preserve_or_write_bound_route(root, &jin_id, target)?;
+                crate::google::route_ownership::bind_remote(
+                    &root.join("events"),
+                    &jin_id,
+                    target,
+                    &config.google_registry,
+                    remote_id,
+                    &key,
+                )?;
+                portable_bindings.insert((remote_id.to_string(), key.clone()), jin_id.clone());
+                state::upsert_scoped_entry(
+                    conn,
+                    &ScopedEventSyncEntry {
+                        destination: destination.clone(),
+                        jin_id,
+                        recurrence_key: key,
+                        google_event_id: Some(remote_id.to_string()),
+                        ical_uid: item
+                            .get("iCalUID")
+                            .and_then(|value| value.as_str())
+                            .map(str::to_string),
+                        etag: item
+                            .get("etag")
+                            .and_then(|value| value.as_str())
+                            .map(str::to_string),
+                        google_updated: item
+                            .get("updated")
+                            .and_then(|value| value.as_str())
+                            .map(str::to_string),
+                        last_synced_at: Some(Utc::now().to_rfc3339()),
+                    },
+                )?;
+                result.pulled += 1;
+                continue;
+            }
+            if current_path.exists()
+                && existing
+                    .as_ref()
+                    .and_then(|entry| entry.etag.as_deref())
+                    .is_some_and(|etag| {
+                        Some(etag) == item.get("etag").and_then(|value| value.as_str())
+                    })
+                && canonical_clean == Some(true)
+            {
                 continue;
             }
             let mut frontmatter = google_to_jin(&item, &jin_id, &target.calendar_id)?;
@@ -259,23 +475,37 @@ pub fn pull_destination<H: HttpClient>(
             {
                 frontmatter.master_id = planned_ids.get(master_remote_id).cloned();
             }
-            let current_path = root.join("events").join(fs::event_filename(&jin_id));
+            let mut body = String::new();
             if current_path.exists() {
                 let current = fs::read_event(&current_path)?;
+                body = current.body;
                 if current.frontmatter.source == crate::model::event::EventSource::Jin {
                     frontmatter.source = current.frontmatter.source;
                     frontmatter.authority = current.frontmatter.authority;
                     frontmatter.derived_from = current.frontmatter.derived_from;
                 }
             }
-            fs::write_event(
+            let projected = crate::model::event::Event { frontmatter, body };
+            let projected_revision = format!(
+                "sha256:{:x}",
+                Sha256::digest(fs::render_event_bytes(&projected)?)
+            );
+            fs::write_event(&root.join("events"), &projected)?;
+            preserve_or_write_bound_route(root, &jin_id, target)?;
+            crate::google::route_ownership::bind_remote(
                 &root.join("events"),
-                &crate::model::event::Event {
-                    frontmatter,
-                    body: String::new(),
-                },
+                &jin_id,
+                target,
+                &config.google_registry,
+                remote_id,
+                &key,
             )?;
-            crate::google::route_ownership::write(&root.join("events"), &jin_id, target)?;
+            crate::google::route_ownership::stamp_clean_if_current(
+                &root.join("events"),
+                &jin_id,
+                &projected_revision,
+            )?;
+            portable_bindings.insert((remote_id.to_string(), key.clone()), jin_id.clone());
             state::upsert_scoped_entry(
                 conn,
                 &ScopedEventSyncEntry {
@@ -319,6 +549,8 @@ pub fn pull_destination<H: HttpClient>(
             route_generation,
             &destination,
             &client,
+            &config.google_registry,
+            &mut portable_bindings,
             &mut result,
         )?;
     }
@@ -336,6 +568,12 @@ fn destination_has_google_recurring_master(
         }
         let path = root.join("events").join(fs::event_filename(&entry.jin_id));
         if !path.exists() {
+            continue;
+        }
+        if crate::Config::is_portable_workspace(root)
+            && crate::google::route_ownership::is_clean(&root.join("events"), &entry.jin_id)?
+                != Some(true)
+        {
             continue;
         }
         let event = fs::read_event(&path)?;
@@ -357,6 +595,8 @@ fn pull_occurrence_snapshot<H: HttpClient>(
     route_generation: u64,
     destination: &SyncDestination,
     client: &CalendarClient<'_, H>,
+    registry: &crate::google::account::GoogleRegistry,
+    portable_bindings: &mut HashMap<(String, String), String>,
     result: &mut DestinationSyncResult,
 ) -> crate::Result<()> {
     let now = Utc::now();
@@ -388,7 +628,17 @@ fn pull_occurrence_snapshot<H: HttpClient>(
             )));
         }
         for item in response.items {
-            ingest_occurrence(root, conn, target, destination, item, &mut seen, result)?;
+            ingest_occurrence(
+                root,
+                conn,
+                target,
+                destination,
+                registry,
+                portable_bindings,
+                item,
+                &mut seen,
+                result,
+            )?;
         }
         page_token = response.next_page_token;
         if page_token.is_none() {
@@ -399,11 +649,14 @@ fn pull_occurrence_snapshot<H: HttpClient>(
     reconcile_occurrence_snapshot(root, conn, destination, &seen)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ingest_occurrence(
     root: &Path,
     conn: &Connection,
     target: &EventSyncTarget,
     destination: &SyncDestination,
+    registry: &crate::google::account::GoogleRegistry,
+    portable_bindings: &mut HashMap<(String, String), String>,
     item: serde_json::Value,
     seen: &mut HashSet<(String, String)>,
     result: &mut DestinationSyncResult,
@@ -446,8 +699,32 @@ fn ingest_occurrence(
     let jin_id = existing
         .as_ref()
         .map(|entry| entry.jin_id.clone())
-        .unwrap_or_else(crate::id::new_ulid);
+        .or_else(|| bound_canonical_id(portable_bindings, &item))
+        .unwrap_or_else(|| {
+            let subject = registry
+                .account(&target.account_id)
+                .ok()
+                .and_then(|account| account.provider_subject.as_deref());
+            subject
+                .and_then(|subject| {
+                    deterministic_native_id(target, subject, &item)
+                        .ok()
+                        .flatten()
+                })
+                .unwrap_or_else(crate::id::new_ulid)
+        });
     let path = root.join("events").join(fs::event_filename(&jin_id));
+    if crate::Config::is_portable_workspace(root)
+        && path.exists()
+        && crate::google::route_ownership::read(&root.join("events"), &jin_id)?.is_some()
+    {
+        crate::google::route_ownership::validate_local(
+            &root.join("events"),
+            &jin_id,
+            target,
+            registry,
+        )?;
+    }
     let incoming_etag = item
         .get("etag")
         .and_then(|value| value.as_str())
@@ -464,24 +741,59 @@ fn ingest_occurrence(
         }
     }
 
+    if crate::Config::is_portable_workspace(root)
+        && path.exists()
+        && crate::google::route_ownership::is_clean(&root.join("events"), &jin_id)? != Some(true)
+    {
+        preserve_or_write_bound_route(root, &jin_id, target)?;
+        crate::google::route_ownership::bind_remote(
+            &root.join("events"),
+            &jin_id,
+            target,
+            registry,
+            remote_id,
+            &key,
+        )?;
+        portable_bindings.insert((remote_id.to_string(), key.clone()), jin_id.clone());
+        result
+            .errors
+            .push(format!("preserved local changes for occurrence {jin_id}"));
+        return Ok(());
+    }
+
     let mut frontmatter = google_to_jin(&item, &jin_id, &target.calendar_id)?;
     frontmatter.master_id = Some(master.jin_id);
+    let mut body = String::new();
     if path.exists() {
         let current = fs::read_event(&path)?;
+        body = current.body;
         if current.frontmatter.source == crate::model::event::EventSource::Jin {
             frontmatter.source = current.frontmatter.source;
             frontmatter.authority = current.frontmatter.authority;
             frontmatter.derived_from = current.frontmatter.derived_from;
         }
     }
-    fs::write_event(
+    let projected = crate::model::event::Event { frontmatter, body };
+    let projected_revision = format!(
+        "sha256:{:x}",
+        Sha256::digest(fs::render_event_bytes(&projected)?)
+    );
+    fs::write_event(&root.join("events"), &projected)?;
+    preserve_or_write_bound_route(root, &jin_id, target)?;
+    crate::google::route_ownership::bind_remote(
         &root.join("events"),
-        &crate::model::event::Event {
-            frontmatter,
-            body: String::new(),
-        },
+        &jin_id,
+        target,
+        registry,
+        remote_id,
+        &key,
     )?;
-    crate::google::route_ownership::write(&root.join("events"), &jin_id, target)?;
+    portable_bindings.insert((remote_id.to_string(), key.clone()), jin_id.clone());
+    crate::google::route_ownership::stamp_clean_if_current(
+        &root.join("events"),
+        &jin_id,
+        &projected_revision,
+    )?;
     state::upsert_scoped_entry(
         conn,
         &ScopedEventSyncEntry {
@@ -530,6 +842,12 @@ fn reconcile_occurrence_snapshot(
         }
         let path = root.join("events").join(fs::event_filename(&entry.jin_id));
         if !path.exists() {
+            continue;
+        }
+        if crate::Config::is_portable_workspace(root)
+            && crate::google::route_ownership::is_clean(&root.join("events"), &entry.jin_id)?
+                != Some(true)
+        {
             continue;
         }
         let event = fs::read_event(&path)?;
@@ -665,6 +983,15 @@ pub fn drain_destination_event<H: HttpClient>(
         let bytes = std::fs::read(&path)?;
         let current_revision = format!("sha256:{:x}", Sha256::digest(&bytes));
         let event = fs::parse_event_bytes(&bytes)?;
+        let config = crate::Config::load(root)?;
+        if crate::google::route_ownership::read(&config.events_dir(), event.id())?.is_some() {
+            crate::google::route_ownership::validate_local(
+                &config.events_dir(),
+                event.id(),
+                target,
+                &config.google_registry,
+            )?;
+        }
         if operation.operation == OutboxOperationKind::RespondInvitation {
             pushed += drain_invitation_response(
                 root,
@@ -796,6 +1123,16 @@ pub fn drain_destination_event<H: HttpClient>(
                 )?;
                 continue;
             }
+            let current_digest = format!("sha256:{:x}", Sha256::digest(std::fs::read(&path)?));
+            if current_digest != operation.canonical_revision {
+                state::pause_outbox_operation(
+                    conn,
+                    &destination,
+                    &operation.operation_id,
+                    "canonical_superseded",
+                )?;
+                continue;
+            }
             let remote = remote_response.body;
             let remote_bytes = serde_json::to_vec(&remote).map_err(|error| {
                 crate::JinError::Integrity(format!("serialize remote snapshot: {error}"))
@@ -814,12 +1151,22 @@ pub fn drain_destination_event<H: HttpClient>(
                 frontmatter.authority = event.frontmatter.authority.clone();
                 frontmatter.derived_from = event.frontmatter.derived_from.clone();
             }
-            fs::write_event(
+            let projected = crate::model::event::Event {
+                frontmatter,
+                body: event.body,
+            };
+            let projected_revision = format!(
+                "sha256:{:x}",
+                Sha256::digest(fs::render_event_bytes(&projected)?)
+            );
+            fs::write_event(&root.join("events"), &projected)?;
+            // The revision was checked immediately before this write.  Stamp
+            // the remote projection explicitly so a peer update that arrives
+            // later cannot be mistaken for this acknowledged revision.
+            crate::google::route_ownership::stamp_clean_if_current(
                 &root.join("events"),
-                &crate::model::event::Event {
-                    frontmatter,
-                    body: event.body,
-                },
+                &operation.jin_id,
+                &projected_revision,
             )?;
             crate::sync::audit::append_scoped_audit_entry(
                 &crate::Config::load(root)?.sync_dir(),
@@ -895,21 +1242,20 @@ pub fn drain_destination_event<H: HttpClient>(
             )));
         }
         if operation.operation != OutboxOperationKind::Delete {
+            let provider_id = response
+                .body
+                .get("id")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .or(operation.google_event_id.clone())
+                .or_else(|| crate::google::client::ulid_to_google_event_id(&operation.jin_id).ok());
             state::upsert_scoped_entry(
                 conn,
                 &ScopedEventSyncEntry {
                     destination: destination.clone(),
                     jin_id: operation.jin_id.clone(),
                     recurrence_key: operation.recurrence_key.clone(),
-                    google_event_id: response
-                        .body
-                        .get("id")
-                        .and_then(|value| value.as_str())
-                        .map(str::to_string)
-                        .or(operation.google_event_id.clone())
-                        .or_else(|| {
-                            crate::google::client::ulid_to_google_event_id(&operation.jin_id).ok()
-                        }),
+                    google_event_id: provider_id.clone(),
                     ical_uid: event.frontmatter.ical_uid.clone(),
                     etag: response
                         .body
@@ -924,6 +1270,27 @@ pub fn drain_destination_event<H: HttpClient>(
                         .map(str::to_string),
                     last_synced_at: Some(Utc::now().to_rfc3339()),
                 },
+            )?;
+            if let Some(provider_id) = provider_id {
+                preserve_or_write_bound_route(root, &operation.jin_id, target)?;
+                let config = crate::Config::load(root)?;
+                crate::google::route_ownership::bind_remote(
+                    &config.events_dir(),
+                    &operation.jin_id,
+                    target,
+                    &config.google_registry,
+                    &provider_id,
+                    &operation.recurrence_key,
+                )?;
+            }
+            // A peer can save a newer canonical file while this request is in
+            // flight.  Completing the acknowledged local operation is still
+            // correct, while the shared route stays dirty until that peer's
+            // edit is reconciled.
+            crate::google::route_ownership::stamp_clean_if_current(
+                &root.join("events"),
+                &operation.jin_id,
+                &operation.canonical_revision,
             )?;
         }
         state::complete_outbox_operation(conn, &destination, &operation.operation_id)?;
@@ -1023,7 +1390,12 @@ fn drain_invitation_response<H: HttpClient>(
         return Ok(0);
     }
     let operation = &mut claimed;
-    crate::google::route_ownership::validate(&config.events_dir(), event.id(), target)?;
+    crate::google::route_ownership::validate_local(
+        &config.events_dir(),
+        event.id(),
+        target,
+        &config.google_registry,
+    )?;
     let self_responses = event
         .frontmatter
         .attendees
@@ -1759,7 +2131,27 @@ fn import_invitation_provider_state(
         frontmatter,
         body: canonical.body.clone(),
     };
-    fs::write_event(&root.join("events"), &event)?;
+    let projected_revision = format!(
+        "sha256:{:x}",
+        Sha256::digest(fs::render_event_bytes(&event)?)
+    );
+    let current_revision = format!(
+        "sha256:{:x}",
+        Sha256::digest(std::fs::read(
+            root.join("events")
+                .join(fs::event_filename(&operation.jin_id))
+        )?)
+    );
+    let write_projection = !crate::Config::is_portable_workspace(root)
+        || current_revision == operation.canonical_revision;
+    if write_projection {
+        fs::write_event(&root.join("events"), &event)?;
+        crate::google::route_ownership::stamp_clean_if_current(
+            &root.join("events"),
+            &operation.jin_id,
+            &projected_revision,
+        )?;
+    }
     state::upsert_scoped_entry(
         conn,
         &ScopedEventSyncEntry {

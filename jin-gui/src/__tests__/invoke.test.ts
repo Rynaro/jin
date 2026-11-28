@@ -56,6 +56,8 @@ import {
   appConfig,
   setStoreRoot,
   getStoreRoot,
+  switchStoreRoot,
+  closeStoreRoot,
   listLists,
   createList,
   editList,
@@ -78,11 +80,14 @@ import {
   setTagColor,
   getLaunchState,
   chooseFirstRunRoot,
+  chooseExistingVaultFolder,
   selectFirstRunRoot,
   saveFirstRunStep,
   completeFirstRun,
   recoverStoreRoot,
   retryRootUnavailable,
+  attachExistingVault,
+  selectNewVault,
   openWorkspaceFolder,
 } from '../invoke';
 
@@ -152,9 +157,21 @@ describe('first-run setup bridge', () => {
     await chooseFirstRunRoot();
     expect(mockInvoke).toHaveBeenLastCalledWith('choose_first_run_root', {});
 
+    mockInvoke.mockResolvedValueOnce('/Users/fixture/Shared Jin');
+    await chooseExistingVaultFolder();
+    expect(mockInvoke).toHaveBeenLastCalledWith('choose_existing_vault_folder', {});
+
     mockInvoke.mockResolvedValueOnce({ step: 'storage' });
     await selectFirstRunRoot('/Users/fixture/Jin');
     expect(mockInvoke).toHaveBeenLastCalledWith('select_first_run_root', { path: '/Users/fixture/Jin' });
+
+    mockInvoke.mockResolvedValueOnce({ step: 'storage' });
+    await selectNewVault('/Users/fixture/New Jin');
+    expect(mockInvoke).toHaveBeenLastCalledWith('select_new_vault', { path: '/Users/fixture/New Jin' });
+
+    mockInvoke.mockResolvedValueOnce(undefined);
+    await attachExistingVault('/Users/fixture/Shared Jin');
+    expect(mockInvoke).toHaveBeenLastCalledWith('attach_existing_vault', { path: '/Users/fixture/Shared Jin' });
 
     mockInvoke.mockResolvedValueOnce({ step: 'functions' });
     await saveFirstRunStep('functions');
@@ -554,6 +571,18 @@ describe('setStoreRoot', () => {
     const err = { code: 1, kind: 'other', message: 'cannot save store path', retriable: false };
     mockInvoke.mockRejectedValueOnce(err);
     await expect(setStoreRoot('/bad/path')).rejects.toMatchObject({ code: 1 });
+  });
+});
+
+describe('vault lifecycle bridge', () => {
+  it('switches or closes through the native restart commands', async () => {
+    mockInvoke.mockResolvedValueOnce(undefined);
+    await switchStoreRoot('/home/user/Documents/Shared Jin');
+    expect(mockInvoke).toHaveBeenLastCalledWith('switch_store_root', { path: '/home/user/Documents/Shared Jin' });
+
+    mockInvoke.mockResolvedValueOnce(undefined);
+    await closeStoreRoot();
+    expect(mockInvoke).toHaveBeenLastCalledWith('close_store_root', {});
   });
 });
 

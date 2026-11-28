@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Storage safety tests
-        run: python -m unittest discover -s scripts -p 'test_dev_storage.py'
+      - name: Storage and release safety tests
+        run: python -m unittest discover -s scripts -p 'test_*.py'
 
   # ── Core gate (jin-core + jin CLI) ──────────────────────────────────────────
   verify:
@@ -71,6 +71,19 @@ jobs:
 
       - name: make verify
         run: make verify
+
+      # A static Desktop-client pair exercises option_env! exactly as an
+      # official release does. These are synthetic values, not repository or
+      # environment secrets, so this remains safe for pull-request CI.
+      - name: Verify publisher OAuth compile-time fallback
+        env:
+          JIN_TEST_EXPECT_PUBLISHER_OAUTH: '1'
+          JIN_PUBLISHER_GOOGLE_CLIENT_ID: ci-release.apps.googleusercontent.com
+          JIN_PUBLISHER_GOOGLE_CLIENT_SECRET: ci-release-client-secret
+        run: >-
+          python3 scripts/dev_storage.py run
+          --report .artifacts/storage/publisher-oauth.json --
+          cargo test --locked -p jin-core official_build_compiles_a_publisher_oauth_fallback --lib
 
       - name: Upload storage report
         if: always()

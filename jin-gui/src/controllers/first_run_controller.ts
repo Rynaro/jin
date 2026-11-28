@@ -1,6 +1,8 @@
 import { Controller } from '@hotwired/stimulus';
 
 import {
+  attachExistingVault,
+  chooseExistingVaultFolder,
   chooseFirstRunRoot,
   completeFirstRun,
   getLaunchState,
@@ -9,6 +11,7 @@ import {
   retryRootUnavailable,
   saveFirstRunStep,
   selectFirstRunRoot,
+  selectNewVault,
 } from '../invoke';
 import {
   type Appearance,
@@ -93,14 +96,49 @@ export default class FirstRunController extends Controller {
     }
   }
 
+  async chooseExistingVault(): Promise<void> {
+    this.clearError();
+    try {
+      const path = await chooseExistingVaultFolder();
+      if (!path) return;
+      this.element.querySelectorAll<HTMLButtonElement>('button').forEach((button) => { button.disabled = true; });
+      const button = this.element.querySelector<HTMLButtonElement>('[data-action="click->first-run#chooseExistingVault"]');
+      if (button) button.textContent = 'Attaching vault…';
+      await attachExistingVault(path);
+      if (button) button.textContent = 'Restarting Jin…';
+    } catch (error) {
+      this.element.querySelectorAll<HTMLButtonElement>('button').forEach((button) => { button.disabled = false; });
+      this.showError(this.message(error, 'That vault could not be attached.'));
+    }
+  }
+
+  async chooseNewVault(): Promise<void> {
+    await this.chooseVault(selectNewVault, 'That folder could not be used for a new vault.');
+  }
+
   async useSuggestedFolder(): Promise<void> {
     if (!this.suggestedRoot) return;
     this.clearError();
     try {
-      this.state = await selectFirstRunRoot(this.suggestedRoot);
+      this.state = await selectNewVault(this.suggestedRoot);
       this.render();
     } catch (error) {
       this.showError(this.message(error, 'That folder could not be selected.'));
+    }
+  }
+
+  private async chooseVault(
+    select: (path: string) => Promise<FirstRunStateDto>,
+    fallback: string,
+  ): Promise<void> {
+    this.clearError();
+    try {
+      const path = await chooseFirstRunRoot();
+      if (!path) return;
+      this.state = await select(path);
+      this.render();
+    } catch (error) {
+      this.showError(this.message(error, fallback));
     }
   }
 

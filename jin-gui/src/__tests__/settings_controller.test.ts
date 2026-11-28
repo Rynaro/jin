@@ -299,8 +299,9 @@ describe('settings pane navigation', () => {
     expect(list.querySelector('.google-account-card')?.closest('[data-settings-pane-key]')).toBe(pane);
     expect(Array.from(list.querySelectorAll('button')).find(button => button.textContent === 'Reconnect')?.hidden).toBe(false);
     renderGoogleAccounts.call({ hasGoogleAccountsListTarget: true, googleAccountsListTarget: list, colorPickers: new Map() }, [{ ...account, state: 'needs_reauth' }]);
-    expect(list.textContent).toContain('Access expired');
-    expect(list.textContent).toContain('Calendar sync is paused');
+    expect(list.textContent).toContain('Reconnect on this device');
+    expect(list.textContent).toContain('Calendar sync is paused on this device');
+    expect(Array.from(list.querySelectorAll('button')).some(button => button.textContent === 'Reconnect on this device')).toBe(true);
   });
 
   it('restores notification action focus while Notifications remains selected', () => {
@@ -322,6 +323,49 @@ describe('settings pane navigation', () => {
 
     expect(document.activeElement).toBe(action);
     expect(context.notificationFocusTarget).toBeNull();
+  });
+});
+
+describe('vault switching controls', () => {
+  function vaultSwitchContext() {
+    const switchButton = document.createElement('button');
+    const closeButton = document.createElement('button');
+    const status = document.createElement('p');
+    return Object.assign(Object.create(SettingsController.prototype), {
+      changeStoreFolderBtnTarget: switchButton,
+      closeStoreBtnTarget: closeButton,
+      changeStoreFolderStatusTarget: status,
+    }) as SettingsController;
+  }
+
+  it('keeps switch and close disabled while a native vault switch restarts Jin', async () => {
+    const controller = vaultSwitchContext();
+    mockInvoke.mockResolvedValueOnce('/Users/fixture/Shared Jin').mockResolvedValueOnce(undefined);
+
+    await SettingsController.prototype.changeStoreFolder.call(controller);
+
+    expect(mockInvoke).toHaveBeenNthCalledWith(1, 'choose_existing_vault_folder', {});
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, 'switch_store_root', { path: '/Users/fixture/Shared Jin' });
+    expect(controller.changeStoreFolderBtnTarget.disabled).toBe(true);
+    expect(controller.closeStoreBtnTarget.disabled).toBe(true);
+    expect(controller.changeStoreFolderStatusTarget.textContent).toBe('Switching vault…');
+  });
+
+  it('restores both controls when switching a vault fails', async () => {
+    const controller = vaultSwitchContext();
+    mockInvoke.mockResolvedValueOnce('/Users/fixture/Shared Jin').mockRejectedValueOnce({
+      code: 1,
+      kind: 'other',
+      message: 'Let syncing finish.',
+      retriable: true,
+    });
+
+    await SettingsController.prototype.changeStoreFolder.call(controller);
+
+    expect(controller.changeStoreFolderBtnTarget.disabled).toBe(false);
+    expect(controller.closeStoreBtnTarget.disabled).toBe(false);
+    expect(controller.changeStoreFolderStatusTarget.textContent).toBe('Let syncing finish.');
+    expect(controller.changeStoreFolderStatusTarget.dataset.storeStatus).toBe('error');
   });
 });
 
@@ -363,6 +407,17 @@ describe('Google Calendar connection recovery', () => {
     const rendered: GoogleAccountDto[][] = [];
     Object.assign(controller, {
       googleConnectionBusy: false,
+      googleOAuthModeChanging: false,
+      googleConnectionCheckingCredentials: false,
+      googleClientImporting: false,
+      googleClientConfiguredState: null,
+      googleOAuthMode: {
+        mode: 'sovereign',
+        publisher_available: false,
+        owner_configured: true,
+        owner_complete: true,
+        mode_locked_by_environment: false,
+      },
       googleConnectionCancelling: false,
       googleConnectionAttemptId: null,
       googleConnectionGeneration: 0,
@@ -378,6 +433,7 @@ describe('Google Calendar connection recovery', () => {
       googleSetupDetailsTarget: setup,
       hasGoogleAccountsStatusTarget: true,
       googleAccountsStatusTarget: status,
+      hasGoogleClientSetupHintTarget: false,
       hasGoogleAccountsErrorTarget: true,
       googleAccountsErrorTarget: error,
       renderGoogleAccounts: (accounts: GoogleAccountDto[]) => rendered.push(accounts),
@@ -386,18 +442,55 @@ describe('Google Calendar connection recovery', () => {
     return { controller, button, cancel, alias, setup, status, error, rendered };
   }
 
-  it('opens setup before creating a new account when credentials are unavailable', async () => {
+  it('chooses a client JSON then opens Google sign-in when credentials are unavailable', async () => {
     const { controller, setup, status } = makeGoogleConnectionController();
+    const account: GoogleAccountDto = { id: 'new', alias: 'Personal', principal: 'me@example.com', state: 'connected', auth_generation: 1, calendars: [] };
     mockInvoke.mockImplementation((command: string) => {
       if (command === 'google_client_configured') return Promise.resolve(false);
+      if (command === 'import_google_client_json') return Promise.resolve(true);
+      if (command === 'connect_new_google_account') return Promise.resolve([account]);
       throw new Error(`unexpected ${command}`);
     });
 
     await (controller as any).connectNewGoogleAccount();
 
-    expect(setup.open).toBe(true);
-    expect(status.textContent).toContain('import the Desktop OAuth client JSON');
-    expect(mockInvoke).not.toHaveBeenCalledWith('connect_new_google_account', expect.anything());
+    expect(setup.hidden).toBe(true);
+    expect(mockInvoke).toHaveBeenCalledWith('import_google_client_json', {});
+    expect(mockInvoke).toHaveBeenCalledWith('connect_new_google_account', expect.objectContaining({ attempt_id: expect.any(String) }));
+    expect(status.textContent).toContain('Google Calendar connected');
+  });
+
+  it('makes a mode switch exclusive so a second click or Connect cannot overlap it', async () => {
+    const { controller, button } = makeGoogleConnectionController();
+    const comfort = document.createElement('button');
+    const sovereign = document.createElement('button');
+    Object.assign(controller, {
+      hasGoogleComfortModeBtnTarget: true,
+      googleComfortModeBtnTarget: comfort,
+      hasGoogleSovereignModeBtnTarget: true,
+      googleSovereignModeBtnTarget: sovereign,
+    });
+    let releaseModeChange: (() => void) | undefined;
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === 'set_google_oauth_mode') {
+        return new Promise<void>((resolve) => { releaseModeChange = resolve; });
+      }
+      throw new Error(`unexpected ${command}`);
+    });
+
+    const changing = (controller as any).selectGoogleComfortMode();
+    expect(comfort.disabled).toBe(true);
+    expect(sovereign.disabled).toBe(true);
+    expect(button.disabled).toBe(true);
+    await (controller as any).selectGoogleSovereignMode();
+    await (controller as any).connectNewGoogleAccount();
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+
+    releaseModeChange?.();
+    await changing;
+    expect(comfort.disabled).toBe(false);
+    expect(sovereign.disabled).toBe(false);
+    expect(button.disabled).toBe(false);
   });
 
   it('imports then reconnects the same immutable account id', async () => {
@@ -422,7 +515,7 @@ describe('Google Calendar connection recovery', () => {
   });
 
   it('leaves a cancelled import retryable without creating an account', async () => {
-    const { controller, status } = makeGoogleConnectionController();
+    const { controller, button, status } = makeGoogleConnectionController();
     mockInvoke.mockImplementation((command: string) => {
       if (command === 'import_google_client_json') return Promise.resolve(false);
       throw new Error(`unexpected ${command}`);
@@ -431,8 +524,51 @@ describe('Google Calendar connection recovery', () => {
     await (controller as any).importGoogleClientJson();
 
     expect(status.textContent).toContain('cancelled');
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toBe('Connect Google Calendar');
     expect(mockInvoke).not.toHaveBeenCalledWith('connect_new_google_account', expect.anything());
     expect(mockInvoke).not.toHaveBeenCalledWith('connect_google_account', expect.anything());
+  });
+
+  it('refreshes account rows after a terminal OAuth failure', async () => {
+    const { controller } = makeGoogleConnectionController();
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    (controller as any).loadGoogleAccounts = refresh;
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === 'google_client_configured') return Promise.resolve(true);
+      if (command === 'connect_new_google_account') return Promise.reject(new Error('OAuth window closed'));
+      throw new Error(`unexpected ${command}`);
+    });
+
+    await (controller as any).connectNewGoogleAccount();
+
+    expect(refresh).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps a pending client picker from opening OAuth twice', async () => {
+    const { controller, button, cancel } = makeGoogleConnectionController();
+    let resolveImport!: (imported: boolean) => void;
+    const pendingImport = new Promise<boolean>(resolve => { resolveImport = resolve; });
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === 'google_client_configured') return Promise.resolve(false);
+      if (command === 'import_google_client_json') return pendingImport;
+      throw new Error(`unexpected ${command}`);
+    });
+
+    void (controller as any).connectNewGoogleAccount();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe('Choose Google client JSON…');
+    expect(cancel.hidden).toBe(true);
+    await (controller as any).connectNewGoogleAccount();
+    expect(mockInvoke).toHaveBeenCalledTimes(2);
+    resolveImport(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(button.disabled).toBe(false);
+    expect(mockInvoke).not.toHaveBeenCalledWith('connect_new_google_account', expect.anything());
   });
 
   it('cancels an abandoned browser attempt, keeps settings inputs usable, and ignores a late result', async () => {

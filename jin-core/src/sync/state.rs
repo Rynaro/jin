@@ -1153,6 +1153,34 @@ pub fn clear_account_state_with_reason(
     tx.commit().map_err(JinError::Index)
 }
 
+/// Pause local work for several accounts as one SQLite transaction. OAuth mode
+/// changes use this so a failed transition never leaves only some accounts
+/// paused under the old mode.
+pub fn clear_accounts_state_with_reason(
+    conn: &Connection,
+    provider: &str,
+    account_ids: &[String],
+    reason: &str,
+) -> crate::Result<()> {
+    let tx = conn.unchecked_transaction().map_err(JinError::Index)?;
+    let now = chrono::Utc::now().to_rfc3339();
+    for account_id in account_ids {
+        tx.execute(
+            "UPDATE calendar_sync_v2 SET sync_token=NULL,auth_generation=auth_generation+1
+             WHERE provider=?1 AND account_id=?2",
+            params![provider, account_id],
+        )
+        .map_err(JinError::Index)?;
+        tx.execute(
+            "UPDATE sync_outbox_v2 SET state='paused',pause_reason=?1,reviewed=0,
+              updated_at=?2 WHERE provider=?3 AND account_id=?4 AND state='pending'",
+            params![reason, now, provider, account_id],
+        )
+        .map_err(JinError::Index)?;
+    }
+    tx.commit().map_err(JinError::Index)
+}
+
 pub fn review_outbox_operation(
     conn: &Connection,
     destination: &SyncDestination,

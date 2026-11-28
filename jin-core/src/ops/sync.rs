@@ -3,6 +3,7 @@
 //! Only this module (part of `jin-core`) touches the Google sync machinery.
 //! The CLI/GUI call `run_sync` here; they never import `google::sync` directly.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -233,8 +234,7 @@ pub(crate) fn acquire_destination_pull_lock(
     root: &Path,
     target: &crate::google::account::EventSyncTarget,
 ) -> crate::Result<DestinationPullLock> {
-    let dir = root
-        .join(".jin")
+    let dir = Config::state_dir(root)?
         .join("sync")
         .join("accounts")
         .join(target.account_id.as_str())
@@ -281,6 +281,59 @@ fn mark_account_revoked(
     )
 }
 
+/// Record a missing credential for this portable workspace while the account's
+/// refresh lock is still held. The expected generation prevents an old failed
+/// read from overwriting a completed reconnect.
+fn mark_missing_local_authorization(
+    root: &Path,
+    account_id: &crate::google::account::GoogleAccountId,
+    expected_generation: u64,
+) -> crate::Result<()> {
+    let mut config = Config::load(root)?;
+    let account = config.google_registry.account_mut(account_id)?;
+    if account.state != GoogleAccountState::Connected
+        || account.auth_generation != expected_generation
+    {
+        return Ok(());
+    }
+    account.state = GoogleAccountState::NeedsReauth;
+    account.auth_generation = account.auth_generation.saturating_add(1);
+    config.save()?;
+    let conn = crate::sync::state::open_sync_db(&config.sync_dir())?;
+    crate::sync::state::clear_account_state_with_reason(
+        &conn,
+        crate::google::account::GOOGLE_PROVIDER,
+        account_id.as_str(),
+        "local_authorization_missing",
+    )
+}
+
+/// The caller holds this account's refresh lock. A token issued to another
+/// OAuth client must never make a provider request after a local mode change.
+fn mark_oauth_client_changed(
+    root: &Path,
+    account_id: &crate::google::account::GoogleAccountId,
+    expected_generation: u64,
+) -> crate::Result<()> {
+    let mut config = Config::load(root)?;
+    let account = config.google_registry.account_mut(account_id)?;
+    if account.state != GoogleAccountState::Connected
+        || account.auth_generation != expected_generation
+    {
+        return Ok(());
+    }
+    account.state = GoogleAccountState::NeedsReauth;
+    account.auth_generation = account.auth_generation.saturating_add(1);
+    config.save()?;
+    let conn = crate::sync::state::open_sync_db(&config.sync_dir())?;
+    crate::sync::state::clear_account_state_with_reason(
+        &conn,
+        crate::google::account::GOOGLE_PROVIDER,
+        account_id.as_str(),
+        "oauth_client_changed",
+    )
+}
+
 fn load_or_refresh_account_tokens<H: HttpClient>(
     root: &Path,
     account_id: &crate::google::account::GoogleAccountId,
@@ -296,16 +349,32 @@ fn load_or_refresh_account_tokens<H: HttpClient>(
         ));
     }
     let generation = account.auth_generation;
-    let mut tokens = crate::google::secrets::load_tokens_for_account_with_passphrase(
+    let mut tokens = match crate::google::secrets::load_tokens_for_account_with_passphrase(
         root, &config, account_id, passphrase,
-    )?;
+    ) {
+        Ok(tokens) => tokens,
+        Err(error) => {
+            if Config::is_portable_workspace(root)
+                && crate::google::secrets::is_missing_local_account_token(&error)
+            {
+                mark_missing_local_authorization(root, account_id, generation)?;
+            }
+            return Err(error);
+        }
+    };
+    let credentials = crate::google::config::GoogleCredentials::load(&config)?;
+    if tokens.client_id != credentials.client_id {
+        mark_oauth_client_changed(root, account_id, generation)?;
+        return Err(JinError::Auth(
+            "Google OAuth client changed; reconnect this account before syncing.".to_string(),
+        ));
+    }
     if !tokens.is_expired() {
         return Ok((tokens, generation));
     }
     let refresh_token = tokens.refresh_token.clone().ok_or_else(|| {
         JinError::Auth("Google refresh token is missing; reconnect the account".to_string())
     })?;
-    let credentials = crate::google::config::GoogleCredentials::load(&config)?;
     match crate::google::auth::refresh_access_token(
         &credentials,
         &refresh_token,
@@ -361,14 +430,31 @@ fn load_or_refresh_account_tokens_default<H: HttpClient>(
         ));
     }
     let generation = account.auth_generation;
-    let mut tokens = crate::google::secrets::load_tokens_for_account(root, &config, account_id)?;
+    let mut tokens =
+        match crate::google::secrets::load_tokens_for_account(root, &config, account_id) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                if Config::is_portable_workspace(root)
+                    && crate::google::secrets::is_missing_local_account_token(&error)
+                {
+                    mark_missing_local_authorization(root, account_id, generation)?;
+                }
+                return Err(error);
+            }
+        };
+    let credentials = crate::google::config::GoogleCredentials::load(&config)?;
+    if tokens.client_id != credentials.client_id {
+        mark_oauth_client_changed(root, account_id, generation)?;
+        return Err(JinError::Auth(
+            "Google OAuth client changed; reconnect this account before syncing.".to_string(),
+        ));
+    }
     if !tokens.is_expired() {
         return Ok((tokens, generation));
     }
     let refresh_token = tokens.refresh_token.clone().ok_or_else(|| {
         JinError::Auth("Google refresh token is missing; reconnect the account".to_string())
     })?;
-    let credentials = crate::google::config::GoogleCredentials::load(&config)?;
     match crate::google::auth::refresh_access_token(
         &credentials,
         &refresh_token,
@@ -428,11 +514,12 @@ pub fn sync_event_with_http<H: HttpClient>(
     http: &H,
 ) -> crate::Result<u32> {
     let cfg = Config::load(root)?;
-    let route =
-        crate::google::route_ownership::read(&cfg.events_dir(), event_id)?.ok_or_else(|| {
-            JinError::InvalidInput("Event has no Google calendar destination".to_string())
-        })?;
-    let target = crate::google::account::EventSyncTarget::new(route.account_id, route.calendar_id)?;
+    let target = crate::google::route_ownership::resolve_local(
+        &cfg.events_dir(),
+        event_id,
+        &cfg.google_registry,
+        true,
+    )?;
     let (tokens, auth_generation) =
         load_or_refresh_account_tokens_default(root, &target.account_id, http)?;
     let cfg = Config::load(root)?;
@@ -499,13 +586,14 @@ pub fn sync_all_with_http<H: HttpClient>(
         .filter(|account| account.state == GoogleAccountState::NeedsReauth)
         .map(|account| {
             format!(
-                "{}: Google access expired. Reconnect this account in Settings.",
+                "{}: Google sync needs authorization on this device. Reconnect this account in Settings.",
                 account.alias
             )
         })
         .collect();
     let conn = crate::sync::state::open_sync_db(&cfg.sync_dir())?;
     let mut changed = false;
+    let mut missing_local_authorization = HashSet::new();
     for calendar in cfg.google_registry.calendars.iter().filter(|calendar| {
         calendar.enabled
             && calendar.available
@@ -513,21 +601,42 @@ pub fn sync_all_with_http<H: HttpClient>(
                 account.id == calendar.account_id && account.state == GoogleAccountState::Connected
             })
     }) {
+        if missing_local_authorization.contains(&calendar.account_id) {
+            continue;
+        }
         let target = crate::google::account::EventSyncTarget {
             account_id: calendar.account_id.clone(),
             calendar_id: calendar.calendar_id.clone(),
         };
-        let (tokens, auth_generation) =
-            match load_or_refresh_account_tokens_default(root, &target.account_id, http) {
-                Ok(tokens) => tokens,
-                Err(error) => {
-                    errors.push(format!(
-                        "{}/{}: {error}",
-                        target.account_id, target.calendar_id
-                    ));
+        let (tokens, auth_generation) = match load_or_refresh_account_tokens_default(
+            root,
+            &target.account_id,
+            http,
+        ) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                if Config::is_portable_workspace(root)
+                    && crate::google::secrets::is_missing_local_account_token(&error)
+                {
+                    if missing_local_authorization.insert(target.account_id.clone()) {
+                        let alias = cfg
+                            .google_registry
+                            .account(&target.account_id)
+                            .map(|account| account.alias.as_str())
+                            .unwrap_or("Google account");
+                        errors.push(format!(
+                                "{alias}: Google sync needs authorization on this device. Reconnect this account in Settings."
+                            ));
+                    }
                     continue;
                 }
-            };
+                errors.push(format!(
+                    "{}/{}: {error}",
+                    target.account_id, target.calendar_id
+                ));
+                continue;
+            }
+        };
         match crate::google::multi_sync::pull_destination(
             root,
             &conn,
@@ -744,13 +853,14 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
         .filter(|account| account.state == GoogleAccountState::NeedsReauth)
         .map(|account| {
             format!(
-                "{}: Google access expired. Reconnect this account in Settings.",
+                "{}: Google sync needs authorization on this device. Reconnect this account in Settings.",
                 account.alias
             )
         })
         .collect();
     let conn = crate::sync::state::open_sync_db(&cfg.sync_dir())?;
     let mut changed = false;
+    let mut missing_local_authorization = HashSet::new();
     for calendar in cfg.google_registry.calendars.iter().filter(|calendar| {
         calendar.enabled
             && calendar.available
@@ -758,21 +868,43 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
                 account.id == calendar.account_id && account.state == GoogleAccountState::Connected
             })
     }) {
+        if missing_local_authorization.contains(&calendar.account_id) {
+            continue;
+        }
         let target = crate::google::account::EventSyncTarget {
             account_id: calendar.account_id.clone(),
             calendar_id: calendar.calendar_id.clone(),
         };
-        let (tokens, auth_generation) =
-            match load_or_refresh_account_tokens(root, &target.account_id, http, passphrase) {
-                Ok(tokens) => tokens,
-                Err(error) => {
-                    errors.push(format!(
-                        "{}/{}: {error}",
-                        target.account_id, target.calendar_id
-                    ));
+        let (tokens, auth_generation) = match load_or_refresh_account_tokens(
+            root,
+            &target.account_id,
+            http,
+            passphrase,
+        ) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                if Config::is_portable_workspace(root)
+                    && crate::google::secrets::is_missing_local_account_token(&error)
+                {
+                    if missing_local_authorization.insert(target.account_id.clone()) {
+                        let alias = cfg
+                            .google_registry
+                            .account(&target.account_id)
+                            .map(|account| account.alias.as_str())
+                            .unwrap_or("Google account");
+                        errors.push(format!(
+                                "{alias}: Google sync needs authorization on this device. Reconnect this account in Settings."
+                            ));
+                    }
                     continue;
                 }
-            };
+                errors.push(format!(
+                    "{}/{}: {error}",
+                    target.account_id, target.calendar_id
+                ));
+                continue;
+            }
+        };
         match crate::google::multi_sync::pull_destination(
             root,
             &conn,
@@ -975,6 +1107,7 @@ mod initial_import_tests {
     use super::*;
     use crate::google::account::{DiscoveredCalendar, GoogleAccessRole, GOOGLE_ISSUER};
     use crate::google::client::{HttpResponse, MockHttpClient};
+    use crate::google::config::GoogleOAuthMode;
     use crate::google::secrets::TokenSet;
     use crate::model::event::{EventSource, EventStatus, TemporalValue, ValueType};
 
@@ -1052,6 +1185,9 @@ mod initial_import_tests {
         crate::ops::init(root.path()).unwrap();
         let mut config = Config::load(root.path()).unwrap();
         config.token_backend = "file".to_string();
+        config.google.oauth_mode = Some(GoogleOAuthMode::Sovereign);
+        config.google.client_id = Some("test.apps.googleusercontent.com".to_string());
+        config.google.client_secret = Some("test-client-secret".to_string());
         let account_id = config.google_registry.add_pending_account("Pilot").unwrap();
         config
             .google_registry
@@ -1194,6 +1330,9 @@ mod initial_import_tests {
         crate::ops::init(root.path()).unwrap();
         let mut config = Config::load(root.path()).unwrap();
         config.token_backend = "file".to_string();
+        config.google.oauth_mode = Some(GoogleOAuthMode::Sovereign);
+        config.google.client_id = Some("test.apps.googleusercontent.com".to_string());
+        config.google.client_secret = Some("test-client-secret".to_string());
         let account_id = config.google_registry.add_pending_account("Pilot").unwrap();
         config
             .google_registry

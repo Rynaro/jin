@@ -357,6 +357,10 @@
   align-items: end;
 }
 
+.settings-google-oauth-mode {
+  margin-block: var(--space-2);
+}
+
 .settings-google-connect-name {
   display: grid;
   gap: var(--space-half);

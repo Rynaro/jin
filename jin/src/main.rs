@@ -1013,6 +1013,18 @@ fn resolve_root(override_root: Option<PathBuf>) -> anyhow::Result<PathBuf> {
     Ok(root)
 }
 
+/// Index-backed CLI reads need the same relocation repair as the desktop app.
+/// Keep this out of generic root resolution so export, doctor, and other
+/// canonical-file commands remain usable even when a derived cache is corrupt.
+fn prepare_indexed_read(root: &std::path::Path) -> anyhow::Result<()> {
+    if jin_core::Config::config_path(root).exists()
+        && !jin_core::Config::is_portable_workspace(root)
+    {
+        jin_core::ops::init(root).context("prepare legacy workspace index")?;
+    }
+    Ok(())
+}
+
 /// Resolve positional and named title flags into a required `String`.
 /// clap handles the "both provided" case (conflicts_with). We handle "neither provided".
 fn resolve_title(flag: Option<String>, pos: Option<String>) -> anyhow::Result<String> {
@@ -1081,6 +1093,7 @@ fn cmd_note_list(
     tag_filter: Option<&str>,
     json: bool,
 ) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     let dtos = api::list_notes(root, false, tag_filter, None)?;
     if json {
         let env = Envelope::ok("list", serde_json::to_value(&dtos)?);
@@ -1145,6 +1158,7 @@ fn cmd_note_edit(root: &std::path::Path, args: NoteEditArgs, json: bool) -> anyh
 }
 
 fn cmd_note_search(root: &std::path::Path, query: &str, json: bool) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     let notes = api::search_notes(root, query)?;
     if json {
         output::print_json(&Envelope::ok("list", serde_json::to_value(notes)?));
@@ -1202,6 +1216,7 @@ fn cmd_note_revisions(root: &std::path::Path, id: &str, json: bool) -> anyhow::R
 }
 
 fn cmd_note_show(root: &std::path::Path, id: &str, json: bool) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     // Route through api::get_note so index-derived backlinks are attached.
     let dto = api::get_note(root, id)?;
     if json {
@@ -1369,6 +1384,7 @@ fn cmd_task_list(
     priority_filter: Option<&str>,
     json: bool,
 ) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     let dtos = api::list_tasks(root, list_filter, status_filter, priority_filter, false)?;
     if json {
         let env = Envelope::ok("list", serde_json::to_value(&dtos)?);
@@ -1390,6 +1406,7 @@ fn cmd_task_list(
 }
 
 fn cmd_task_show(root: &std::path::Path, id: &str, json: bool) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     // Route through api::get_task so index-derived backlinks are attached.
     let dto = api::get_task(root, id)?;
     if json {
@@ -1688,6 +1705,7 @@ fn cmd_event_add(
 }
 
 fn cmd_event_list(root: &std::path::Path, json: bool) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     let dtos = api::list_events(root, false)?;
     if json {
         let env = Envelope::ok("list", serde_json::to_value(&dtos)?);
@@ -1704,6 +1722,7 @@ fn cmd_event_list(root: &std::path::Path, json: bool) -> anyhow::Result<()> {
 }
 
 fn cmd_event_show(root: &std::path::Path, id: &str, json: bool) -> anyhow::Result<()> {
+    prepare_indexed_read(root)?;
     // Route through api::get_event so index-derived backlinks are attached.
     let dto = api::get_event(root, id)?;
     if json {
@@ -1874,6 +1893,8 @@ fn cmd_promote(
 
 fn cmd_today(root: &std::path::Path, date_str: Option<String>, json: bool) -> anyhow::Result<()> {
     use chrono::NaiveDate;
+
+    prepare_indexed_read(root)?;
 
     let date = date_str
         .map(|s| {

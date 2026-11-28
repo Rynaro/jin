@@ -36,7 +36,7 @@ describe('Google recovery notice', () => {
     window.dispatchEvent(new CustomEvent('jin:google-state-changed'));
     await flush();
     expect(banner().hidden).toBe(false);
-    expect(banner().textContent).toContain('Personal: Google access expired');
+    expect(banner().textContent).toContain('Personal: Google sync needs authorization on this device');
     const navigate = vi.fn();
     document.body.addEventListener('jin:navigate', navigate, { once: true });
     banner().querySelector('button')!.click();

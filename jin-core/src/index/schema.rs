@@ -14,7 +14,7 @@ static APPLY_LOCK: Mutex<()> = Mutex::new(());
 /// wave3-tasks-v1: adds lists/sections/tags/task_tags tables + 4 new tasks columns (P2).
 /// wave3-tasks-v2: S6 — adds the `parent` column to `tasks` (subtasks).
 /// calendar-m1-v1: adds explicit flexible agenda placement to tasks.
-pub(crate) const SCHEMA_VERSION: &str = "capture-review-v1";
+pub(crate) const SCHEMA_VERSION: &str = "capture-review-v2";
 
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (

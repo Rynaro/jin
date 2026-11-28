@@ -40,6 +40,7 @@ import type {
   ExportResultDto,
   FolderDto,
   GoogleAccountDto,
+  GoogleOAuthModeStatusDto,
   LinkResultDto,
   ListDto,
   NoteDto,
@@ -897,6 +898,14 @@ export function googleClientConfigured(): Promise<boolean> {
   return invoke<boolean>('google_client_configured', {});
 }
 
+export function googleOAuthModeStatus(): Promise<GoogleOAuthModeStatusDto> {
+  return invoke<GoogleOAuthModeStatusDto>('google_oauth_mode_status', {});
+}
+
+export function setGoogleOAuthMode(mode: 'comfort' | 'sovereign'): Promise<void> {
+  return invoke<void>('set_google_oauth_mode', { mode });
+}
+
 export function connectGoogleAccount(accountId: string, attemptId: string): Promise<GoogleAccountDto[]> {
   return invoke<GoogleAccountDto[]>('connect_google_account', { account_id: accountId, attempt_id: attemptId });
 }
@@ -1091,6 +1100,14 @@ export function getStoreRoot(): Promise<string> {
   return invoke<string>('get_store_root', {});
 }
 
+export function switchStoreRoot(path: string): Promise<void> {
+  return invoke<void>('switch_store_root', { path });
+}
+
+export function closeStoreRoot(): Promise<void> {
+  return invoke<void>('close_store_root', {});
+}
+
 // ── First-run setup ───────────────────────────────────────────────────────────
 
 export function getLaunchState(): Promise<LaunchStateDto> {
@@ -1101,8 +1118,20 @@ export function chooseFirstRunRoot(): Promise<string | null> {
   return invoke<string | null>('choose_first_run_root', {});
 }
 
+export function chooseExistingVaultFolder(): Promise<string | null> {
+  return invoke<string | null>('choose_existing_vault_folder', {});
+}
+
 export function selectFirstRunRoot(path: string): Promise<FirstRunStateDto> {
   return invoke<FirstRunStateDto>('select_first_run_root', { path });
+}
+
+export function attachExistingVault(path: string): Promise<void> {
+  return invoke<void>('attach_existing_vault', { path });
+}
+
+export function selectNewVault(path: string): Promise<FirstRunStateDto> {
+  return invoke<FirstRunStateDto>('select_new_vault', { path });
 }
 
 export function saveFirstRunStep(step: FirstRunStateDto['step']): Promise<FirstRunStateDto> {

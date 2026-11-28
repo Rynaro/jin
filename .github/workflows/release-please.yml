@@ -9,6 +9,10 @@ permissions:
 
 jobs:
   release_please:
+    # Only the canonical repository's protected default branch may create
+    # release PRs, tags, or drafts. Pull-request CI lives in ci.yml and never
+    # has access to the publisher-release environment.
+    if: github.repository == 'Rynaro/jin' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -20,7 +24,7 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
       sha: ${{ steps.release.outputs.sha }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@8b8fd2cc23b2e18957157a9d923d75aa0c6f6ad5 # v4
         id: release
         with:
           config-file: release-please-config.json
@@ -45,9 +49,10 @@ jobs:
     outputs:
       release_version: ${{ steps.validate.outputs.release_version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release_please.outputs.sha }}
+          persist-credentials: false
       - name: Check first-party versions and tag
         id: validate
         env:
@@ -56,31 +61,9 @@ jobs:
           version="$(python3 scripts/check-release-version.py --tag "$RELEASE_TAG" --version-only)"
           echo "release_version=$version" >> "$GITHUB_OUTPUT"
 
-  publisher_oauth:
-    needs: [release_please, version]
-    runs-on: ubuntu-24.04
-    env:
-      JIN_PUBLISHER_GOOGLE_CLIENT_ID: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_ID }}
-      JIN_PUBLISHER_GOOGLE_CLIENT_SECRET: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_SECRET }}
-    steps:
-      - name: Validate publisher OAuth release inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$JIN_PUBLISHER_GOOGLE_CLIENT_ID" || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_ID is required.' >&2; exit 1; }
-          test -n "$JIN_PUBLISHER_GOOGLE_CLIENT_SECRET" || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_SECRET is required.' >&2; exit 1; }
-          [[ "$JIN_PUBLISHER_GOOGLE_CLIENT_ID" != *[[:space:]]* ]] || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_ID must not contain whitespace.' >&2; exit 1; }
-          [[ "$JIN_PUBLISHER_GOOGLE_CLIENT_SECRET" != *[[:space:]]* ]] || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_SECRET must not contain whitespace.' >&2; exit 1; }
-          case "$JIN_PUBLISHER_GOOGLE_CLIENT_ID" in
-            *.apps.googleusercontent.com) ;;
-            *) echo 'JIN_PUBLISHER_GOOGLE_CLIENT_ID must be a Desktop OAuth client ID.' >&2; exit 1 ;;
-          esac
-          case "$JIN_PUBLISHER_GOOGLE_CLIENT_SECRET" in
-            \{*|\[*) echo 'JIN_PUBLISHER_GOOGLE_CLIENT_SECRET must be the client secret, not a JSON file.' >&2; exit 1 ;;
-          esac
-
   build:
-    needs: [release_please, version, publisher_oauth]
+    if: needs.release_please.outputs.release_created == 'true'
+    needs: [release_please, version]
     strategy:
       fail-fast: false
       matrix:
@@ -99,21 +82,28 @@ jobs:
             bundles: nsis
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+    # This protected environment owns the two scalar publisher-client secrets.
+    # It is never available to pull_request jobs or release PR CI.
+    environment: publisher-release
+    permissions:
+      contents: read
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
       CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
       RELEASE_VERSION: ${{ needs.version.outputs.release_version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release_please.outputs.sha }}
-      - uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-${{ matrix.platform }}
-      - uses: actions/setup-node@v4
+      # Do not cache Cargo targets here. Compile-time publisher metadata becomes
+      # part of the native artifact and must not enter a reusable cache.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
@@ -136,7 +126,25 @@ jobs:
             linux-x86_64) test "$(uname -m)" = x86_64 ;;
             windows-x86_64) test "$PROCESSOR_ARCHITECTURE" = AMD64 ;;
           esac
-      - name: Build CLI
+      - name: Validate publisher OAuth release inputs
+        shell: bash
+        env:
+          JIN_PUBLISHER_GOOGLE_CLIENT_ID: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_ID }}
+          JIN_PUBLISHER_GOOGLE_CLIENT_SECRET: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$JIN_PUBLISHER_GOOGLE_CLIENT_ID" || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_ID is required.' >&2; exit 1; }
+          test -n "$JIN_PUBLISHER_GOOGLE_CLIENT_SECRET" || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_SECRET is required.' >&2; exit 1; }
+          [[ "$JIN_PUBLISHER_GOOGLE_CLIENT_ID" != *[[:space:]]* ]] || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_ID must not contain whitespace.' >&2; exit 1; }
+          [[ "$JIN_PUBLISHER_GOOGLE_CLIENT_SECRET" != *[[:space:]]* ]] || { echo 'JIN_PUBLISHER_GOOGLE_CLIENT_SECRET must not contain whitespace.' >&2; exit 1; }
+          case "$JIN_PUBLISHER_GOOGLE_CLIENT_ID" in
+            *.apps.googleusercontent.com) ;;
+            *) echo 'JIN_PUBLISHER_GOOGLE_CLIENT_ID must be a Desktop OAuth client ID.' >&2; exit 1 ;;
+          esac
+          case "$JIN_PUBLISHER_GOOGLE_CLIENT_SECRET" in
+            \{*|\[*) echo 'JIN_PUBLISHER_GOOGLE_CLIENT_SECRET must be the client secret, not a JSON file.' >&2; exit 1 ;;
+          esac
+      - name: Build CLI with publisher OAuth
         shell: bash
         env:
           JIN_PUBLISHER_GOOGLE_CLIENT_ID: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_ID }}
@@ -152,13 +160,23 @@ jobs:
       - name: Install frontend dependencies
         working-directory: jin-gui
         run: npm ci
-      - name: Build GUI bundles
+      # Build the untrusted frontend toolchain before the protected publisher
+      # metadata enters the process environment. Tauri then consumes dist/
+      # while its configured frontend hook is explicitly disabled.
+      - name: Build frontend
+        working-directory: jin-gui
+        run: npm run build
+      - name: Build GUI bundles with publisher OAuth
         working-directory: jin-gui
         shell: bash
         env:
           JIN_PUBLISHER_GOOGLE_CLIENT_ID: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_ID }}
           JIN_PUBLISHER_GOOGLE_CLIENT_SECRET: ${{ secrets.JIN_PUBLISHER_GOOGLE_CLIENT_SECRET }}
-        run: npm run tauri -- build --target '${{ matrix.target }}' --bundles '${{ matrix.bundles }}'
+        run: >-
+          node node_modules/@tauri-apps/cli/tauri.js build
+          --config '{"build":{"beforeBuildCommand":null}}'
+          --target '${{ matrix.target }}' --bundles '${{ matrix.bundles }}'
+          -- --locked
       - name: Package and inspect release files
         shell: bash
         run: |
@@ -188,7 +206,7 @@ jobs:
             fi
           fi
           test "$(find dist -maxdepth 1 -type f | wc -l)" -ge 2
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-${{ matrix.platform }}
           path: dist/*
@@ -196,15 +214,17 @@ jobs:
           retention-days: 14
 
   attach_assets:
+    if: needs.release_please.outputs.release_created == 'true'
     needs: [release_please, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release_please.outputs.sha }}
-      - uses: actions/download-artifact@v4
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: release-*
           path: dist

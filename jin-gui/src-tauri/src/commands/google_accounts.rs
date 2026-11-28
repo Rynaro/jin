@@ -133,6 +133,14 @@ pub fn import_google_client_json_fn(root: &Path, path: &Path) -> Result<(), JinE
         ))
     })?;
     let mut config = Config::load(root).map_err(JinErrorDto::from)?;
+    if jin_core::google::config::GoogleCredentials::mode_status(&config).mode
+        != jin_core::google::config::GoogleOAuthMode::Sovereign
+    {
+        return Err(JinErrorDto::from(jin_core::JinError::Auth(
+            "Choose Full sovereign mode before importing your Google OAuth client JSON."
+                .to_string(),
+        )));
+    }
     if google_environment_override_present() {
         return Err(JinErrorDto::from(jin_core::JinError::Auth(
             "Google OAuth environment settings are active. Clear both JIN_GOOGLE_CLIENT_ID and JIN_GOOGLE_CLIENT_SECRET before importing a vault client."
@@ -168,6 +176,28 @@ fn google_environment_override_present() -> bool {
 pub fn google_client_configured_fn(root: &Path) -> Result<bool, JinErrorDto> {
     let config = Config::load(root).map_err(JinErrorDto::from)?;
     Ok(jin_core::google::config::GoogleCredentials::load(&config).is_ok())
+}
+
+pub fn google_oauth_mode_status_fn(
+    root: &Path,
+) -> Result<jin_core::google::config::GoogleOAuthModeStatus, JinErrorDto> {
+    let config = Config::load(root).map_err(JinErrorDto::from)?;
+    Ok(jin_core::google::config::GoogleCredentials::mode_status(
+        &config,
+    ))
+}
+
+pub fn set_google_oauth_mode_fn(root: &Path, mode: &str) -> Result<(), JinErrorDto> {
+    let mode = match mode {
+        "comfort" => jin_core::google::config::GoogleOAuthMode::Comfort,
+        "sovereign" => jin_core::google::config::GoogleOAuthMode::Sovereign,
+        _ => {
+            return Err(JinErrorDto::from(jin_core::JinError::InvalidInput(
+                "Google OAuth mode must be comfort or sovereign".to_string(),
+            )))
+        }
+    };
+    google_accounts::set_oauth_mode(root, mode).map_err(JinErrorDto::from)
 }
 
 pub fn disconnect_google_account_fn(
@@ -346,6 +376,12 @@ pub async fn import_google_client_json(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, JinErrorDto> {
+    if state.google_connection_active() {
+        return Err(JinErrorDto::from(jin_core::JinError::Auth(
+            "Finish or cancel the active Google sign-in before changing its OAuth client."
+                .to_string(),
+        )));
+    }
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -375,6 +411,27 @@ pub async fn google_client_configured(
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, JinErrorDto> {
     google_client_configured_fn(&state.root)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn google_oauth_mode_status(
+    state: tauri::State<'_, AppState>,
+) -> Result<jin_core::google::config::GoogleOAuthModeStatus, JinErrorDto> {
+    google_oauth_mode_status_fn(&state.root)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_google_oauth_mode(
+    state: tauri::State<'_, AppState>,
+    mode: String,
+) -> Result<(), JinErrorDto> {
+    if state.google_connection_active() {
+        return Err(JinErrorDto::from(jin_core::JinError::Auth(
+            "Finish or cancel the active Google sign-in before changing its connection mode."
+                .to_string(),
+        )));
+    }
+    set_google_oauth_mode_fn(&state.root, &mode)
 }
 
 #[tauri::command(rename_all = "snake_case")]

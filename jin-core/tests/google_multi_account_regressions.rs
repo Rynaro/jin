@@ -445,7 +445,13 @@ fn event_mutation_routed_create_recovery_restores_sidecar() {
     std::fs::write(&journal_path, serde_json::to_vec_pretty(&journal).unwrap()).unwrap();
 
     assert_eq!(service.recover().unwrap(), 1);
-    jin_core::google::route_ownership::validate(&config.events_dir(), event.id(), &target).unwrap();
+    jin_core::google::route_ownership::validate_local(
+        &config.events_dir(),
+        event.id(),
+        &target,
+        &config.google_registry,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -516,8 +522,13 @@ fn promotion_requires_typed_destination_and_publishes_exact_route() {
         "routed-promote",
     )
     .unwrap();
-    jin_core::google::route_ownership::validate(&config.events_dir(), event.id(), &personal)
-        .unwrap();
+    jin_core::google::route_ownership::validate_local(
+        &config.events_dir(),
+        event.id(),
+        &personal,
+        &config.google_registry,
+    )
+    .unwrap();
     let conn = state::open_sync_db(&config.sync_dir()).unwrap();
     let route = SyncDestination::google(personal.account_id.as_str(), personal.calendar_id);
     assert_eq!(
@@ -616,6 +627,7 @@ fn google_sync_recurring_series_identity_and_jin_unpublish_are_reachable() {
     )
     .unwrap()
     .unwrap();
+
     let master_mapping = state::get_scoped_entry_by_remote_id(
         &conn,
         &destination,
@@ -1064,11 +1076,155 @@ fn expired_account_sync_reports_reconnect_instead_of_zero_success() {
 }
 
 #[test]
+fn portable_missing_local_token_pauses_one_account_with_one_reconnect_notice() {
+    if std::env::var_os("JIN_PORTABLE_MISSING_TOKEN_CHILD").is_some() {
+        return portable_missing_local_token_pauses_one_account_with_one_reconnect_notice_child();
+    }
+    let state_home = TempDir::new().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("portable_missing_local_token_pauses_one_account_with_one_reconnect_notice")
+        .arg("--nocapture")
+        .env("JIN_PORTABLE_MISSING_TOKEN_CHILD", "1")
+        .env("JIN_STATE_DIR", state_home.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn portable_missing_local_token_pauses_one_account_with_one_reconnect_notice_child() {
+    use jin_core::google::account::GoogleAccountState;
+
+    assert!(std::env::var_os("JIN_STATE_DIR").is_some());
+    let root = tempfile::tempdir().unwrap();
+    jin_core::ops::init_portable_workspace(root.path()).unwrap();
+    let (mut config, target) = configure_portable_google(root.path(), "Personal", "person-1");
+    config
+        .google_registry
+        .reconcile_calendars(
+            &target.account_id,
+            vec![
+                DiscoveredCalendar {
+                    calendar_id: "primary".to_string(),
+                    name: "Portable primary".to_string(),
+                    primary: true,
+                    access_role: GoogleAccessRole::Owner,
+                    allowed_conference_solution_types: vec![],
+                },
+                DiscoveredCalendar {
+                    calendar_id: "family".to_string(),
+                    name: "Family".to_string(),
+                    primary: false,
+                    access_role: GoogleAccessRole::Writer,
+                    allowed_conference_solution_types: vec![],
+                },
+            ],
+        )
+        .unwrap();
+    config.save().unwrap();
+
+    // No token is written for this device. The explicit encrypted-file backend
+    // keeps the regression deterministic and never reaches a real Keychain.
+    let http = CountingHttp::new();
+    let summary =
+        jin_core::ops::sync::sync_with_http_and_passphrase(root.path(), &config, &http, "test")
+            .unwrap();
+
+    assert_eq!(summary.status, "error");
+    assert_eq!(summary.errors.len(), 1);
+    assert!(summary.errors[0].contains("Personal"));
+    assert!(summary.errors[0].contains("needs authorization on this device"));
+    assert_eq!(http.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let current = jin_core::Config::load(root.path()).unwrap();
+    assert_eq!(
+        current
+            .google_registry
+            .account(&target.account_id)
+            .unwrap()
+            .state,
+        GoogleAccountState::NeedsReauth
+    );
+}
+
+#[test]
+fn portable_missing_keyring_token_pauses_one_account_with_one_reconnect_notice() {
+    if std::env::var_os("JIN_PORTABLE_MISSING_KEYRING_TOKEN_CHILD").is_some() {
+        return portable_missing_keyring_token_pauses_one_account_with_one_reconnect_notice_child();
+    }
+    let state_home = TempDir::new().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("portable_missing_keyring_token_pauses_one_account_with_one_reconnect_notice")
+        .arg("--nocapture")
+        .env("JIN_PORTABLE_MISSING_KEYRING_TOKEN_CHILD", "1")
+        .env("JIN_STATE_DIR", state_home.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn portable_missing_keyring_token_pauses_one_account_with_one_reconnect_notice_child() {
+    use jin_core::google::account::GoogleAccountState;
+
+    assert!(std::env::var_os("JIN_STATE_DIR").is_some());
+    keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+
+    let root = tempfile::tempdir().unwrap();
+    jin_core::ops::init_portable_workspace(root.path()).unwrap();
+    let (mut config, target) = configure_portable_google(root.path(), "Personal", "person-1");
+    config.token_backend = "keyring".to_string();
+    config
+        .google_registry
+        .reconcile_calendars(
+            &target.account_id,
+            vec![
+                DiscoveredCalendar {
+                    calendar_id: "primary".to_string(),
+                    name: "Portable primary".to_string(),
+                    primary: true,
+                    access_role: GoogleAccessRole::Owner,
+                    allowed_conference_solution_types: vec![],
+                },
+                DiscoveredCalendar {
+                    calendar_id: "family".to_string(),
+                    name: "Family".to_string(),
+                    primary: false,
+                    access_role: GoogleAccessRole::Writer,
+                    allowed_conference_solution_types: vec![],
+                },
+            ],
+        )
+        .unwrap();
+    config.save().unwrap();
+
+    let http = CountingHttp::new();
+    let summary = jin_core::ops::sync::sync_with_http(root.path(), &config, &http).unwrap();
+
+    assert_eq!(summary.status, "error");
+    assert_eq!(summary.errors.len(), 1);
+    assert!(summary.errors[0].contains("Personal"));
+    assert!(summary.errors[0].contains("needs authorization on this device"));
+    assert_eq!(http.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let current = jin_core::Config::load(root.path()).unwrap();
+    assert_eq!(
+        current
+            .google_registry
+            .account(&target.account_id)
+            .unwrap()
+            .state,
+        GoogleAccountState::NeedsReauth
+    );
+}
+
+#[test]
 fn token_refresh_distinguishes_offline_from_expired_authorization() {
     use jin_core::google::account::GoogleAccountState;
     for revoked in [false, true] {
         let (tmp, mut config, target) = configured_root();
-        config.google.client_id = Some("test-client".into());
+        config.google.oauth_mode = Some(jin_core::google::config::GoogleOAuthMode::Sovereign);
+        config.google.client_id = Some("client".into());
         config.google.client_secret = Some("test-secret".into());
         config.save().unwrap();
         let mut expired = tokens();
@@ -1107,4 +1263,475 @@ fn token_refresh_distinguishes_offline_from_expired_authorization() {
         );
         assert_eq!(http.urls().len(), 1);
     }
+}
+
+#[test]
+fn changed_oauth_client_quarantines_unexpired_token_before_any_http_request() {
+    use jin_core::google::account::GoogleAccountState;
+
+    let (tmp, mut config, target) = configured_root();
+    config.google.oauth_mode = Some(jin_core::google::config::GoogleOAuthMode::Sovereign);
+    config.google.client_id = Some("client".into());
+    config.google.client_secret = Some("test-secret".into());
+    config.save().unwrap();
+    jin_core::google::secrets::save_tokens_for_account_with_passphrase(
+        tmp.path(),
+        &config,
+        &target.account_id,
+        &tokens(),
+        "test",
+    )
+    .unwrap();
+
+    config.google.client_id = Some("replacement-client".into());
+    config.save().unwrap();
+    let http = RecordingHttp::new(vec![]);
+    let summary =
+        jin_core::ops::sync::sync_with_http_and_passphrase(tmp.path(), &config, &http, "test")
+            .unwrap();
+
+    assert_eq!(summary.status, "error");
+    assert!(
+        http.urls().is_empty(),
+        "old-client token must never reach Google"
+    );
+    let current = jin_core::Config::load(tmp.path()).unwrap();
+    assert_eq!(
+        current
+            .google_registry
+            .account(&target.account_id)
+            .unwrap()
+            .state,
+        GoogleAccountState::NeedsReauth
+    );
+}
+fn configure_portable_google(
+    root: &std::path::Path,
+    alias: &str,
+    subject: &str,
+) -> (jin_core::Config, EventSyncTarget) {
+    let mut config = jin_core::Config::load(root).unwrap();
+    config.token_backend = "file".to_string();
+    let account_id = config.google_registry.add_pending_account(alias).unwrap();
+    config
+        .google_registry
+        .account_mut(&account_id)
+        .unwrap()
+        .bind_subject(
+            GOOGLE_ISSUER,
+            subject,
+            Some("portable@example.com".to_string()),
+        )
+        .unwrap();
+    config
+        .google_registry
+        .reconcile_calendars(
+            &account_id,
+            vec![DiscoveredCalendar {
+                calendar_id: "primary".to_string(),
+                name: "Portable primary".to_string(),
+                primary: true,
+                access_role: GoogleAccessRole::Owner,
+                allowed_conference_solution_types: vec![],
+            }],
+        )
+        .unwrap();
+    config.google_sync_schema_version = Some(jin_core::config::GOOGLE_SYNC_SCHEMA_VERSION);
+    config.write_google_v2_guard().unwrap();
+    config.save().unwrap();
+    let target = EventSyncTarget::new(account_id, "primary").unwrap();
+    (config, target)
+}
+
+#[test]
+fn normal_portable_startup_backfills_legacy_route_with_subject_and_remote_resource() {
+    if std::env::var_os("JIN_PORTABLE_BACKFILL_CHILD").is_some() {
+        return normal_portable_startup_backfills_legacy_route_with_subject_and_remote_resource_child();
+    }
+    let state_home = TempDir::new().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("normal_portable_startup_backfills_legacy_route_with_subject_and_remote_resource")
+        .arg("--nocapture")
+        .env("JIN_PORTABLE_BACKFILL_CHILD", "1")
+        .env("JIN_STATE_DIR", state_home.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn normal_portable_startup_backfills_legacy_route_with_subject_and_remote_resource_child() {
+    let vault = TempDir::new().unwrap();
+    jin_core::ops::init_portable_workspace(vault.path()).unwrap();
+    let (config, target) =
+        configure_portable_google(vault.path(), "Original Mac", "stable-google-subject");
+    let account = config.google_registry.account(&target.account_id).unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.account_id == target.account_id)
+        .unwrap();
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+
+    let remote_id = "old-provider-native.resource-7";
+    let mut remote = google_event(remote_id, "Existing synchronized event");
+    remote["iCalUID"] = serde_json::json!("existing-event@example.com");
+    let http = MockHttpClient::new(vec![HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items": [remote], "nextSyncToken": "local-cursor"}),
+        etag: None,
+    }]);
+    jin_core::google::multi_sync::pull_destination(
+        vault.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &http,
+    )
+    .unwrap();
+    let destination =
+        SyncDestination::google(target.account_id.as_str(), target.calendar_id.clone());
+    let mapping =
+        state::get_scoped_entry_by_remote_id(&conn, &destination, remote_id, MASTER_RECURRENCE_KEY)
+            .unwrap()
+            .unwrap();
+    let legacy_jin_id = mapping.jin_id;
+
+    let route_path = vault
+        .path()
+        .join("events")
+        .join(format!("{legacy_jin_id}.route.json"));
+    std::fs::write(
+        &route_path,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "schema_version": 1,
+            "provider": "google",
+            "account_id": target.account_id.as_str(),
+            "calendar_id": "primary"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    jin_core::ops::init(vault.path()).unwrap();
+
+    let upgraded =
+        jin_core::google::route_ownership::read(&vault.path().join("events"), &legacy_jin_id)
+            .unwrap()
+            .unwrap();
+    assert_eq!(upgraded.schema_version, 2);
+    assert_eq!(upgraded.provider_issuer.as_deref(), Some(GOOGLE_ISSUER));
+    assert_eq!(
+        upgraded.provider_subject.as_deref(),
+        Some("stable-google-subject")
+    );
+    assert_eq!(upgraded.google_event_id.as_deref(), Some(remote_id));
+    assert_eq!(upgraded.recurrence_key, MASTER_RECURRENCE_KEY);
+
+    let raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&route_path).unwrap()).unwrap();
+    assert_eq!(raw.get("account_id"), None);
+    assert_eq!(raw.get("etag"), None);
+    assert_eq!(raw.get("sync_token"), None);
+    let serialized = serde_json::to_string(&raw).unwrap();
+    assert!(!serialized.contains(target.account_id.as_str()));
+    assert!(!serialized.contains("access_token"));
+    assert!(!serialized.contains("refresh_token"));
+}
+
+#[test]
+fn portable_vault_two_devices_rebind_same_google_resource_and_patch_it() {
+    if std::env::var_os("JIN_PORTABLE_TWO_DEVICE_CHILD").is_some() {
+        return portable_vault_two_devices_rebind_same_google_resource_and_patch_it_child();
+    }
+    let state_home = TempDir::new().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("portable_vault_two_devices_rebind_same_google_resource_and_patch_it")
+        .arg("--nocapture")
+        .env("JIN_PORTABLE_TWO_DEVICE_CHILD", "1")
+        .env("JIN_STATE_DIR", state_home.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn portable_vault_two_devices_rebind_same_google_resource_and_patch_it_child() {
+    use chrono::NaiveDateTime;
+    use jin_core::model::event::{TemporalValue, ValueType};
+    use jin_core::ops::events::EditEventPatch;
+    assert!(std::env::var_os("JIN_STATE_DIR").is_some());
+    let device_a = TempDir::new().unwrap();
+    let device_b = TempDir::new().unwrap();
+
+    jin_core::ops::init_portable_workspace(device_a.path()).unwrap();
+    let (config_a, target_a) =
+        configure_portable_google(device_a.path(), "Mac mini", "shared-google-subject");
+    let account_a = config_a
+        .google_registry
+        .account(&target_a.account_id)
+        .unwrap();
+    let calendar_a = config_a
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.account_id == target_a.account_id)
+        .unwrap();
+    let conn_a = state::open_sync_db(&config_a.sync_dir()).unwrap();
+
+    let remote_id = "provider_native-A.42";
+    let mut imported = google_event(remote_id, "Imported on A");
+    imported["iCalUID"] = serde_json::json!("stable-shared-uid@example.com");
+    imported["organizer"] = serde_json::json!({"self": true, "email": "portable@example.com"});
+    let pull_a = MockHttpClient::new(vec![HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items": [imported.clone()], "nextSyncToken": "a-next"}),
+        etag: None,
+    }]);
+    jin_core::google::multi_sync::pull_destination(
+        device_a.path(),
+        &conn_a,
+        &target_a,
+        account_a.auth_generation,
+        calendar_a.route_generation,
+        &tokens(),
+        &pull_a,
+    )
+    .unwrap();
+    let destination_a =
+        SyncDestination::google(target_a.account_id.as_str(), target_a.calendar_id.clone());
+    let mapping_a = state::get_scoped_entry_by_remote_id(
+        &conn_a,
+        &destination_a,
+        remote_id,
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+
+    let mut newer = imported.clone();
+    newer["summary"] = serde_json::json!("Clean newer remote title");
+    newer["etag"] = serde_json::json!("etag-clean-newer");
+    jin_core::google::multi_sync::pull_destination(
+        device_a.path(),
+        &conn_a,
+        &target_a,
+        account_a.auth_generation,
+        calendar_a.route_generation,
+        &tokens(),
+        &MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [newer], "nextSyncToken": "a-newer"}),
+            etag: None,
+        }]),
+    )
+    .unwrap();
+    assert_eq!(
+        jin_core::store::fs::read_event(
+            &device_a
+                .path()
+                .join("events")
+                .join(format!("{}.md", mapping_a.jin_id))
+        )
+        .unwrap()
+        .frontmatter
+        .title,
+        "Clean newer remote title"
+    );
+    let a_path = device_a
+        .path()
+        .join("events")
+        .join(format!("{}.md", mapping_a.jin_id));
+    let mut dirty_a = jin_core::store::fs::read_event(&a_path).unwrap();
+    dirty_a.frontmatter.title = "Dirty edit from A".to_string();
+    jin_core::store::fs::write_event(&device_a.path().join("events"), &dirty_a).unwrap();
+
+    // Simulate a synchronized-folder client: the portable marker and canonical
+    // event files arrive on B, while B's runtime DB/config remain independent.
+    std::fs::create_dir_all(device_b.path().join(".jin")).unwrap();
+    std::fs::copy(
+        jin_core::Config::portable_workspace_path(device_a.path()),
+        jin_core::Config::portable_workspace_path(device_b.path()),
+    )
+    .unwrap();
+    jin_core::ops::init_existing(device_b.path()).unwrap();
+    for suffix in ["md", "route.json"] {
+        std::fs::copy(
+            device_a
+                .path()
+                .join("events")
+                .join(format!("{}.{}", mapping_a.jin_id, suffix)),
+            device_b
+                .path()
+                .join("events")
+                .join(format!("{}.{}", mapping_a.jin_id, suffix)),
+        )
+        .unwrap();
+    }
+
+    let (config_b, target_b) =
+        configure_portable_google(device_b.path(), "MacBook Air", "shared-google-subject");
+    assert_ne!(target_a.account_id, target_b.account_id);
+    assert_ne!(config_a.jin_dir(), config_b.jin_dir());
+    let account_b = config_b
+        .google_registry
+        .account(&target_b.account_id)
+        .unwrap();
+    let calendar_b = config_b
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.account_id == target_b.account_id)
+        .unwrap();
+    let conn_b = state::open_sync_db(&config_b.sync_dir()).unwrap();
+    let pull_b = MockHttpClient::new(vec![HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items": [imported], "nextSyncToken": "b-next"}),
+        etag: None,
+    }]);
+    jin_core::google::multi_sync::pull_destination(
+        device_b.path(),
+        &conn_b,
+        &target_b,
+        account_b.auth_generation,
+        calendar_b.route_generation,
+        &tokens(),
+        &pull_b,
+    )
+    .unwrap();
+
+    let destination_b =
+        SyncDestination::google(target_b.account_id.as_str(), target_b.calendar_id.clone());
+    let mapping_b = state::get_scoped_entry_by_remote_id(
+        &conn_b,
+        &destination_b,
+        remote_id,
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(mapping_b.jin_id, mapping_a.jin_id);
+    assert_eq!(mapping_b.google_event_id.as_deref(), Some(remote_id));
+    assert_eq!(mapping_b.etag.as_deref(), Some("etag-provider_native-A.42"));
+    assert_eq!(
+        jin_core::store::fs::read_event(
+            &device_b
+                .path()
+                .join("events")
+                .join(format!("{}.md", mapping_b.jin_id))
+        )
+        .unwrap()
+        .frontmatter
+        .title,
+        "Dirty edit from A"
+    );
+    assert!(state::list_route_outbox(&conn_b, &destination_b, "pending")
+        .unwrap()
+        .is_empty());
+    let mut foreign = jin_core::google::account::GoogleRegistry::default();
+    let foreign_id = foreign.add_pending_account("Other Google user").unwrap();
+    foreign
+        .account_mut(&foreign_id)
+        .unwrap()
+        .bind_subject(
+            GOOGLE_ISSUER,
+            "different-google-subject",
+            Some("other@example.com".to_string()),
+        )
+        .unwrap();
+    foreign
+        .reconcile_calendars(
+            &foreign_id,
+            vec![DiscoveredCalendar {
+                calendar_id: "primary".to_string(),
+                name: "Shared-looking calendar".to_string(),
+                primary: true,
+                access_role: GoogleAccessRole::Owner,
+                allowed_conference_solution_types: vec![],
+            }],
+        )
+        .unwrap();
+    assert!(jin_core::google::route_ownership::resolve_local(
+        &device_b.path().join("events"),
+        &mapping_b.jin_id,
+        &foreign,
+        true,
+    )
+    .is_err());
+    assert_eq!(
+        std::fs::read_dir(device_b.path().join("events"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("md"))
+            .count(),
+        1
+    );
+
+    jin_core::ops::api::refresh(device_b.path()).unwrap();
+    let detail = jin_core::ops::api::get_event_detail(device_b.path(), &mapping_b.jin_id).unwrap();
+    let start = NaiveDateTime::parse_from_str("2026-08-20T10:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
+    jin_core::ops::event_mutation::EventMutationService::new(device_b.path())
+        .unwrap()
+        .edit_local(
+            &mapping_b.jin_id,
+            &detail.edit_token,
+            EditEventPatch {
+                title: "Edited on B".to_string(),
+                start: TemporalValue::DateTime(start),
+                end: TemporalValue::DateTime(start + chrono::Duration::hours(1)),
+                start_value_type: ValueType::DateTime,
+                end_value_type: ValueType::DateTime,
+                is_all_day: false,
+                start_tzid: Some("UTC".to_string()),
+                end_tzid: Some("UTC".to_string()),
+                floating: false,
+                description: None,
+                location: None,
+                recurrence: None,
+                attendees: None,
+                attendees_omitted: None,
+                conference_data: None,
+                clear_conference_data: false,
+                reminders: None,
+            },
+            "edit-from-device-b",
+        )
+        .unwrap();
+
+    let mut patched = google_event(remote_id, "Edited on B");
+    patched["etag"] = serde_json::json!("etag-after-b");
+    let patch_http = MockHttpClient::new(vec![HttpResponse {
+        status: 200,
+        body: patched,
+        etag: None,
+    }]);
+    let pushed = jin_core::google::multi_sync::drain_destination_event(
+        device_b.path(),
+        &conn_b,
+        &target_b,
+        account_b.auth_generation,
+        calendar_b.route_generation,
+        &tokens(),
+        &patch_http,
+        Some(&mapping_b.jin_id),
+    )
+    .unwrap();
+    assert_eq!(pushed, 1);
+    let patches = patch_http.requested_patches();
+    assert_eq!(patches.len(), 1);
+    assert!(patches[0].url.contains(remote_id), "{}", patches[0].url);
+    assert_eq!(
+        patches[0].if_match_etag.as_deref(),
+        Some("etag-provider_native-A.42")
+    );
+    assert_eq!(
+        patches[0]
+            .body
+            .get("summary")
+            .and_then(|value| value.as_str()),
+        Some("Edited on B")
+    );
 }
