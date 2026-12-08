@@ -193,6 +193,14 @@ describe('renderMarkdownFragment — positive controls (real markdown renders)',
     expect(queryFrag(frag, 'table')).not.toBeNull();
   });
 
+  it('keeps CommonMark ordered-list starts and GFM table alignment without inline styles', () => {
+    const frag = renderMarkdownFragment('7. seventh\n8. eighth\n\n| Left | Centre | Right |\n| :--- | :----: | ----: |\n| a | b | c |');
+    expect(queryFrag(frag, 'ol')?.getAttribute('start')).toBe('7');
+    const cells = queryAllFrag(frag, 'th');
+    expect(cells.map(cell => cell.getAttribute('align'))).toEqual(['left', 'center', 'right']);
+    expect(cells.some(cell => cell.hasAttribute('style'))).toBe(false);
+  });
+
   it('AC-B1.2 — safe https link survives as a[href]', () => {
     const frag = renderMarkdownFragment('[ok](https://example.com)');
     const a = queryFrag(frag, 'a') as HTMLAnchorElement | null;
@@ -229,6 +237,50 @@ describe('renderMarkdownFragment — positive controls (real markdown renders)',
     expect(inline.classList.contains('jin-link-card')).toBe(false);
     expect(card.classList.contains('jin-link-card')).toBe(true);
     expect(card.hasAttribute('title')).toBe(false);
+  });
+});
+
+describe('safe source previews', () => {
+  it('offers click-to-load YouTube and Maps previews while retaining original links', () => {
+    const root = document.createElement('div');
+    root.append(renderMarkdownFragment('https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
+    const youtube = root.querySelector<HTMLElement>('.jin-source-embed')!;
+    const map = queryFrag(renderMarkdownFragment('[map](https://www.google.com/maps/place/S%C3%A3o+Paulo/@-23.55,-46.63,12z "jin-card")'), '.jin-source-embed')!;
+    expect(youtube.querySelector('iframe')).toBeNull();
+    expect(youtube.querySelector('button')?.textContent).toContain('YouTube');
+    expect(map.querySelector('button')?.textContent).toContain('Google Maps');
+    expect(map.querySelector('a')?.getAttribute('href')).toContain('/maps/place/');
+    document.body.append(root);
+    youtube.querySelector<HTMLButtonElement>('button')!.click();
+    const frame = youtube.querySelector<HTMLIFrameElement>('iframe')!;
+    expect(frame.src).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(new URL(frame.src).searchParams.get('origin')).toMatch(/^https?:\/\//);
+    expect(frame.getAttribute('sandbox')).toContain('allow-same-origin');
+    expect(frame.getAttribute('allow')).not.toContain('clipboard-write');
+  });
+
+  it('does not mistake unrelated Google subdomains or lookalike hosts for Maps', () => {
+    for (const source of [
+      'https://docs.google.com/maps/place/Sao+Paulo',
+      'https://maps.google.com.evil.example/maps?q=Sao+Paulo',
+    ]) {
+      const fragment = renderMarkdownFragment(source);
+      expect(queryFrag(fragment, '.jin-source-embed')).toBeNull();
+      expect(queryFrag(fragment, 'a')?.getAttribute('href')).toBe(source);
+    }
+    const malformedMap = renderMarkdownFragment('https://www.google.com/maps/place/Caf%C3%');
+    expect(queryFrag(malformedMap, '.jin-source-embed')).toBeNull();
+    expect(queryFrag(malformedMap, 'a')?.getAttribute('href')).toContain('google.com/maps/place/Caf%C3');
+    expect(queryFrag(renderMarkdownFragment('https://www.google.co.uk/maps/search/?api=1&query=Bath'), '.jin-source-embed')).not.toBeNull();
+  });
+
+  it('keeps HTTPS markdown images inert until explicitly loaded', () => {
+    const root = document.createElement('div');
+    root.append(renderMarkdownFragment('![Diagram](https://example.com/diagram.png)'));
+    const preview = root.querySelector('.jin-external-image')!;
+    expect(preview.querySelector('img')).toBeNull();
+    preview.querySelector<HTMLButtonElement>('button')!.click();
+    expect(preview.querySelector('img')?.getAttribute('src')).toBe('https://example.com/diagram.png');
   });
 });
 

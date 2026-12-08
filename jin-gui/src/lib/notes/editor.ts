@@ -96,6 +96,8 @@ export interface MountEditorOptions {
   readOnly?: boolean;
   /** Opens the app-owned attachment picker. The caller owns the async bridge. */
   onAddAttachment?: () => void;
+  /** Stores clipboard or dropped image data and returns its portable Markdown. */
+  onImportImage?: (name: string, bytes: number[]) => Promise<string | null>;
   onCreateTask?: (excerpt: string) => void;
 }
 
@@ -484,6 +486,13 @@ export function toggleInlineWrap(delimiter: string) {
 export function toggleLink(view: EditorView): boolean {
   const { state, dispatch } = view;
   const sel = state.selection.main;
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(sel.head, -1);
+  while (node && node.name !== 'Link') node = node.parent;
+  const existingUrl = node?.getChild('URL');
+  if (existingUrl) {
+    dispatch(state.update({ selection: { anchor: existingUrl.from, head: existingUrl.to }, scrollIntoView: true }));
+    return true;
+  }
   const selectedText = state.sliceDoc(sel.from, sel.to);
   const insert = `[${selectedText}]()`;
 
@@ -524,6 +533,20 @@ export function composedLinkPaste(state: EditorState, clipboard: string): { from
   if (isCodePosition(state, selection.from) || isCodePosition(state, selection.to)) return null;
   const href = safe.replace(/\(/g, '%28').replace(/\)/g, '%29');
   if (!selection.empty) {
+    // Mod-K selects the destination of an existing Markdown link. Recognize
+    // the URL child itself (including either boundary) before treating a
+    // selection as label text, so pasted URLs replace the destination in place.
+    let selectedUrl: SyntaxNode | null = null;
+    for (const [position, side] of [[selection.from, 1], [selection.to, -1]] as const) {
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(position, side);
+      while (node && node.name !== 'Link') node = node.parent;
+      const url = node?.getChild('URL');
+      if (url && selection.from >= url.from && selection.to <= url.to) {
+        selectedUrl = url;
+        break;
+      }
+    }
+    if (selectedUrl) return { from: selectedUrl.from, to: selectedUrl.to, insert: href };
     const selected = state.sliceDoc(selection.from, selection.to);
     if (!selected || selected.includes('\n')) return null;
     let containsCode = false;
@@ -670,7 +693,7 @@ export function toggleLinePrefix(view: EditorView, prefix: string): boolean {
  * A test seam attaches the handle to parent._cmHandle for controller-level tests.
  */
 export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): EditorHandle {
-  const { doc, onSave, readOnly = false, onAddAttachment } = opts;
+  const { doc, onSave, readOnly = false, onAddAttachment, onImportImage } = opts;
 
   // ── Internal state ────────────────────────────────────────────────────────
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -681,6 +704,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   let autosavePaused = false;
   let revokeReadingMedia: (() => void) | null = null;
   let readingHydrationGeneration = 0;
+  const pendingImageInsertions: Array<{ anchor: number }> = [];
   const liveImageUrls = new Map<string, string>();
   const liveImagePending = new Map<string, Promise<void>>();
   const liveImageFailed = new Set<string>();
@@ -749,6 +773,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
 
   // Block group
   const quoteBtn   = mkBtn('quote', 'Blockquote');
+  const dividerBtn = mkBtn('minus', 'Divider');
   const linkFmtBtn = mkBtn('link',  'Insert link');
   const openSelectedLinkBtn = mkBtn('link', 'Open selected link', 'Open link');
   openSelectedLinkBtn.disabled = true;
@@ -839,7 +864,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
     mkGroup('Structure', [h1Btn, h2Btn, h3Btn, tableBtn]),
     mkGroup('Inline formatting', [strikeBtn, codeBtn]),
     mkGroup('Lists', [numberedBtn]),
-    mkGroup('Blocks', [quoteBtn, openSelectedLinkBtn]),
+    mkGroup('Blocks', [quoteBtn, dividerBtn, openSelectedLinkBtn]),
     mkGroup('Media', [attachmentBtn]),
   );
   more.append(moreSummary, morePanel);
@@ -995,6 +1020,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   // Cozy-extras compartments (default OFF; reconfigure on toggle — D-COMPARTMENT)
   const focusCompartment = new Compartment();
   const typewriterCompartment = new Compartment();
+  let queueImportedImages: (files: File[], position: number) => void = () => {};
 
   // ── Jin note keymaps (must precede defaultKeymap so jin keys win) ─────────
   const jinNoteKeys = [
@@ -1093,6 +1119,11 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         ),
         // Doc-change listener → schedule debounced save + update footer stats
         EditorView.updateListener.of((update: ViewUpdate) => {
+          if (update.docChanged) {
+            for (const pending of pendingImageInsertions) {
+              pending.anchor = update.changes.mapPos(pending.anchor, 1);
+            }
+          }
           if (update.docChanged || update.selectionSet) {
             const selected = update.state.selection.main;
             taskBtn.disabled = readOnly || !update.state.sliceDoc(selected.from, selected.to).trim();
@@ -1115,6 +1146,12 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         EditorView.domEventHandlers({
           paste: (event, view) => {
             if (readOnly) return false;
+            const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'));
+            if (images.length && onImportImage) {
+              event.preventDefault();
+              queueImportedImages(images, view.state.selection.main.from);
+              return true;
+            }
             const replacement = composedLinkPaste(view.state, event.clipboardData?.getData('text/plain') ?? '');
             if (!replacement) return false;
             event.preventDefault();
@@ -1124,6 +1161,22 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
               scrollIntoView: true,
               annotations: Transaction.userEvent.of('input.paste'),
             });
+            return true;
+          },
+          drop: (event, view) => {
+            if (readOnly) return false;
+            const images = Array.from(event.dataTransfer?.files ?? []).filter(file => file.type.startsWith('image/'));
+            if (!images.length || !onImportImage) return false;
+            event.preventDefault();
+            let position: number | null = null;
+            try {
+              position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+            } catch {
+              // Headless DOMs may not implement the layout APIs CodeMirror
+              // uses to resolve the drop point. The current caret is stable.
+            }
+            position ??= view.state.selection.main.from;
+            queueImportedImages(images, position);
             return true;
           },
           mousedown: (event, view) => {
@@ -1193,6 +1246,39 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
       ],
     }),
   });
+
+  queueImportedImages = (files, position) => {
+    const pending = { anchor: Math.min(position, view.state.doc.length) };
+    pendingImageInsertions.push(pending);
+    void (async () => {
+      try {
+        const imported = await Promise.allSettled(files.map(async file => {
+          const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+          return onImportImage?.(file.name || 'image', bytes) ?? null;
+        }));
+        const inserts = imported.flatMap((result, index) => {
+          if (result.status === 'fulfilled') return result.value ? [result.value] : [];
+          parent.dispatchEvent(new CustomEvent('app:error', {
+            detail: {
+              code: 2,
+              kind: 'usage',
+              message: `Could not read ${files[index].name || 'the image'} from the clipboard or drop.`,
+              retriable: true,
+            },
+            bubbles: true,
+          }));
+          return [];
+        });
+        if (!inserts.length || destroyed) return;
+        const from = Math.min(pending.anchor, view.state.doc.length);
+        const insert = inserts.join('\n');
+        view.dispatch({ changes: { from, to: from, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, annotations: Transaction.userEvent.of('input.paste') });
+      } finally {
+        const index = pendingImageInsertions.indexOf(pending);
+        if (index >= 0) pendingImageInsertions.splice(index, 1);
+      }
+    })();
+  };
 
   /** Hydrate only parser-created managed-image widgets via verified local bytes. */
   const scheduleLiveImageHydration = (): void => {
@@ -1270,33 +1356,36 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   const linkForm = document.createElement('form');
   linkForm.method = 'dialog';
   const linkHeading = document.createElement('h2'); linkHeading.textContent = 'Insert link';
-  const formatLabel = document.createElement('label'); formatLabel.textContent = 'Format';
+  const formatLabel = document.createElement('label'); formatLabel.textContent = 'Link style';
   const formatSelect = document.createElement('select');
   for (const [value, label] of [['plain', 'Plain URL'], ['inline', 'Inline decorated link'], ['card', 'Link card']] as const) {
     const option = document.createElement('option'); option.value = value; option.textContent = label; formatSelect.appendChild(option);
   }
   formatLabel.appendChild(formatSelect);
+  const advanced = document.createElement('details');
+  advanced.className = 'notes-link-composer__advanced';
+  const advancedSummary = document.createElement('summary'); advancedSummary.textContent = 'More options';
+  advanced.append(advancedSummary, formatLabel);
   const urlLabel = document.createElement('label'); urlLabel.textContent = 'Web address';
   const urlInput = document.createElement('input'); urlInput.type = 'url'; urlInput.required = true; urlInput.placeholder = 'https://example.com'; urlLabel.appendChild(urlInput);
-  const labelLabel = document.createElement('label'); labelLabel.textContent = 'Label';
+  const labelLabel = document.createElement('label'); labelLabel.textContent = 'Label (optional)';
   const labelInput = document.createElement('input'); labelInput.type = 'text'; labelInput.placeholder = 'Optional for a plain URL'; labelLabel.appendChild(labelInput);
-  const hint = document.createElement('p'); hint.className = 'notes-link-composer__hint'; hint.textContent = 'Choose how the link should appear.';
+  const hint = document.createElement('p'); hint.className = 'notes-link-composer__hint'; hint.textContent = 'Paste a web address. A selected label is kept automatically.';
   const error = document.createElement('p'); error.className = 'notes-link-composer__error'; error.setAttribute('role', 'alert');
   const actions = document.createElement('div'); actions.className = 'form-actions';
   const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-secondary'; cancel.textContent = 'Cancel';
   const submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'btn-primary jin-control jin-control--primary'; submit.textContent = 'Insert link'; actions.append(cancel, submit);
-  linkForm.append(linkHeading, formatLabel, urlLabel, labelLabel, hint, error, actions);
+  linkForm.append(linkHeading, urlLabel, labelLabel, advanced, hint, error, actions);
   linkDialog.appendChild(linkForm); document.body.appendChild(linkDialog);
   let linkSelection: { from: number; to: number; label: string } | null = null;
+  let linkStyleChanged = false;
   const updateLinkFields = (): void => {
-    const plain = formatSelect.value === 'plain';
-    labelLabel.hidden = plain;
-    labelInput.required = !plain;
-    hint.textContent = plain ? 'Shows the web address.' : formatSelect.value === 'card'
+    labelInput.required = false;
+    hint.textContent = formatSelect.value === 'plain' ? 'Shows the web address.' : formatSelect.value === 'card'
       ? 'Shows a full-width card with your label and address.'
       : 'Shows your label inside the sentence.';
   };
-  formatSelect.addEventListener('change', updateLinkFields);
+  formatSelect.addEventListener('change', () => { linkStyleChanged = true; updateLinkFields(); });
   cancel.addEventListener('click', () => linkDialog.close());
   linkForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1308,7 +1397,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
     if (url.protocol !== 'http:' && url.protocol !== 'https:') { error.textContent = 'Only http and https links can be inserted.'; return; }
     const label = (labelInput.value.trim() || selected.label || url.href).replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
     const href = url.href;
-    const format = formatSelect.value;
+    const format = labelInput.value.trim() && !linkStyleChanged ? 'inline' : formatSelect.value;
     const from = Math.min(selected.from, view.state.doc.length);
     const to = Math.min(selected.to, view.state.doc.length);
     let inserted: string;
@@ -1329,7 +1418,8 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   const openLinkComposer = (): void => {
     const selection = view.state.selection.main;
     linkSelection = { from: selection.from, to: selection.to, label: view.state.sliceDoc(selection.from, selection.to) };
-    formatSelect.value = 'inline'; urlInput.value = ''; labelInput.value = linkSelection.label; error.textContent = ''; updateLinkFields();
+    formatSelect.value = linkSelection.label ? 'inline' : 'plain'; urlInput.value = ''; labelInput.value = linkSelection.label; error.textContent = ''; updateLinkFields();
+    linkStyleChanged = false;
     linkDialog.showModal(); urlInput.focus();
   };
 
@@ -1380,6 +1470,17 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   numberedBtn.addEventListener('click',  () => { toggleLinePrefix(view, '1. '); closeMore(); });
   checklistBtn.addEventListener('click', () => { toggleLinePrefix(view, '- [ ] '); });
   quoteBtn.addEventListener('click',   () => { toggleLinePrefix(view, '> '); closeMore(); });
+  dividerBtn.addEventListener('click', () => {
+    const selection = view.state.selection.main;
+    const line = view.state.doc.lineAt(selection.head);
+    const from = selection.empty ? selection.head : selection.from;
+    const to = selection.empty ? selection.head : selection.to;
+    const prefix = selection.empty && from > line.from ? '\n\n' : from > 0 && view.state.sliceDoc(from - 1, from) !== '\n' ? '\n\n' : '';
+    const suffix = selection.empty && to < line.to ? '\n\n' : to < view.state.doc.length && view.state.sliceDoc(to, to + 1) !== '\n' ? '\n\n' : '';
+    const insert = `${prefix}***${suffix}`;
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true });
+    closeMore();
+  });
   linkFmtBtn.addEventListener('click', openLinkComposer);
   openSelectedLinkBtn.addEventListener('click', () => {
     const href = linkAtPosition(view.state, view.state.selection.main.head);

@@ -52,6 +52,8 @@ export interface JinModalOpts {
    * Secondary button callback — used by fromElement() to re-wire an existing .btn-secondary.
    */
   onSecondary?: () => void;
+  /** Runs whenever the modal is dismissed through any supported path. */
+  onClose?: () => void;
 }
 
 // ── ensureModalRoot ───────────────────────────────────────────────────────────
@@ -88,6 +90,7 @@ export class JinModal {
 
   // A11y — save and restore the element that was focused before open()
   private _priorFocus: Element | null = null;
+  private _onClose: (() => void) | undefined;
 
   // Bound event handlers stored for cleanup in destroy()
   private _backdropHandler: EventListener = () => {};
@@ -105,6 +108,7 @@ export class JinModal {
   constructor(opts: JinModalOpts = {}) {
     this._closeOnBackdrop = opts.closeOnBackdrop ?? true;
     this._closeOnEscape = opts.closeOnEscape ?? true;
+    this._onClose = opts.onClose;
 
     const { dialog, bodySlot, footerSlot, closeBtn } = JinModal._buildShell(
       opts.title,
@@ -308,7 +312,7 @@ export class JinModal {
   protected onOpen(): void {}
 
   /** Called by close() before dialog.close(). Override for pre-close side-effects. */
-  protected onClose(): void {}
+  protected onClose(): void { this._onClose?.(); }
 
   // ── Public surface (ISP) ─────────────────────────────────────────────────────
 

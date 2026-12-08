@@ -160,7 +160,7 @@ pub(crate) fn list_notes(
 ) -> SqlResult<Vec<NoteRow>> {
     let mut conditions: Vec<String> = Vec::new();
     if !include_deleted {
-        conditions.push("status != 'deleted'".to_string());
+        conditions.push("status = 'active'".to_string());
     }
     if let Some(folder) = folder_filter {
         // SQL-level exact match on the folder_path column (D-FILTER).
@@ -218,7 +218,7 @@ pub(crate) fn list_notes_by_tag(
 /// Used by `api::list_folders` to populate note_count in FolderDto.
 pub(crate) fn folder_counts(conn: &Connection) -> SqlResult<Vec<(String, usize)>> {
     let mut stmt = conn.prepare(
-        "SELECT folder_path, COUNT(*) FROM notes WHERE status != 'deleted' GROUP BY folder_path",
+        "SELECT folder_path, COUNT(*) FROM notes WHERE status = 'active' GROUP BY folder_path",
     )?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as usize))
@@ -245,7 +245,7 @@ pub(crate) fn search_notes(conn: &Connection, text: &str) -> SqlResult<Vec<NoteR
                 n.tags, n.file_path, n.excerpt, n.folder_path
          FROM notes_fts f
          JOIN notes n ON n.id = f.note_id
-         WHERE notes_fts MATCH ?1 AND n.status != 'deleted'
+         WHERE notes_fts MATCH ?1 AND n.status = 'active'
          ORDER BY n.updated DESC, n.id ASC",
     )?;
     let rows = stmt
@@ -512,6 +512,28 @@ pub(crate) fn list_tags(conn: &Connection) -> SqlResult<Vec<TagRow>> {
             file_path: row.get(3)?,
         })
     })?;
+    rows.collect()
+}
+
+/// Note tag membership is indexed as JSON alongside each note projection.
+pub(crate) fn note_tag_slugs(conn: &Connection) -> SqlResult<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT tags FROM notes WHERE status != 'deleted'")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    let mut tags = Vec::new();
+    for row in rows {
+        let encoded = row?;
+        tags.extend(serde_json::from_str::<Vec<String>>(&encoded).unwrap_or_default());
+    }
+    Ok(tags)
+}
+
+/// Task membership is normalized in task_tags; counts ignore deleted tasks.
+pub(crate) fn task_tag_counts(conn: &Connection) -> SqlResult<Vec<(String, u32)>> {
+    let mut stmt = conn.prepare(
+        "SELECT tt.tag_slug, COUNT(*) FROM task_tags tt JOIN tasks t ON t.id = tt.task_id \
+         WHERE t.status != 'deleted' GROUP BY tt.tag_slug ORDER BY tt.tag_slug",
+    )?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u32)))?;
     rows.collect()
 }
 

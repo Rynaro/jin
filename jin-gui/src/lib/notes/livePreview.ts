@@ -74,6 +74,17 @@ export class BulletWidget extends WidgetType {
   }
 }
 
+/** Render a parsed CommonMark horizontal rule while its source line is inactive. */
+export class HorizontalRuleWidget extends WidgetType {
+  toDOM(): HTMLElement {
+    const rule = document.createElement('hr');
+    rule.className = 'cm-horizontal-rule';
+    rule.setAttribute('aria-label', 'Horizontal rule');
+    return rule;
+  }
+  eq(other: WidgetType): boolean { return other instanceof HorizontalRuleWidget; }
+}
+
 /**
  * CheckboxWidget — renders a GFM task-list marker ([ ]/[x]/[X]) as ☐ or ☑.
  * Covers the whole "- [ ]" range (ListMark.from → TaskMarker.to) so there is
@@ -179,6 +190,12 @@ export function buildLivePreviewDecorations(
       from: range.from,
       to:   range.to,
       enter(node) {
+        if (node.name === 'HorizontalRule') {
+          const line = state.doc.lineAt(node.from);
+          if (activeLines.has(line.number)) return;
+          builder.add(line.from, line.to, Decoration.replace({ widget: new HorizontalRuleWidget(), block: true }));
+          return false;
+        }
         // ── Link-collapse branch: [label](url) on inactive lines ──────────────
         // Hides the link syntax and styles the label text as a link.
         // Spec: 2026-06-28-jin-notes-lp-links.yaml stories LPK-1/LPK-2.

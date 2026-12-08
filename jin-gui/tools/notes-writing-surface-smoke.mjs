@@ -221,6 +221,159 @@ async function verifyEditorWorkflow(page) {
   await reopenedWriting.locator('summary').click();
 }
 
+async function verifyNotesHorizontalScrollGuard(page) {
+  const reportedMarkdown = '## Dia 1\n\n\n***\n## Dia 2\n\n';
+  const longDocument = reportedMarkdown + Array.from({ length: 64 }, (_, index) => `Paragraph ${index + 1} keeps this real Notes reading surface vertically scrollable.`).join('\n\n');
+  const widths = [
+    { width: 1200, height: 800, label: 'split 1200' },
+    { width: 640, height: 800, label: '640 seam' },
+    { width: 641, height: 800, label: '641 seam' },
+    { width: 1440, height: 800, label: 'wide desktop' },
+    { width: 390, height: 844, label: 'compact' },
+  ];
+  await page.setViewportSize({ width: widths[0].width, height: widths[0].height });
+  const editor = await openFixtureNote(page);
+  const original = await page.locator('.notes-detail-pane .note-detail__body').evaluate((body) => body._cmHandle?.getDoc());
+  if (typeof original !== 'string') throw new Error('Notes editor did not expose its current document');
+  await page.evaluate((source) => document.querySelector('.notes-detail-pane .note-detail__body')?._cmHandle?.setDoc(source), longDocument);
+  await page.locator('.notes-detail-pane .note-detail__body').evaluate((body) => body._cmHandle?.flush());
+
+  const waitForResponsiveNotesLayout = async (viewport) => {
+    const wide = viewport.width >= 1100;
+    await page.waitForFunction((expectsSplit) => {
+      const notes = document.querySelector('[data-section-name="notes"]');
+      const list = notes?.querySelector('[data-notes-target="listPanel"]');
+      const region = notes?.querySelector('.cm-scroll-region');
+      if (!notes?.classList.contains('detail-open') || !region) return false;
+      if (notes.classList.contains('notes-split') !== expectsSplit) return false;
+      if (!expectsSplit && (!list?.classList.contains('hidden') || region.clientWidth < window.innerWidth * 0.5)) return false;
+      return region.clientWidth > 0;
+    }, wide);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+
+  const assess = async (viewport, mode, dividerSelector, focusTitle) => {
+    if (focusTitle) await page.locator('.notes-detail-pane .browse-detail__title').focus();
+    await page.locator(dividerSelector).waitFor({ state: 'visible' });
+    const metrics = await page.evaluate(({ dividerSelector, focusTitle }) => {
+      const region = document.querySelector('.notes-detail-pane .cm-scroll-region');
+      const divider = document.querySelector(dividerSelector);
+      const title = document.querySelector('.notes-detail-pane .browse-detail__title');
+      const editor = document.querySelector('.notes-detail-pane .cm-content[contenteditable="true"]');
+      if (!region || !divider || !title) throw new Error('Notes divider geometry is unavailable');
+      region.scrollTop = Math.min(16, Math.max(0, region.scrollHeight - region.clientHeight));
+      const regionRect = region.getBoundingClientRect();
+      const dividerRect = divider.getBoundingClientRect();
+      return {
+        clientWidth: region.clientWidth,
+        scrollWidth: region.scrollWidth,
+        scrollHeight: region.scrollHeight,
+        clientHeight: region.clientHeight,
+        scrollTop: region.scrollTop,
+        overflowX: getComputedStyle(region).overflowX,
+        dividerVisible: dividerRect.left >= regionRect.left - 1 && dividerRect.right <= regionRect.right + 1 && dividerRect.bottom >= regionRect.top && dividerRect.top <= regionRect.bottom,
+        focusCorrect: focusTitle ? document.activeElement === title : document.activeElement !== editor,
+      };
+    }, { dividerSelector, focusTitle });
+    if (metrics.scrollHeight <= metrics.clientHeight || metrics.scrollTop <= 0) throw new Error(`${viewport.label} did not exercise ${mode}-mode vertical scrolling: ${JSON.stringify(metrics)}`);
+    if (metrics.scrollWidth > metrics.clientWidth + 1 || ['auto', 'scroll'].includes(metrics.overflowX)) throw new Error(`${viewport.label} exposed a ${mode}-mode horizontal Notes scrollbar above the footer: ${JSON.stringify(metrics)}`);
+    if (!metrics.dividerVisible || !metrics.focusCorrect) throw new Error(`${viewport.label} clipped the ${mode}-mode divider or lost the expected focus: ${JSON.stringify(metrics)}`);
+  };
+
+  for (const viewport of widths) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await waitForResponsiveNotesLayout(viewport);
+    await assess(viewport, 'Edit', '.notes-detail-pane .cm-horizontal-rule', true);
+    await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+    await page.getByRole('region', { name: 'Reading view', exact: true }).waitFor({ state: 'visible' });
+    await assess(viewport, 'Read', '.notes-detail-pane .cm-reading-wrapper hr', false);
+    await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+    await editor.waitFor({ state: 'visible' });
+  }
+
+  await page.evaluate((source) => document.querySelector('.notes-detail-pane .note-detail__body')?._cmHandle?.setDoc(source), original);
+  await page.locator('.notes-detail-pane .note-detail__body').evaluate((body) => body._cmHandle?.flush());
+}
+
+async function verifyNoteRowContextMenu(page) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const editor = await openFixtureNote(page);
+  const activeEditor = await editor.elementHandle();
+  const target = page.locator('.browse-row__inner[data-note-id="n2"]');
+  await target.waitFor({ state: 'visible' });
+
+  await target.click({ button: 'right' });
+  const menu = page.locator('[data-note-context-menu]');
+  await menu.waitFor({ state: 'visible' });
+  if (await target.getAttribute('data-context-target') !== 'true') throw new Error('Right-click did not mark its note row as the context-menu target');
+  await menu.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename note', exact: true });
+  await rename.waitFor({ state: 'visible' });
+  await rename.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await rename.waitFor({ state: 'hidden' });
+  if (!(await editor.evaluate((element, original) => element === original, activeEditor))) throw new Error('A context action on another note replaced the active editor');
+
+  const assertFlyoutChoice = async (triggerName, flyoutName, choice) => {
+    await target.click({ button: 'right' });
+    await menu.waitFor({ state: 'visible' });
+    const trigger = menu.getByRole('menuitem', { name: triggerName, exact: true });
+    await trigger.click();
+    const flyout = page.getByRole('menu', { name: flyoutName, exact: true });
+    await flyout.waitFor({ state: 'visible' });
+    await choice(flyout).waitFor({ state: 'visible' });
+    const geometry = await choice(flyout).evaluate((button) => {
+      const flyout = button.closest('[role="menu"]');
+      const root = document.querySelector('[data-note-context-menu]');
+      if (!flyout || !root) throw new Error('Context-menu geometry is unavailable');
+      const buttonRect = button.getBoundingClientRect();
+      const flyoutRect = flyout.getBoundingClientRect();
+      const rootRect = root.getBoundingClientRect();
+      const hitX = buttonRect.left + buttonRect.width / 2;
+      const hitY = buttonRect.top + buttonRect.height / 2;
+      const hit = document.elementFromPoint(hitX, hitY);
+      const clippingAncestors = [];
+      for (let parent = flyout.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if ([style.overflow, style.overflowX, style.overflowY].some((value) => value !== 'visible')) {
+          clippingAncestors.push({ tag: parent.tagName, className: parent.className, overflow: style.overflow, overflowX: style.overflowX, overflowY: style.overflowY });
+        }
+      }
+      return {
+        hit: hit === button || button.contains(hit),
+        extendsPastRoot: flyoutRect.right > rootRect.right + 2 || flyoutRect.left < rootRect.left - 2,
+        hitPointPastRoot: hitX > rootRect.right + 2 || hitX < rootRect.left - 2,
+        clippingAncestors,
+      };
+    });
+    if (!geometry.extendsPastRoot || !geometry.hitPointPastRoot || !geometry.hit || geometry.clippingAncestors.length) {
+      throw new Error(`${flyoutName} flyout was clipped or could not receive pointer input: ${JSON.stringify(geometry)}`);
+    }
+    await page.keyboard.press('Escape');
+    await flyout.waitFor({ state: 'hidden' });
+    if (!(await trigger.evaluate((element) => element === document.activeElement))) throw new Error(`${flyoutName} Escape did not return focus to its trigger`);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    if (!(await target.evaluate((element) => element === document.activeElement))) throw new Error(`${flyoutName} cleanup did not return focus to its row`);
+  };
+
+  await assertFlyoutChoice('Tags', 'Tags', flyout => flyout.getByRole('menuitemcheckbox').first());
+  await assertFlyoutChoice('Move to', 'Move note', flyout => flyout.getByRole('menuitem', { name: 'Studio', exact: true }));
+
+  await target.focus();
+  await page.keyboard.press('Shift+F10');
+  await menu.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('[data-note-context-menu]');
+    return Boolean(menu?.contains(document.activeElement));
+  });
+  await page.keyboard.press('ArrowDown');
+  const movedFocus = await page.evaluate(() => document.activeElement?.getAttribute('data-note-context-action'));
+  if (!movedFocus) throw new Error('ArrowDown did not keep focus on a context-menu action');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  if (!(await target.evaluate((element) => element === document.activeElement))) throw new Error('Context-menu Escape did not return focus to its row');
+}
+
 /** Simulate the native overlay contract while retaining real production layout. */
 async function verifyHiddenNativeNavigation(page) {
   await page.setViewportSize({ width: 1200, height: 800 });
@@ -549,6 +702,8 @@ try {
   await page.clock.setFixedTime(new Date('2026-08-20T10:00:00Z'));
   await page.goto(`${ORIGIN}/`, { waitUntil: 'networkidle' });
   await verifyEditorWorkflow(page);
+  await verifyNotesHorizontalScrollGuard(page);
+  await verifyNoteRowContextMenu(page);
   await verifyHiddenNativeNavigation(page);
   await verifyCompactDisclosure(page, false);
   await verifyCompactDisclosure(page, true);
@@ -557,9 +712,9 @@ try {
   await writeFile(SUCCESS_ARTIFACT, `${JSON.stringify({
     status: 'pass',
     viewport: ['1280x800', '1200x800@native-overlay', '390x844', '320x844@310%'],
-    checks: ['selection-toolbar-undo-autosave', 'read-edit', 'link-cancel-focus', 'history-preview-close-focus', 'tags-escape-focus', 'hidden-native-split-geometry', 'hidden-native-all-routes', 'compact-more-geometry', 'accessibility-more-reachability'],
+    checks: ['selection-toolbar-undo-autosave', 'read-edit', 'link-cancel-focus', 'history-preview-close-focus', 'tags-escape-focus', 'notes-horizontal-scroll-guard', 'note-row-context-actions', 'note-row-context-keyboard-focus', 'hidden-native-split-geometry', 'hidden-native-all-routes', 'compact-more-geometry', 'accessibility-more-reachability'],
   }, null, 2)}\n`);
-  console.log('Notes writing surface smoke: selection, undo, autosave, read/edit, link cancel, hidden native navigation, compact More, and AX reachability: ok');
+  console.log('Notes writing surface smoke: selection, undo, autosave, read/edit, note row actions, hidden native navigation, compact More, and AX reachability: ok');
 } catch (error) {
   await captureFailure(page, error, consoleErrors);
   throw error;

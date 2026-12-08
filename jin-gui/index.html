@@ -531,8 +531,22 @@
                 <i data-lucide="book-open" class="jin-navigation-row__icon" aria-hidden="true"></i>
                 <span class="jin-navigation-row__label">All Notes</span>
               </button>
+              <button
+                type="button"
+                class="notes-collection-row jin-navigation-row jin-navigation-row--inset"
+                data-notes-target="archiveNotesButton"
+                data-action="click->notes#selectArchiveNotes"
+              >
+                <i data-lucide="archive" class="jin-navigation-row__icon" aria-hidden="true"></i>
+                <span class="jin-navigation-row__label">Archive</span>
+              </button>
+              <button type="button" class="notes-collection-row jin-navigation-row jin-navigation-row--inset" data-notes-target="deletedNotesButton" data-action="click->notes#selectDeletedNotes">
+                <i data-lucide="trash-2" class="jin-navigation-row__icon" aria-hidden="true"></i>
+                <span class="jin-navigation-row__label">Recently Deleted</span>
+              </button>
               <div class="notes-collections__header">
                 <span class="notes-folder-rail__title text-caption1">Collections</span>
+                <button type="button" class="notes-collections__new-btn jin-control jin-control--icon" data-action="click->notes#manageTags" aria-label="Manage shared tags"><i data-lucide="tag" aria-hidden="true"></i></button>
                 <button
                   type="button"
                   class="notes-collections__new-btn jin-control jin-control--icon tap-target"
@@ -1142,6 +1156,14 @@
                 <i data-lucide="folder-plus" aria-hidden="true"></i>
                 <span>New Subfolder</span>
               </button>
+              <button type="button" class="folder-row__menuitem" role="menuitem">
+                <i data-lucide="arrow-up" aria-hidden="true"></i>
+                <span>Move up</span>
+              </button>
+              <button type="button" class="folder-row__menuitem" role="menuitem">
+                <i data-lucide="arrow-down" aria-hidden="true"></i>
+                <span>Move down</span>
+              </button>
             </div>
             <ul class="folder-row__group" role="group" hidden></ul>
           </li>
@@ -1431,7 +1453,7 @@
               </header>
               <!-- Filter bar — selects are passed through to invoke list_tasks -->
               <div class="tasks-filter-bar jin-workspace-header__controls" role="group" aria-label="Filter tasks">
-              <button type="button" class="tasks-workspace-new jin-control jin-control--primary" data-action="click->tasks#focusNewTask"><i data-lucide="plus" aria-hidden="true"></i><span>New task</span></button>
+              <button type="button" class="tasks-workspace-new jin-control jin-control--primary" data-action="click->tasks#focusNewTask"><i data-lucide="plus" aria-hidden="true"></i><span>New task</span></button><button type="button" class="jin-control" data-action="click->tasks#manageTags" aria-label="Manage shared tags"><i data-lucide="tag" aria-hidden="true"></i></button>
               <button type="button" class="tasks-manage-columns jin-control jin-control--secondary" data-action="click->tasks#manageColumns" hidden>Columns</button>
               <button
                 type="button"

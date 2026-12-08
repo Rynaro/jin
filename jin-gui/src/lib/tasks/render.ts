@@ -195,6 +195,8 @@ export interface TaskDetailCallbacks {
    * not yet round-tripped through `listTags()`) falls back to 'accent'.
    */
   tagColors?: Record<string, string>;
+  /** Stable membership keys map to their user-facing shared tag labels. */
+  tagNames?: Record<string, string>;
   /**
    * S8 (AC-S8-02): called when the user clicks a chip's color dot to open the
    * tag color picker modal. The controller opens a `JinModal`-hosted picker
@@ -2939,13 +2941,13 @@ function buildDetailTagsEditor(task: TaskDto, cbs: TaskDetailCallbacks): HTMLEle
       }
 
       const chipText = document.createElement('span');
-      chipText.textContent = slug;
+      chipText.textContent = cbs.tagNames?.[slug] ?? slug;
       chip.appendChild(chipText);
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'task-detail__tag-remove';
-      removeBtn.setAttribute('aria-label', `Remove tag: ${slug}`);
+      removeBtn.setAttribute('aria-label', `Remove tag: ${cbs.tagNames?.[slug] ?? slug}`);
       removeBtn.textContent = '×';
       const capturedSlug = slug;
       removeBtn.addEventListener('click', () => {

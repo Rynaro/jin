@@ -23,6 +23,30 @@ pub fn import_attachment_fn(root: &Path, source: String) -> Result<AssetEntry, J
     assets::import_attachment(root, Path::new(&source)).map_err(JinErrorDto::from)
 }
 
+pub fn import_image_bytes_fn(
+    root: &Path,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<AssetEntry, JinErrorDto> {
+    let detected = assets::detect_safe_image_mime(&bytes).ok_or_else(|| {
+        JinErrorDto::from(jin_core::JinError::InvalidInput(
+            "clipboard or dropped data is not a supported image".to_string(),
+        ))
+    })?;
+    let extension = match detected {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        _ => "webp",
+    };
+    let name = if name.trim().is_empty() {
+        format!("image.{extension}")
+    } else {
+        name
+    };
+    assets::import_attachment_bytes(root, &name, &bytes).map_err(JinErrorDto::from)
+}
+
 pub fn list_attachments_fn(root: &Path) -> Result<Vec<AssetEntry>, JinErrorDto> {
     let manifest = assets::load_manifest(root).map_err(JinErrorDto::from)?;
     let mut entries = Vec::new();
@@ -59,6 +83,15 @@ pub async fn import_attachment(
     source: String,
 ) -> Result<AssetEntry, JinErrorDto> {
     import_attachment_fn(&state.root, source)
+}
+
+#[tauri::command]
+pub async fn import_image_bytes(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<AssetEntry, JinErrorDto> {
+    import_image_bytes_fn(&state.root, name, bytes)
 }
 
 #[tauri::command]

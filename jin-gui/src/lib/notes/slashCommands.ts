@@ -62,6 +62,10 @@ const COMMANDS: readonly SlashTemplate[] = [
     selection: from => ({ anchor: from + 2, head: from + 11 }),
   },
   { label: 'Divider', detail: '***', insert: '***\n', selection: from => ({ anchor: from + 4 }) },
+  // Leave an empty standalone block so pasting a complete provider URL goes
+  // through the normal safe URL paste path. Pre-filling https:// would turn a
+  // normal paste into `https://https://…`.
+  { label: 'Embed YouTube or Maps', detail: 'Paste a supported source URL', insert: '', selection: from => ({ anchor: from }) },
 ];
 
 function isCodePosition(state: EditorState, position: number): boolean {

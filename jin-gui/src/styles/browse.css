@@ -386,10 +386,37 @@
 
 /* Tags — de-emphasized in the flat layout */
 .note-row__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-half);
   font-size: var(--text-caption1-size);
   color: var(--label-secondary);
-  font-family: var(--font-mono);
 }
+.note-row__tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  min-inline-size: 0;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.note-row__tag-chip::before,
+.note-detail__tag-chip::before {
+  content: '';
+  inline-size: .45rem;
+  block-size: .45rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tag-color, var(--accent));
+}
+.note-row__tag-chip[data-color="accent"], .note-detail__tag-chip[data-color="accent"] { --tag-color: var(--accent); }
+.note-row__tag-chip[data-color="sky"], .note-detail__tag-chip[data-color="sky"] { --tag-color: var(--system-teal); }
+.note-row__tag-chip[data-color="danger"], .note-detail__tag-chip[data-color="danger"] { --tag-color: var(--system-red); }
+.note-row__tag-chip[data-color="warning"], .note-detail__tag-chip[data-color="warning"] { --tag-color: var(--system-yellow); }
+.note-row__tag-chip[data-color="success"], .note-detail__tag-chip[data-color="success"] { --tag-color: var(--system-green); }
+.note-row__tag-chip[data-color="purple"], .note-detail__tag-chip[data-color="purple"] { --tag-color: var(--system-purple); }
+.note-row__tag-chip[data-color="pink"], .note-detail__tag-chip[data-color="pink"] { --tag-color: var(--system-pink); }
+.note-row__tag-chip[data-color="orange"], .note-detail__tag-chip[data-color="orange"] { --tag-color: var(--system-orange); }
 
 /* ── Note detail body — Apple-Notes-style flex column host ──────────────── */
 
@@ -493,8 +520,13 @@
 
 .cm-scroll-region {
   flex: 1;
+  min-inline-size: 0;
   min-height: 0;
   overflow-y: auto;
+  /* Keep the writing surface vertically scrollable. When only overflow-y is
+     declared, WebKit computes the other axis as auto and can show a full-width
+     horizontal scrollbar at scrollbar-gutter seams even for wrapped prose. */
+  overflow-x: hidden;
   overscroll-behavior: contain;
 }
 
@@ -504,6 +536,8 @@
   display: flex;
   flex-direction: column;
   position: relative;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 /* ── CM6 reading view — sanitized rendered markdown ─────────────────────── */
@@ -1654,6 +1688,57 @@ figure.code-block {
 
 .folder-row__btn {
   cursor: pointer;
+}
+
+.folder-row__btn[draggable='true'] { cursor: grab; }
+.folder-row__btn[draggable='true']:active { cursor: grabbing; }
+.folder-row__btn--reorder-before,
+.folder-row__btn--reorder-after { background: var(--notes-selected-wash); }
+.folder-row__btn--reorder-before { box-shadow: inset 0 2px 0 var(--accent); }
+.folder-row__btn--reorder-after { box-shadow: inset 0 -2px 0 var(--accent); }
+
+.tag-manager {
+  inline-size: min(44rem, calc(100vw - 2rem));
+  max-inline-size: calc(100vw - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+}
+.tag-manager__panel { display: grid; gap: var(--space-2); min-inline-size: 0; padding: var(--space-3); }
+.tag-manager__panel h2 { margin: 0; }
+.tag-manager__intro { margin: 0; color: var(--label-secondary); }
+.tag-manager__create { display: flex; gap: var(--space-1); }
+.tag-manager__create .form-input { min-inline-size: 0; flex: 1; }
+.tag-manager__list { display: grid; gap: var(--space-2); max-block-size: min(58vh, 32rem); overflow: auto; margin: 0; padding: 1px; list-style: none; }
+.tag-manager__row { display: grid; grid-template-columns: minmax(10rem, 1fr) auto; gap: var(--space-2); align-items: center; min-inline-size: 0; padding: var(--space-1) var(--space-2); border-block-end: 1px solid var(--separator); }
+.tag-manager__identity { display: grid; gap: var(--space-1); min-inline-size: 0; }
+.tag-manager__slug { overflow-wrap: anywhere; color: var(--label-secondary); font-size: var(--text-caption1-size); }
+.tag-manager__name { min-inline-size: 0; inline-size: 100%; }
+.tag-manager__controls { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.tag-manager__color-label { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tag-manager__color { min-inline-size: 6.75rem; }
+.tag-manager__swatch { inline-size: 1rem; block-size: 1rem; flex: none; border-radius: 50%; background: var(--sw, var(--accent)); }
+.tag-manager__swatch[data-color="accent"] { --sw: var(--accent); }
+.tag-manager__swatch[data-color="sky"] { --sw: var(--system-teal); }
+.tag-manager__swatch[data-color="danger"] { --sw: var(--system-red); }
+.tag-manager__swatch[data-color="warning"] { --sw: var(--system-yellow); }
+.tag-manager__swatch[data-color="success"] { --sw: var(--system-green); }
+.tag-manager__swatch[data-color="purple"] { --sw: var(--system-purple); }
+.tag-manager__swatch[data-color="pink"] { --sw: var(--system-pink); }
+.tag-manager__swatch[data-color="orange"] { --sw: var(--system-orange); }
+.tag-manager__feedback { min-block-size: 0; margin: 0; color: var(--label-secondary); }
+.tag-manager__feedback:not([data-state]) { display: none; }
+.tag-manager__feedback[data-state="error"] { color: var(--system-red); }
+.tag-manager__footer { display: flex; justify-content: flex-end; padding-block-start: var(--space-2); border-block-start: 1px solid var(--separator); }
+.tag-manager__empty { padding: var(--space-3); color: var(--label-secondary); }
+.tag-manager__confirm { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; color: var(--label-secondary); }
+@media (max-width: 640px) {
+  .tag-manager { inline-size: calc(100vw - 1rem); max-inline-size: calc(100vw - 1rem); max-block-size: calc(100dvh - 1rem); }
+  .tag-manager__panel { padding: var(--space-3); }
+  .tag-manager__list { max-block-size: 55dvh; }
+  .tag-manager__row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .tag-manager__controls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .tag-manager__color-label { grid-column: 1 / -1; }
+  .tag-manager__color { flex: 1; }
 }
 
 /* ── Disclosure chevron ──────────────────────────────────────────────────── */
@@ -4476,6 +4561,114 @@ figure.code-block {
   transform: none;
 }
 
+.note-row .browse-row__inner[data-context-target='true'] {
+  background: var(--workspace-row-selected);
+}
+
+/* A fixed, viewport-clamped menu keeps notes actions available beside long lists. */
+.note-context-menu {
+  position: fixed;
+  z-index: 1200;
+  transition-property: none;
+  min-inline-size: 216px;
+  max-inline-size: min(300px, calc(100vw - 16px));
+  max-block-size: calc(100vh - 16px);
+  padding-block: var(--space-half);
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-shadow);
+  color: var(--label);
+  font-family: inherit;
+}
+
+.note-context-menu__item {
+  display: flex;
+  align-items: center;
+  inline-size: calc(100% - 8px);
+  min-block-size: 32px;
+  margin-inline: 4px;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-subheadline-size);
+  line-height: var(--text-subheadline-line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.note-context-menu__item:hover,
+.note-context-menu__item:focus-visible,
+.note-context-menu__submenu-trigger[aria-expanded='true'] {
+  background: var(--agenda-indigo-tint);
+  outline: none;
+}
+
+.note-context-menu__item:focus-visible,
+.note-context-menu__submenu-trigger:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.note-context-menu__item:disabled {
+  color: var(--label-tertiary);
+  cursor: default;
+}
+
+.note-context-menu__item--danger { color: var(--system-red); }
+.note-context-menu__item--current { color: var(--label-secondary); }
+.note-context-menu__check { margin-inline-start: auto; color: var(--accent-text); font-weight: 700; }
+.note-context-menu__tag-marker { display: inline-flex; align-items: center; inline-size: 32px; flex: 0 0 32px; }
+.note-context-menu__tag-check { inline-size: 15px; color: var(--accent-text); font-weight: 700; }
+.note-context-menu__tag-swatch { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--tag-context-color, var(--accent)); }
+.note-context-menu__tag-swatch[data-color='accent'] { --tag-context-color: var(--accent); }
+.note-context-menu__tag-swatch[data-color='sky'] { --tag-context-color: var(--system-teal); }
+.note-context-menu__tag-swatch[data-color='danger'] { --tag-context-color: var(--system-red); }
+.note-context-menu__tag-swatch[data-color='warning'] { --tag-context-color: var(--system-yellow); }
+.note-context-menu__tag-swatch[data-color='success'] { --tag-context-color: var(--system-green); }
+.note-context-menu__tag-swatch[data-color='purple'] { --tag-context-color: var(--system-purple); }
+.note-context-menu__tag-swatch[data-color='pink'] { --tag-context-color: var(--system-pink); }
+.note-context-menu__tag-swatch[data-color='orange'] { --tag-context-color: var(--system-orange); }
+
+.note-context-menu__separator {
+  block-size: 0.5px;
+  margin: var(--space-half) var(--space-2);
+  background: var(--separator);
+}
+
+.note-context-menu__submenu { position: relative; }
+.note-context-menu__submenu.is-open { z-index: 1201; }
+.note-context-menu__submenu-trigger { justify-content: space-between; }
+.note-context-menu__chevron::before { content: '›'; color: var(--label-secondary); font-size: 1.25em; }
+.note-context-menu__flyout {
+  position: fixed;
+  z-index: 1202;
+  display: none;
+  transition-property: none;
+  min-inline-size: 184px;
+  max-inline-size: min(300px, calc(100vw - 16px));
+  max-block-size: min(420px, calc(100vh - 16px));
+  padding-block: var(--space-half);
+  overflow-y: auto;
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-shadow);
+  color: var(--label);
+  font-family: inherit;
+}
+.note-context-menu__flyout--portal { display: block; }
+
+@media (max-width: 640px) {
+  .note-context-menu { min-inline-size: min(248px, calc(100vw - 16px)); }
+  .note-context-menu__flyout { max-inline-size: min(280px, calc(100vw - 16px)); }
+}
+
 .note-row .browse-row__title {
   padding-inline-end: 0;
   font-size: var(--text-title3-size);
@@ -4514,9 +4707,7 @@ figure.code-block {
 
 .note-row__tags {
   max-inline-size: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-wrap: wrap;
 }
 .note-row__snippet { -webkit-line-clamp: 2; text-align: start; line-height: 1.65; color: var(--label-secondary); }
 .note-row__snippet.is-empty { font-style: italic; color: var(--label-tertiary); }
@@ -4550,6 +4741,7 @@ figure.code-block {
 .notes-explorer__body > .browse-list.notes-explorer__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); align-items: stretch; gap: 14px; padding-block-start: 12px; }
 .notes-explorer__cards .note-row .browse-row__inner.jin-list-row { display: flex; flex-direction: column; min-block-size: 230px; block-size: 100%; padding: 18px; border: 0.5px solid var(--separator); border-radius: var(--radius-md); background: var(--workspace-canvas); }
 .notes-explorer__cards .note-row .browse-row__inner.jin-list-row:hover { background: var(--workspace-row-hover); }
+.notes-explorer__cards .note-row .browse-row__inner.jin-list-row[data-context-target='true'] { border-color: var(--accent); background: var(--workspace-row-selected); box-shadow: inset 0 0 0 1px var(--accent); }
 .notes-explorer__cards .note-row__main { flex: 1 1 auto; align-content: start; }
 .notes-explorer__cards .note-row__snippet { -webkit-line-clamp: 5; }
 .notes-explorer__cards .note-row__aside.browse-row__meta { align-items: flex-start; inline-size: 100%; padding-block-start: 10px; border-block-start: 0.5px solid var(--separator); text-align: start; }
@@ -4834,6 +5026,11 @@ figure.code-block {
 .cm-reading-wrapper .jin-link-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cm-reading-wrapper .jin-managed-image { margin: var(--space-2) 0; }
 .cm-reading-wrapper .jin-managed-image img { display: block; max-inline-size: 100%; block-size: auto; border-radius: var(--radius-sm); }
+.cm-reading-wrapper .jin-source-embed { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-2); min-block-size: 9rem; inline-size: 100%; max-inline-size: 100%; box-sizing: border-box; border: 1px solid var(--separator); border-radius: var(--radius-sm); margin: var(--space-3) 0; background: var(--workspace-canvas); text-align: center; }
+.cm-reading-wrapper .jin-source-embed iframe { display: block; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: inherit; }
+.cm-reading-wrapper .jin-source-embed__load { justify-self: center; }
+.cm-reading-wrapper .jin-external-image { display: grid; place-content: center; gap: var(--space-2); min-block-size: 7rem; margin: var(--space-3) 0; border: 1px solid var(--separator); border-radius: var(--radius-sm); text-align: center; }
+.cm-reading-wrapper .jin-external-image img { display: block; max-inline-size: 100%; block-size: auto; border-radius: inherit; }
 .cm-table-widget {
   display: block;
   inline-size: 100%;
@@ -5064,14 +5261,29 @@ figure.code-block {
 :root[data-text-scale="accessibility"] .notes-detail-pane .cm-tooltip-autocomplete.notes-slash-menu .cm-completionDetail { text-align: start; white-space: normal; }
 
 .notes-detail-pane .cm-content {
-  inline-size: 100%;
-  min-inline-size: 0;
-  max-inline-size: 100%;
+  /* CodeMirror owns line wrapping. A forced 100% inline size can exceed the
+     native scrollport after a vertical scrollbar reserves its gutter. */
+  inline-size: auto;
+  min-inline-size: 100%;
+  max-inline-size: none;
   box-sizing: border-box;
   padding: var(--space-1) 0 var(--space-8);
   font-family: var(--notes-prose-font);
   font-size: var(--notes-prose-size);
   line-height: var(--notes-prose-line);
+}
+
+/* The live-preview widget uses a native <hr>, so give it the same authored
+   divider treatment as reading mode without contributing intrinsic overflow. */
+.notes-detail-pane .cm-horizontal-rule {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: 1px;
+  margin: var(--space-2) 0;
+  border: 0;
+  border-block-start: 1px solid var(--separator);
 }
 
 .notes-detail-pane .cm-reading-wrapper {
@@ -7280,3 +7492,8 @@ figure.code-block {
 .note-detail__body .cm-footer { flex-wrap: wrap; }
 .note-task-confirmation { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-half); min-inline-size: 0; max-inline-size: 100%; }
 .note-task-confirmation button { white-space: normal; overflow-wrap: anywhere; text-align: start; max-inline-size: 100%; }
+
+.note-row__restore {
+  align-self: center;
+  margin-inline-end: var(--space-3);
+}

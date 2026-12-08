@@ -87,6 +87,7 @@ export class ConfirmDialog extends JinModal {
       host: opts.host ?? 'modal-root',
       closeOnBackdrop: opts.closeOnBackdrop,
       closeOnEscape: opts.closeOnEscape,
+      onClose: opts.onClose,
     });
     if (opts.className) this.dialog.classList.add(opts.className);
     if (opts.closeLabel) {

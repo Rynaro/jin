@@ -5,6 +5,7 @@
 //! all consumers must verify the content hash before exposing an asset.
 
 use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,49 @@ use crate::store::fs;
 use crate::{JinError, Result};
 
 pub const ASSET_MANIFEST_VERSION: u32 = 1;
+
+/// Cross-process serialization for manifest read-modify-write operations.
+/// GUI and CLI can operate on the same vault, so a process-local mutex is not
+/// enough to keep concurrent imports and repairs from overwriting each other.
+struct AssetMutationLock {
+    _file: File,
+}
+
+fn lock_asset_manifest(root: &Path) -> Result<AssetMutationLock> {
+    let jin_dir = root.join(".jin");
+    let assets_dir = jin_dir.join("assets");
+    fn ensure_real_directory(path: &Path) -> Result<()> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(JinError::Integrity(format!(
+                "asset lock directory must be a real directory: {}",
+                path.display()
+            )));
+        }
+        Ok(())
+    }
+
+    std::fs::create_dir_all(&jin_dir)?;
+    ensure_real_directory(&jin_dir)?;
+    std::fs::create_dir_all(&assets_dir)?;
+    ensure_real_directory(&assets_dir)?;
+    let path = assets_dir.join("manifest.lock");
+    if matches!(std::fs::symlink_metadata(&path), Ok(metadata) if metadata.file_type().is_symlink())
+    {
+        return Err(JinError::Integrity(format!(
+            "asset manifest lock is a symlink: {}",
+            path.display()
+        )));
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)?;
+    file.lock().map_err(JinError::Io)?;
+    Ok(AssetMutationLock { _file: file })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssetEntry {
@@ -175,13 +219,48 @@ pub fn import_attachment(root: &Path, source: &Path) -> Result<AssetEntry> {
             source.display()
         )));
     }
-    let bytes = std::fs::read(source)?;
-    let sha256 = digest(&bytes);
     let name = source
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("attachment")
         .to_string();
+    import_attachment_bytes_inner(root, &name, &std::fs::read(source)?, false)
+}
+
+/// Import bytes received through a trusted application bridge. Clipboard and
+/// drag-and-drop images have no stable filesystem path, but they still enter
+/// the same immutable, content-addressed store as picker-selected files.
+pub fn import_attachment_bytes(root: &Path, name: &str, bytes: &[u8]) -> Result<AssetEntry> {
+    import_attachment_bytes_inner(root, name, bytes, true)
+}
+
+fn import_attachment_bytes_inner(
+    root: &Path,
+    name: &str,
+    bytes: &[u8],
+    verify_image_mime: bool,
+) -> Result<AssetEntry> {
+    let _mutation = lock_asset_manifest(root)?;
+    if verify_image_mime && bytes.is_empty() {
+        return Err(JinError::InvalidInput(
+            "attachment must not be empty".to_string(),
+        ));
+    }
+    let name = if name.trim().is_empty() {
+        "image"
+    } else {
+        name
+    }
+    .to_string();
+    let verified_image_mime = if verify_image_mime {
+        detect_safe_image_mime(bytes)
+    } else {
+        None
+    };
+    let mime = verified_image_mime
+        .map(str::to_string)
+        .unwrap_or_else(|| detect_mime(&name).to_string());
+    let sha256 = digest(bytes);
     let mut manifest = load_manifest(root)?;
     let path = asset_path(root, &sha256)?;
     if path.exists() {
@@ -192,17 +271,20 @@ pub fn import_attachment(root: &Path, source: &Path) -> Result<AssetEntry> {
             )));
         }
     } else {
-        fs::atomic_write(&path, &bytes)?;
+        fs::atomic_write(&path, bytes)?;
     }
     let entry = manifest
         .assets
         .entry(sha256.clone())
         .or_insert_with(|| AssetEntry {
             sha256: sha256.clone(),
-            mime: detect_mime(&name).to_string(),
+            mime: mime.clone(),
             size: bytes.len() as u64,
             original_names: vec![],
         });
+    if let Some(verified_mime) = verified_image_mime {
+        entry.mime = verified_mime.to_string();
+    }
     if !entry.original_names.contains(&name) {
         entry.original_names.push(name);
         entry.original_names.sort();
@@ -249,6 +331,7 @@ pub fn attachment_reference(hash: &str) -> Result<String> {
 /// Repair only derivable manifest omissions. The operation is conservative:
 /// malformed files and absent manifest entries are reported but never deleted.
 pub fn repair_assets(root: &Path) -> Result<AssetRepairReport> {
+    let _mutation = lock_asset_manifest(root)?;
     let mut manifest = load_manifest(root)?;
     let mut report = AssetRepairReport::default();
     for hash in manifest.assets.keys() {
@@ -316,6 +399,37 @@ mod tests {
             Some("image/webp")
         );
         assert_eq!(detect_safe_image_mime(b"<html>not an image</html>"), None);
+    }
+
+    #[test]
+    fn byte_import_uses_verified_image_mime_when_clipboard_name_has_no_extension() {
+        let vault = TempDir::new().unwrap();
+        ops::init(vault.path()).unwrap();
+        let entry =
+            import_attachment_bytes(vault.path(), "image", b"\x89PNG\r\n\x1a\nclipboard").unwrap();
+        assert_eq!(entry.mime, "image/png");
+        let (stored, bytes) = get_attachment_bytes(vault.path(), &entry.sha256).unwrap();
+        assert_eq!(stored.mime, "image/png");
+        assert_eq!(detect_safe_image_mime(&bytes), Some("image/png"));
+    }
+
+    #[test]
+    fn byte_import_repairs_deduplicated_mime_only_when_image_signature_is_verified() {
+        let vault = TempDir::new().unwrap();
+        ops::init(vault.path()).unwrap();
+        let bytes = b"\x89PNG\r\n\x1a\nshared clipboard bytes";
+        let generic = vault.path().join("photo");
+        std::fs::write(&generic, bytes).unwrap();
+        let initial = import_attachment(vault.path(), &generic).unwrap();
+        assert_eq!(initial.mime, "application/octet-stream");
+
+        let repaired = import_attachment_bytes(vault.path(), "clipboard-image", bytes).unwrap();
+        assert_eq!(repaired.sha256, initial.sha256);
+        assert_eq!(repaired.mime, "image/png");
+        assert_eq!(
+            get_attachment(vault.path(), &initial.sha256).unwrap().mime,
+            "image/png"
+        );
     }
 
     #[test]

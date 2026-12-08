@@ -17,6 +17,7 @@ const LINK_LABELS: Record<string, string> = { note: 'Note', task: 'Task', event:
 const LINK_ROUTES: Record<string, 'notes' | 'tasks' | 'events'> = { note: 'notes', task: 'tasks', event: 'events' };
 import { mountEditor, type EditorHandle } from './editor';
 import { flattenVisible, type TreeNode } from './folderTree';
+import { openNoteContextMenu, type NoteContextMenuOptions } from './contextMenu';
 
 // ── Interface types ───────────────────────────────────────────────────────────
 
@@ -105,6 +106,10 @@ export function renderFolderTree(
     onDelete?: (folderPath: string) => void;
     /** S5: open the New Subfolder dialog with this folder as parent. */
     onNewSubfolder?: (folderPath: string) => void;
+    /** Move a folder before or after another sibling. */
+    onReorderFolder?: (folderPath: string, targetPath: string, placement: 'before' | 'after') => void;
+    /** Move a folder one sibling position for keyboard and menu users. */
+    onMoveFolder?: (folderPath: string, direction: 'up' | 'down') => void;
   }
 ): void {
   folderListEl.innerHTML = '';
@@ -144,6 +149,15 @@ export function renderFolderTree(
     // ── .folder-row__btn (non-focusable div, D-SELECTOR-STABILITY) ──────────
     if (btn) {
       btn.dataset.folderPath = node.path;
+      // The Notes root has a fixed position. Every actual folder can be dragged.
+      if (node.path !== '' && cb.onReorderFolder) {
+        btn.draggable = true;
+        btn.addEventListener('dragstart', (event: DragEvent) => {
+          event.dataTransfer?.setData('application/x-jin-folder-path', node.path);
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        });
+        btn.addEventListener('dragend', () => btn.classList.remove('folder-row__btn--reorder-before', 'folder-row__btn--reorder-after'));
+      }
       // Depth-based indent via CSS custom property.
       btn.style.setProperty('--tree-depth', String(node.depth));
       btn.style.setProperty('--tree-depth-visual', String(Math.min(node.depth, 4)));
@@ -158,6 +172,8 @@ export function renderFolderTree(
       // ── S4: Drop target for note drag-and-drop (D-DRAG-DATA) ────────────
       if (cb.onDropNote) {
         btn.addEventListener('dragover', (e: DragEvent) => {
+          const types = Array.from(e.dataTransfer?.types ?? []);
+          if (!types.includes('application/x-jin-note-id')) return;
           e.preventDefault();
           btn.classList.add('folder-row__btn--drop-target');
         });
@@ -165,10 +181,34 @@ export function renderFolderTree(
           btn.classList.remove('folder-row__btn--drop-target');
         });
         btn.addEventListener('drop', (e: DragEvent) => {
+          const noteId = e.dataTransfer?.getData('application/x-jin-note-id') ?? '';
+          if (!noteId) return;
           e.preventDefault();
           btn.classList.remove('folder-row__btn--drop-target');
-          const noteId = e.dataTransfer?.getData('application/x-jin-note-id') ?? '';
-          if (noteId) cb.onDropNote!(node.path, noteId);
+          cb.onDropNote!(node.path, noteId);
+        });
+      }
+      if (node.path !== '' && cb.onReorderFolder) {
+        btn.addEventListener('dragover', (event: DragEvent) => {
+          const types = Array.from(event.dataTransfer?.types ?? []);
+          if (types.includes('application/x-jin-folder-path')) {
+            event.preventDefault();
+            const bounds = btn.getBoundingClientRect();
+            const placement = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+            btn.classList.toggle('folder-row__btn--reorder-before', placement === 'before');
+            btn.classList.toggle('folder-row__btn--reorder-after', placement === 'after');
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+          }
+        });
+        btn.addEventListener('dragleave', () => btn.classList.remove('folder-row__btn--reorder-before', 'folder-row__btn--reorder-after'));
+        btn.addEventListener('drop', (event: DragEvent) => {
+          const sourcePath = event.dataTransfer?.getData('application/x-jin-folder-path') ?? '';
+          if (!sourcePath || sourcePath === node.path) return;
+          event.preventDefault();
+          const bounds = btn.getBoundingClientRect();
+          const placement = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+          btn.classList.remove('folder-row__btn--reorder-before', 'folder-row__btn--reorder-after');
+          cb.onReorderFolder!(sourcePath, node.path, placement);
         });
       }
     }
@@ -223,6 +263,8 @@ export function renderFolderTree(
       wireItem(0, cb.onRename ? () => cb.onRename!(node.path) : undefined);
       wireItem(1, cb.onDelete ? () => cb.onDelete!(node.path) : undefined);
       wireItem(2, cb.onNewSubfolder ? () => cb.onNewSubfolder!(node.path) : undefined);
+      wireItem(3, cb.onMoveFolder ? () => cb.onMoveFolder!(node.path, 'up') : undefined);
+      wireItem(4, cb.onMoveFolder ? () => cb.onMoveFolder!(node.path, 'down') : undefined);
     }
 
     // ── Chevron (parents) / leaf spacer ─────────────────────────────────────
@@ -378,7 +420,7 @@ export function renderNotesList(
   templates: NotesTemplates,
   notes: NoteDto[],
   onNavigate: BrowseNavigateCallback,
-  options: { showFolder?: boolean } = {}
+  options: { showFolder?: boolean; tagNames?: Record<string, string>; tagColors?: Record<string, string>; onRestoreDeleted?: (note: NoteDto) => void; contextMenu?: NoteContextMenuOptions } = {}
 ): void {
   el.list.innerHTML = '';
 
@@ -440,9 +482,14 @@ export function renderNoteDetail(
   onSave?: (body: string) => Promise<void>,
   onTitleSave?: (newTitle: string) => Promise<void>,
   onAddAttachment?: (noteId: string) => void,
+  onImportImage?: (name: string, bytes: number[]) => Promise<string | null>,
   onHistory?: (noteId: string) => void,
   onTagsChange?: (add: string[], remove: string[]) => Promise<void>,
   onCreateTask?: (excerpt: string) => void,
+  onDelete?: (noteId: string) => void,
+  onArchiveToggle?: (noteId: string, archived: boolean) => void,
+  tagNames?: Record<string, string>,
+  tagColors?: Record<string, string>,
 ): EditorHandle {
   el.detailContent.innerHTML = '';
 
@@ -705,13 +752,17 @@ export function renderNoteDetail(
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'note-detail__tag-chip';
-      chip.textContent = `#${tag}`;
-      chip.setAttribute('aria-label', `Rename tag ${tag}`);
+      const tagName = tagNames?.[tag] ?? tag;
+      chip.textContent = `#${tagName}`;
+      chip.dataset.tagSlug = tag;
+      chip.dataset.color = tagColors?.[tag] ?? 'accent';
+      if (/^#[\da-f]{6}$/i.test(chip.dataset.color)) chip.style.setProperty('--tag-color', chip.dataset.color);
+      chip.setAttribute('aria-label', `Rename tag ${tagName}`);
       chip.addEventListener('click', () => {
         input.value = tag;
         input.dataset.replaceTag = tag;
         input.placeholder = 'Rename tag';
-        input.setAttribute('aria-label', `Rename tag ${tag}`);
+        input.setAttribute('aria-label', `Rename tag ${tagName}`);
         addTagButton.textContent = 'Save';
         cancelRename.classList.remove('hidden');
         input.focus();
@@ -721,7 +772,7 @@ export function renderNoteDetail(
       remove.type = 'button';
       remove.className = 'note-detail__tag-remove';
       remove.textContent = '×';
-      remove.setAttribute('aria-label', `Remove tag ${tag}`);
+      remove.setAttribute('aria-label', `Remove tag ${tagName}`);
       remove.addEventListener('click', () => { void mutateTags([], [tag], 'chip'); });
       group.append(chip, remove);
       chips.append(group);
@@ -790,6 +841,7 @@ export function renderNoteDetail(
     doc: note.body_markdown ?? '',
     onSave: onSave ?? (async () => {}),
     onAddAttachment: () => onAddAttachment?.(note.id),
+    onImportImage,
     onCreateTask,
   });
   const destroyEditor = editorHandle.destroy.bind(editorHandle);
@@ -856,7 +908,7 @@ export function renderNoteDetail(
   // ghost buttons (`.cm-toolbar__btn`) with hover/focus tooltip balloons.
   // The old full-width pill buttons appended to the scroll region are replaced.
   // Callbacks are unchanged: onAttach dispatches open-attach, onLink open-link.
-  if ((onAttach || onLink || onAddAttachment || onHistory) && el.detailActions) {
+  if ((onAttach || onLink || onAddAttachment || onHistory || onDelete || onArchiveToggle) && el.detailActions) {
     el.detailActions.innerHTML = '';
     el.detailActions.appendChild(statusEl);
 
@@ -907,6 +959,33 @@ export function renderNoteDetail(
       historyBtn.appendChild(icon);
       historyBtn.addEventListener('click', () => onHistory(note.id));
       el.detailActions.appendChild(historyBtn);
+    }
+    if (onDelete) {
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
+      deleteBtn.setAttribute('aria-label', `Delete “${noteDisplayTitle(note.title)}”`);
+      deleteBtn.setAttribute('data-tooltip', 'Delete note');
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', 'trash-2');
+      icon.setAttribute('aria-hidden', 'true');
+      deleteBtn.appendChild(icon);
+      deleteBtn.addEventListener('click', () => onDelete(note.id));
+      el.detailActions.appendChild(deleteBtn);
+    }
+    if (onArchiveToggle) {
+      const archiveBtn = document.createElement('button');
+      const archived = note.status === 'archived';
+      archiveBtn.type = 'button';
+      archiveBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
+      archiveBtn.setAttribute('aria-label', archived ? 'Restore note from archive' : 'Archive note');
+      archiveBtn.setAttribute('data-tooltip', archived ? 'Restore from archive' : 'Archive note');
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', 'archive');
+      icon.setAttribute('aria-hidden', 'true');
+      archiveBtn.appendChild(icon);
+      archiveBtn.addEventListener('click', () => onArchiveToggle(note.id, archived));
+      el.detailActions.appendChild(archiveBtn);
     }
     // Tags belong to compact document chrome rather than the title/body flow.
     const tagsButton = document.createElement('button');
@@ -1015,7 +1094,7 @@ function buildNoteRow(
   templates: NotesTemplates,
   note: NoteDto,
   onNavigate: BrowseNavigateCallback,
-  options: { showFolder?: boolean } = {}
+  options: { showFolder?: boolean; tagNames?: Record<string, string>; tagColors?: Record<string, string>; onRestoreDeleted?: (note: NoteDto) => void; contextMenu?: NoteContextMenuOptions } = {}
 ): HTMLElement {
   const frag = templates.noteRow.content.cloneNode(true) as DocumentFragment;
   const row = frag.firstElementChild as HTMLElement;
@@ -1048,8 +1127,26 @@ function buildNoteRow(
       }
     });
     btnEl.addEventListener('click', () => {
+      if (note.status === 'deleted' && options.onRestoreDeleted) return;
       onNavigate('notes', note.id);
     });
+    btnEl.addEventListener('contextmenu', (event: MouseEvent) => {
+      openNoteContextMenu({ event, note, target: btnEl, options: options.contextMenu });
+    });
+    btnEl.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+      openNoteContextMenu({ event, note, target: btnEl, options: options.contextMenu });
+    });
+  }
+
+  if (note.status === 'deleted' && options.onRestoreDeleted) {
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'note-row__restore jin-control';
+    restore.textContent = 'Restore';
+    restore.setAttribute('aria-label', `Restore “${noteDisplayTitle(note.title)}”`);
+    restore.addEventListener('click', () => options.onRestoreDeleted?.(note));
+    row.append(restore);
   }
 
   // NN-1: use noteDisplayTitle so empty titles show "Untitled" in the list row.
@@ -1067,7 +1164,15 @@ function buildNoteRow(
   }
 
   if (tagsEl) {
-    tagsEl.textContent = note.tags.length > 0 ? note.tags.map((t) => `#${t}`).join(' ') : '';
+    tagsEl.replaceChildren();
+    for (const tag of note.tags) {
+      const chip = document.createElement('span');
+      chip.className = 'note-row__tag-chip';
+      chip.textContent = `#${options.tagNames?.[tag] ?? tag}`;
+      chip.dataset.color = options.tagColors?.[tag] ?? 'accent';
+      if (/^#[\da-f]{6}$/i.test(chip.dataset.color)) chip.style.setProperty('--tag-color', chip.dataset.color);
+      tagsEl.append(chip);
+    }
     tagsEl.setAttribute('aria-label', note.tags.length > 0 ? `Tags: ${note.tags.join(', ')}` : '');
   }
 

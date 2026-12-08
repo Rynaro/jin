@@ -173,6 +173,37 @@ const md = new MarkdownIt({
   },
 });
 
+// markdown-it represents GFM column alignment as a style attribute.  Styles
+// are intentionally forbidden at the sanitization boundary, so translate the
+// one semantic value we support into the native table-cell attribute before
+// rendering.  This keeps the normal no-inline-style contract intact.
+for (const ruleName of ['th_open', 'td_open'] as const) {
+  const defaultRule = md.renderer.rules[ruleName]
+    ?? ((tokens, index, options, _env, self) => self.renderToken(tokens, index, options));
+  md.renderer.rules[ruleName] = (tokens, index, options, env, self) => {
+    const token = tokens[index];
+    const style = token.attrGet('style') ?? '';
+    const alignment = /(?:^|;)\s*text-align:\s*(left|right|center)\s*;?/i.exec(style)?.[1]?.toLowerCase();
+    if (alignment) {
+      token.attrSet('data-jin-table-align', alignment);
+      token.attrSet('style', '');
+    }
+    return defaultRule(tokens, index, options, env, self);
+  };
+}
+
+// DOMPurify intentionally strips `ol[start]` in our configured allow-list.
+// Preserve CommonMark's start number through a temporary app-owned data
+// attribute, then restore the semantic numeric attribute after sanitization.
+const orderedListOpenRule = md.renderer.rules.ordered_list_open
+  ?? ((tokens, index, options, _env, self) => self.renderToken(tokens, index, options));
+md.renderer.rules.ordered_list_open = (tokens, index, options, env, self) => {
+  const token = tokens[index];
+  const start = token.attrGet('start');
+  if (start) token.attrSet('data-jin-list-start', start);
+  return orderedListOpenRule(tokens, index, options, env, self);
+};
+
 /**
  * Return headings exactly as markdown-it understands the source.  The editor
  * uses this for navigation, keeping Setext headings and fenced examples in
@@ -221,7 +252,7 @@ const SANITIZE_CONFIG: DOMPurifyConfig = {
     'a',
     'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
   ],
-  ALLOWED_ATTR: ['href', 'title', 'class', 'type', 'checked', 'disabled'],
+  ALLOWED_ATTR: ['href', 'title', 'class', 'type', 'checked', 'disabled', 'start', 'data-jin-list-start', 'data-jin-table-align'],
   ALLOWED_URI_REGEXP: /^(?:https?|mailto|jin-asset):/i,
   // DOMPurify URI-checks `type` against ALLOWED_URI_REGEXP, which would strip
   // `type="checkbox"` (not a URI) from task-list <input>s. `type` is an enumerated
@@ -274,6 +305,23 @@ function replaceAssetLinksWithPlaceholders(fragment: DocumentFragment): void {
     placeholder.textContent = label;
     image.replaceWith(placeholder);
   }
+  for (const image of fragment.querySelectorAll<HTMLElement>('.jin-external-image-source')) {
+    const href = image.dataset.jinExternalImage ?? '';
+    if (!/^https?:\/\//i.test(href)) continue;
+    const label = image.dataset.jinAssetLabel || 'External image';
+    const figure = document.createElement('figure');
+    figure.className = 'jin-external-image';
+    const load = document.createElement('button');
+    load.type = 'button'; load.textContent = `Load ${label}`;
+    const original = document.createElement('a'); original.href = href; original.textContent = 'Open image';
+    load.addEventListener('click', () => {
+      const preview = document.createElement('img');
+      preview.src = href; preview.alt = label; preview.loading = 'lazy';
+      figure.replaceChildren(preview, original);
+    }, { once: true });
+    figure.append(load, original);
+    image.replaceWith(figure);
+  }
 }
 
 /**
@@ -291,6 +339,15 @@ function promoteManagedImageMarkup(html: string): string {
     owned.className = 'jin-asset-image-source';
     owned.dataset.jinAssetHash = src.slice('jin-asset://sha256/'.length);
     owned.dataset.jinAssetLabel = image.getAttribute('alt') || '';
+    image.replaceWith(owned);
+  }
+  for (const image of template.content.querySelectorAll<HTMLImageElement>('img[src]')) {
+    const src = image.getAttribute('src') ?? '';
+    if (!/^https?:\/\//i.test(src)) continue;
+    const owned = document.createElement('span');
+    owned.className = 'jin-external-image-source';
+    owned.dataset.jinExternalImage = src;
+    owned.dataset.jinAssetLabel = image.getAttribute('alt') || 'External image';
     image.replaceWith(owned);
   }
   return template.innerHTML;
@@ -371,6 +428,67 @@ function decorateExternalLinks(fragment: DocumentFragment): void {
   }
 }
 
+/** Add app-owned embeds only for standalone YouTube and Google Maps links. */
+function decorateSupportedEmbeds(fragment: DocumentFragment): void {
+  for (const paragraph of Array.from(fragment.querySelectorAll('p'))) {
+    if (paragraph.childNodes.length !== 1) continue;
+    const link = paragraph.firstElementChild;
+    if (!(link instanceof HTMLAnchorElement) || (link.textContent?.trim() !== link.href && !link.classList.contains('jin-link-card'))) continue;
+    let url: URL;
+    try { url = new URL(link.href); } catch { continue; }
+    let source: string | null = null;
+    let title = '';
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const pageOrigin = typeof window === 'undefined' ? '' : window.location.origin;
+    // Tauri's WKWebView uses a custom scheme. YouTube's origin parameter
+    // requires an HTTP(S) identity, so use Jin's registered bundle id there.
+    const playerOrigin = /^https?:\/\//i.test(pageOrigin) ? pageOrigin : 'https://dev.jin.gui';
+    if (host === 'youtu.be') {
+      const id = url.pathname.slice(1).split('/')[0];
+      if (/^[A-Za-z0-9_-]{6,}$/.test(id)) {
+        source = `https://www.youtube-nocookie.com/embed/${id}?rel=0${playerOrigin ? `&origin=${encodeURIComponent(playerOrigin)}` : ''}`;
+        title = 'YouTube video';
+      }
+    } else if (host === 'youtube.com' || host === 'm.youtube.com') {
+      const id = url.pathname.startsWith('/embed/') ? url.pathname.slice('/embed/'.length).split('/')[0] : url.searchParams.get('v');
+      if (id && /^[A-Za-z0-9_-]{6,}$/.test(id)) {
+        source = `https://www.youtube-nocookie.com/embed/${id}?rel=0${playerOrigin ? `&origin=${encodeURIComponent(playerOrigin)}` : ''}`;
+        title = 'YouTube video';
+      }
+    } else if (/^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host) && url.pathname.startsWith('/maps')) {
+      if (url.pathname.startsWith('/maps/embed') && url.searchParams.has('pb')) {
+        source = url.href; title = 'Google Maps location';
+      } else {
+        const place = url.pathname.match(/\/maps\/place\/([^/]+)/)?.[1];
+        const coordinates = url.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+        let decodedPlace = '';
+        if (place) {
+          try { decodedPlace = decodeURIComponent(place.replace(/\+/g, ' ')); }
+          catch { /* Keep malformed source as an ordinary safe link. */ }
+        }
+        const query = url.searchParams.get('q') || url.searchParams.get('query') || decodedPlace || (coordinates ? `${coordinates[1]},${coordinates[2]}` : '');
+        if (query && query.length <= 512) { source = `https://www.google.com/maps?q=${encodeURIComponent(query)}&output=embed`; title = 'Google Maps location'; }
+      }
+    }
+    if (!source) continue;
+    const wrapper = document.createElement('figure');
+    wrapper.className = 'jin-source-embed';
+    const load = document.createElement('button');
+    load.type = 'button'; load.className = 'jin-source-embed__load'; load.textContent = `Load ${title}`;
+    const original = document.createElement('a');
+    original.href = url.href; original.textContent = 'Open original'; original.className = 'jin-source-embed__original';
+    load.addEventListener('click', () => {
+      const frame = document.createElement('iframe');
+      frame.src = source!; frame.title = title; frame.loading = 'lazy'; frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-presentation');
+      frame.setAttribute('allow', 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen');
+      wrapper.replaceChildren(frame, original);
+    }, { once: true });
+    wrapper.append(load, original);
+    paragraph.replaceWith(wrapper);
+  }
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -388,8 +506,19 @@ export function renderMarkdownFragment(src: string): DocumentFragment {
   // The cast is required because the overload for RETURN_DOM_FRAGMENT isn't always
   // narrowed by TypeScript's DOMPurify typings.
   const frag = DOMPurify.sanitize(html, SANITIZE_CONFIG) as unknown as DocumentFragment;
+  for (const list of Array.from(frag.querySelectorAll<HTMLOListElement>('ol[data-jin-list-start]'))) {
+    const start = list.getAttribute('data-jin-list-start');
+    if (start && /^\d+$/.test(start)) list.setAttribute('start', start);
+    list.removeAttribute('data-jin-list-start');
+  }
+  for (const cell of Array.from(frag.querySelectorAll<HTMLTableCellElement>('[data-jin-table-align]'))) {
+    const alignment = cell.getAttribute('data-jin-table-align');
+    if (alignment && ['left', 'center', 'right'].includes(alignment)) cell.setAttribute('align', alignment);
+    cell.removeAttribute('data-jin-table-align');
+  }
   replaceAssetLinksWithPlaceholders(frag);
   decorateExternalLinks(frag);
+  decorateSupportedEmbeds(frag);
   // POST-sanitize: decorate <pre> blocks with the app-built code-block chrome
   // (copy button, language badge, soft-wrap toggle).  This runs AFTER DOMPurify
   // so we operate on already-sanitized nodes; the decoration itself uses only

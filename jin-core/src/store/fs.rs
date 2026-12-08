@@ -547,12 +547,43 @@ pub fn find_list_path(lists_dir: &Path, id: &str) -> Result<PathBuf> {
 // ──────────────────────────────────────────────────────────────
 
 pub fn tag_filename(slug: &str) -> String {
-    format!("{}.md", slug)
+    // Tag membership predates first-class tag records and may contain display
+    // strings such as `Client A` or `Q1/2024`. Keep those values as canonical
+    // membership identities, while never letting them become path components.
+    // The `~` prefix cannot occur in a normal slug and makes the byte encoding
+    // unambiguous alongside historical `<slug>.md` files.
+    let stem = if slug
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !slug.is_empty()
+    {
+        slug.to_string()
+    } else {
+        let encoded = slug
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        format!("~{encoded}")
+    };
+    format!("{stem}.md")
 }
 
 pub fn write_tag(tags_dir: &Path, tag: &Tag) -> Result<PathBuf> {
     std::fs::create_dir_all(tags_dir)?;
-    let path = tags_dir.join(tag_filename(&tag.frontmatter.slug));
+    let path = match find_tag_path(tags_dir, &tag.frontmatter.slug) {
+        Ok(path) => path,
+        Err(_) => {
+            let path = tags_dir.join(tag_filename(&tag.frontmatter.slug));
+            if path.exists() {
+                return Err(JinError::Integrity(format!(
+                    "tag filename is owned by a different record: {}",
+                    path.display()
+                )));
+            }
+            path
+        }
+    };
     let content = frontmatter::render(&tag.frontmatter, &tag.body)?;
     super::history::prepare_replacement(
         tags_dir,
@@ -562,6 +593,32 @@ pub fn write_tag(tags_dir: &Path, tag: &Tag) -> Result<PathBuf> {
         content.as_bytes(),
     )?;
     atomic_write(&path, content.as_bytes())?;
+    Ok(path)
+}
+
+/// Create a new tag record without replacing an existing identity.
+pub fn create_tag(tags_dir: &Path, tag: &Tag) -> Result<PathBuf> {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    std::fs::create_dir_all(tags_dir)?;
+    let path = tags_dir.join(tag_filename(&tag.frontmatter.slug));
+    let content = frontmatter::render(&tag.frontmatter, &tag.body)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                JinError::InvalidInput(format!("tag already exists: {}", tag.frontmatter.slug))
+            } else {
+                JinError::Io(error)
+            }
+        })?;
+    if let Err(error) = file.write_all(content.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(JinError::Io(error));
+    }
     Ok(path)
 }
 
@@ -593,11 +650,25 @@ pub fn list_tag_paths(tags_dir: &Path) -> Result<Vec<PathBuf>> {
 
 pub fn find_tag_path(tags_dir: &Path, slug: &str) -> Result<PathBuf> {
     let path = tags_dir.join(tag_filename(slug));
-    if path.exists() {
-        Ok(path)
-    } else {
-        Err(JinError::NotFound(format!("tag/{}", slug)))
+    if path.exists()
+        && read_tag(&path)
+            .map(|tag| tag.frontmatter.slug == slug)
+            .unwrap_or(false)
+    {
+        return Ok(path);
     }
+    // Historical releases used the membership string directly as a filename.
+    // Scanning parsed tag records preserves valid legacy metadata without
+    // trusting arbitrary input as a filesystem path.
+    for candidate in list_tag_paths(tags_dir)? {
+        if read_tag(&candidate)
+            .map(|tag| tag.frontmatter.slug == slug)
+            .unwrap_or(false)
+        {
+            return Ok(candidate);
+        }
+    }
+    Err(JinError::NotFound(format!("tag/{}", slug)))
 }
 
 // ──────────────────────────────────────────────────────────────
