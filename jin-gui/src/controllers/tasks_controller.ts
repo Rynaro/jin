@@ -74,6 +74,7 @@ import {
 import { ConfirmDialog } from '../lib/ui/confirm_dialog';
 import { JinModal } from '../lib/ui/modal';
 import { TagColorDialog } from '../lib/ui/tag_color_dialog';
+import { openTagManager } from '../lib/ui/tag_manager';
 import { JinSelect, JinSelectField } from '../lib/ui/select';
 import { applyJinColor } from '../lib/ui/color_picker';
 import { listGlyph } from '../lib/lists/identity';
@@ -149,6 +150,12 @@ function savePersistedView(view: 'list' | 'board'): void {
 }
 
 export default class TasksController extends Controller {
+  manageTags(): void {
+    void openTagManager(() => {
+      void this.loadList(this.currentFilter);
+      if (this.selectedTaskId) void this.selectTask(this.selectedTaskId);
+    });
+  }
   // ── Targets ───────────────────────────────────────────────────────────────
   static targets = [
     // S3: the .tasks-main grid container — its class drives the pane's
@@ -2345,6 +2352,7 @@ export default class TasksController extends Controller {
     // S8 (AC-S8-02): slug -> color, for the tag color picker's preselect and
     // the chip's own color dot.
     let tagColors: Record<string, string> = {};
+    let tagNames: Record<string, string> = {};
     let owningList: ListDto | undefined;
 
     const lists = await this.guarded(() => listLists(), 'hydratePane:listLists');
@@ -2357,6 +2365,7 @@ export default class TasksController extends Controller {
     if (tags !== undefined) {
       allTagSlugs = tags.map((t) => t.slug);
       tagColors = Object.fromEntries(tags.map((t) => [t.slug, t.color]));
+      tagNames = Object.fromEntries(tags.map((t) => [t.slug, t.name]));
     }
 
     // S6: subtasks — fetched fresh (independent of the active filter bar, so
@@ -2524,6 +2533,7 @@ export default class TasksController extends Controller {
       },
       // S8 (AC-S8-02): tag color picker.
       tagColors,
+      tagNames,
       onPickTagColor: (slug, currentColor) => {
         this.openTagColorPicker(slug, currentColor);
       },

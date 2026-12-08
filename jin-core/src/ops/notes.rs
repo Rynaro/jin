@@ -357,6 +357,86 @@ pub fn delete_note(notes_dir: &Path, id: &str) -> Result<Note> {
     with_note_write_lock(notes_dir, || delete_note_locked(notes_dir, id))
 }
 
+/// Restore a deleted note in place, retaining its current body and links.
+/// The immediately preceding revision records its prior lifecycle status when
+/// available; legacy tombstones without that history return to Active.
+pub fn restore_deleted_note(
+    notes_dir: &Path,
+    id: &str,
+    expected_revision: Option<u64>,
+) -> Result<Note> {
+    with_note_write_lock(notes_dir, || {
+        let path = fs::find_note_path(notes_dir, id)?;
+        let mut note = fs::read_note(&path)?;
+        if !note.is_deleted() {
+            return Err(JinError::InvalidInput(format!("note/{id} is not deleted")));
+        }
+        if let Some(expected) = expected_revision {
+            if note.frontmatter.revision != expected {
+                return Err(JinError::StaleNote {
+                    note_id: id.to_string(),
+                    expected_revision: expected,
+                    current_revision: note.frontmatter.revision,
+                });
+            }
+        }
+        let prior_status = recovery::read_note_revision(
+            notes_dir,
+            id,
+            note.frontmatter.revision.saturating_sub(1),
+        )
+        .ok()
+        .map(|prior| prior.frontmatter.status);
+        let old_note = note.clone();
+        let old_content = std::fs::read(&path)?;
+        let now = Local::now().fixed_offset();
+        note.frontmatter.status = if prior_status == Some(NoteStatus::Archived) {
+            NoteStatus::Archived
+        } else {
+            NoteStatus::Active
+        };
+        note.frontmatter.deleted_at = None;
+        note.frontmatter.updated = now;
+        note.frontmatter.revision = note.frontmatter.revision.saturating_add(1);
+        recovery::journaled_replace(notes_dir, &path, &old_note, &old_content, &note)?;
+        Ok(note)
+    })
+}
+
+/// Archive a note without breaking its canonical links or recovery history.
+pub fn archive_note(notes_dir: &Path, id: &str) -> Result<Note> {
+    with_note_write_lock(notes_dir, || {
+        set_note_status_locked(notes_dir, id, NoteStatus::Archived)
+    })
+}
+
+/// Return an archived note to the active library. Deleted tombstones require a
+/// deliberate revision restore because their prior content is a recovery state.
+pub fn restore_archived_note(notes_dir: &Path, id: &str) -> Result<Note> {
+    with_note_write_lock(notes_dir, || {
+        set_note_status_locked(notes_dir, id, NoteStatus::Active)
+    })
+}
+
+fn set_note_status_locked(notes_dir: &Path, id: &str, status: NoteStatus) -> Result<Note> {
+    let path = fs::find_note_path(notes_dir, id)?;
+    let mut note = fs::read_note(&path)?;
+    if note.is_deleted() {
+        return Err(JinError::NotFound(format!("note/{} is deleted", id)));
+    }
+    if note.frontmatter.status == status {
+        return Ok(note);
+    }
+    let old_note = note.clone();
+    let old_content = std::fs::read(&path)?;
+    let now = Local::now().fixed_offset();
+    note.frontmatter.status = status;
+    note.frontmatter.updated = now;
+    note.frontmatter.revision = note.frontmatter.revision.saturating_add(1);
+    recovery::journaled_replace(notes_dir, &path, &old_note, &old_content, &note)?;
+    Ok(note)
+}
+
 fn delete_note_locked(notes_dir: &Path, id: &str) -> Result<Note> {
     let path = fs::find_note_path(notes_dir, id)?;
     let mut note = fs::read_note(&path)?;
@@ -383,6 +463,57 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path()).unwrap();
         tmp
+    }
+
+    #[test]
+    fn restore_deleted_note_clears_tombstone_and_checks_revision() {
+        let root = TempDir::new().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let notes = root.path().join("notes");
+        let note = create_note(
+            &notes,
+            CreateNoteParams {
+                title: "Recoverable".into(),
+                body: "kept content".into(),
+                tags: vec![],
+                folder: String::new(),
+            },
+        )
+        .unwrap();
+        let deleted = delete_note(&notes, note.id()).unwrap();
+        assert_eq!(deleted.frontmatter.status, NoteStatus::Deleted);
+        let restored =
+            restore_deleted_note(&notes, note.id(), Some(deleted.frontmatter.revision)).unwrap();
+        assert_eq!(restored.frontmatter.status, NoteStatus::Active);
+        assert_eq!(restored.frontmatter.deleted_at, None);
+        assert_eq!(restored.body, "kept content");
+        assert!(
+            restore_deleted_note(&notes, note.id(), Some(deleted.frontmatter.revision)).is_err()
+        );
+    }
+
+    #[test]
+    fn restore_deleted_archived_note_preserves_archived_status_and_latest_content() {
+        let root = TempDir::new().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let notes = root.path().join("notes");
+        let note = create_note(
+            &notes,
+            CreateNoteParams {
+                title: "Archived recoverable".into(),
+                body: "latest body".into(),
+                tags: vec![],
+                folder: String::new(),
+            },
+        )
+        .unwrap();
+        archive_note(&notes, note.id()).unwrap();
+        let deleted = delete_note(&notes, note.id()).unwrap();
+        let restored =
+            restore_deleted_note(&notes, note.id(), Some(deleted.frontmatter.revision)).unwrap();
+        assert_eq!(restored.frontmatter.status, NoteStatus::Archived);
+        assert_eq!(restored.body, "latest body");
+        assert!(restored.frontmatter.deleted_at.is_none());
     }
 
     /// VG-EDIT-SAME-SLUG (Issue 3): editing a note's title to a value that produces

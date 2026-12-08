@@ -279,6 +279,16 @@ pub fn preview_note_revision(root: &Path, note_id: &str, revision: u64) -> Resul
         .map_err(|_| JinError::NotFound(format!("note/{note_id}/revision/{revision}")))
 }
 
+/// Read an existing snapshot for canonical lifecycle recovery without
+/// exposing its filesystem location to callers.
+pub(crate) fn read_note_revision(notes_dir: &Path, note_id: &str, revision: u64) -> Result<Note> {
+    let root = root_from_notes_dir(notes_dir)?;
+    validated_note_id(root, note_id)?;
+    let snapshot = revision_dir(root, note_id)?.join(format!("{revision}.md"));
+    fs::read_note(&snapshot)
+        .map_err(|_| JinError::NotFound(format!("note/{note_id}/revision/{revision}")))
+}
+
 /// Restore a prior snapshot as a *new* revision. `expected_revision` provides
 /// optimistic conflict detection: a caller that reviewed revision N cannot
 /// accidentally overwrite a note that has advanced to N+1.

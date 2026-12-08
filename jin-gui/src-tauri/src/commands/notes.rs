@@ -188,6 +188,32 @@ pub fn delete_note_fn(root: &Path, id: String) -> Result<NoteDto, JinErrorDto> {
     Ok(NoteDto::from_model(&note))
 }
 
+pub fn restore_deleted_note_fn(
+    root: &Path,
+    id: String,
+    expected_revision: Option<u64>,
+) -> Result<NoteDto, JinErrorDto> {
+    let cfg = Config::load(root).map_err(JinErrorDto::from)?;
+    let note = notes::restore_deleted_note(&cfg.notes_dir(), &id, expected_revision)
+        .map_err(JinErrorDto::from)?;
+    api::refresh(root).map_err(JinErrorDto::from)?;
+    Ok(NoteDto::from_model(&note))
+}
+
+pub fn archive_note_fn(root: &Path, id: String) -> Result<NoteDto, JinErrorDto> {
+    let cfg = Config::load(root).map_err(JinErrorDto::from)?;
+    let note = notes::archive_note(&cfg.notes_dir(), &id).map_err(JinErrorDto::from)?;
+    api::refresh(root).map_err(JinErrorDto::from)?;
+    Ok(NoteDto::from_model(&note))
+}
+
+pub fn restore_archived_note_fn(root: &Path, id: String) -> Result<NoteDto, JinErrorDto> {
+    let cfg = Config::load(root).map_err(JinErrorDto::from)?;
+    let note = notes::restore_archived_note(&cfg.notes_dir(), &id).map_err(JinErrorDto::from)?;
+    api::refresh(root).map_err(JinErrorDto::from)?;
+    Ok(NoteDto::from_model(&note))
+}
+
 /// Move a note to a different folder. Calls api::refresh so the index is updated (F2).
 pub fn move_note_fn(root: &Path, id: String, folder: String) -> Result<NoteDto, JinErrorDto> {
     let cfg = Config::load(root).map_err(JinErrorDto::from)?;
@@ -199,7 +225,7 @@ pub fn move_note_fn(root: &Path, id: String, folder: String) -> Result<NoteDto, 
 
 // ── Tauri commands ─────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 pub async fn list_notes(
     state: tauri::State<'_, AppState>,
     include_deleted: Option<bool>,
@@ -276,6 +302,31 @@ pub async fn delete_note(
     delete_note_fn(&state.root, id)
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn restore_deleted_note(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    expected_revision: Option<u64>,
+) -> Result<NoteDto, JinErrorDto> {
+    restore_deleted_note_fn(&state.root, id, expected_revision)
+}
+
+#[tauri::command]
+pub async fn archive_note(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<NoteDto, JinErrorDto> {
+    archive_note_fn(&state.root, id)
+}
+
+#[tauri::command]
+pub async fn restore_archived_note(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<NoteDto, JinErrorDto> {
+    restore_archived_note_fn(&state.root, id)
+}
+
 #[tauri::command]
 pub async fn move_note(
     state: tauri::State<'_, AppState>,
@@ -293,4 +344,80 @@ pub async fn restore_note_revision(
     expected_revision: Option<u64>,
 ) -> Result<NoteDto, JinErrorDto> {
     restore_note_revision_fn(&state.root, id, revision, expected_revision)
+}
+
+#[cfg(test)]
+mod ipc_tests {
+    use super::*;
+
+    fn restore_deleted_note_ipc(
+        app: &tauri::App<tauri::test::MockRuntime>,
+        window_label: &str,
+        id: &str,
+        expected_revision: u64,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        let webview = tauri::WebviewWindowBuilder::new(app, window_label, Default::default())
+            .build()
+            .unwrap();
+        tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "restore_deleted_note".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({
+                    "id": id,
+                    "expected_revision": expected_revision,
+                })),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().unwrap())
+    }
+
+    #[test]
+    fn restore_deleted_note_accepts_snake_case_revision_and_rejects_stale_revision() {
+        let root = tempfile::tempdir().unwrap();
+        jin_core::ops::init(root.path()).unwrap();
+        let note = notes::create_note(
+            &root.path().join("notes"),
+            notes::CreateNoteParams {
+                title: "Recover me".into(),
+                body: String::new(),
+                tags: vec![],
+                folder: String::new(),
+            },
+        )
+        .unwrap();
+        let deleted = notes::delete_note(&root.path().join("notes"), note.id()).unwrap();
+        let expected_revision = deleted.frontmatter.revision;
+        let app = tauri::test::mock_builder()
+            .manage(AppState::new(
+                root.path().to_path_buf(),
+                crate::root_resolver::LaunchState::Ready {
+                    root: root.path().to_string_lossy().into_owned(),
+                },
+            ))
+            .invoke_handler(tauri::generate_handler![restore_deleted_note])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        let restored =
+            restore_deleted_note_ipc(&app, "notes-ipc-success", note.id(), expected_revision)
+                .expect("snake_case expected_revision must reach the restore command");
+        assert_eq!(restored["id"], note.id());
+
+        let deleted_again = notes::delete_note(&root.path().join("notes"), note.id()).unwrap();
+        let stale = restore_deleted_note_ipc(&app, "notes-ipc-stale", note.id(), expected_revision)
+            .expect_err("a stale expected_revision must be rejected by the restore command");
+        assert_eq!(stale["code"], 4);
+        assert_eq!(stale["details"]["type"], "stale_note");
+        assert_eq!(stale["details"]["expected_revision"], expected_revision);
+        assert_eq!(
+            stale["details"]["current_revision"],
+            deleted_again.frontmatter.revision
+        );
+    }
 }

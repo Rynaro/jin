@@ -82,10 +82,14 @@ vi.mock('../invoke', () => ({
   listNoteRevisions: vi.fn(),
   previewNoteRevision: vi.fn(),
   restoreNoteRevision: vi.fn(),
+  restoreDeletedNote: vi.fn(),
   // folder-mgmt (S3)
   moveNote: vi.fn(),
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
+  deleteNote: vi.fn(),
+  archiveNote: vi.fn(),
+  restoreArchivedNote: vi.fn(),
 }));
 // initIcons calls Lucide's createIcons which does SVG DOM mutations — no-op in tests.
 vi.mock('../lib/icons', () => ({ initIcons: vi.fn() }));
@@ -112,9 +116,13 @@ import {
   listNoteRevisions,
   previewNoteRevision,
   restoreNoteRevision,
+  restoreDeletedNote,
   moveNote,
   renameFolder,
   deleteFolder,
+  deleteNote,
+  archiveNote,
+  restoreArchivedNote,
 } from '../invoke';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { Application, defaultSchema } from '@hotwired/stimulus';
@@ -258,7 +266,7 @@ function makeNotesTemplates(): NotesTemplates {
   const folderRowTmpl = document.createElement('template');
   // K2-FOLDER / K4: keep in lock-step with #tmpl-folder-row in index.html.
   // D-SELECTOR-STABILITY: .folder-row__btn[data-folder-path] kept as a div for VG-FE / VG-FE-FOLDER-OPEN.
-  // folder-mgmt: includes kebab .folder-row__menu-btn + .folder-row__menu with 3 menuitems.
+  // folder-mgmt: includes kebab .folder-row__menu-btn + .folder-row__menu with folder actions.
   folderRowTmpl.innerHTML = `
     <li class="folder-row" role="treeitem" tabindex="-1" aria-selected="false">
       <div class="folder-row__btn" data-folder-path="">
@@ -276,6 +284,8 @@ function makeNotesTemplates(): NotesTemplates {
         <button type="button" class="folder-row__menuitem" role="menuitem"><i data-lucide="pencil" aria-hidden="true"></i><span>Rename</span></button>
         <button type="button" class="folder-row__menuitem" role="menuitem"><i data-lucide="trash-2" aria-hidden="true"></i><span>Delete</span></button>
         <button type="button" class="folder-row__menuitem" role="menuitem"><i data-lucide="folder-plus" aria-hidden="true"></i><span>New Subfolder</span></button>
+        <button type="button" class="folder-row__menuitem" role="menuitem"><i data-lucide="arrow-up" aria-hidden="true"></i><span>Move up</span></button>
+        <button type="button" class="folder-row__menuitem" role="menuitem"><i data-lucide="arrow-down" aria-hidden="true"></i><span>Move down</span></button>
       </div>
       <ul class="folder-row__group" role="group" hidden></ul>
     </li>
@@ -513,6 +523,55 @@ describe('renderNotesList — row rendering', () => {
 });
 
 describe('renderNotesList — navigation (reachability gate)', () => {
+  it('opens an accessible context menu without navigating, and Escape returns focus to the row', () => {
+    const navigate = vi.fn();
+    const note = makeNote({ id: 'note-context', title: 'Context target', folder_path: 'Work', tags: ['review'] });
+    renderNotesList(el, templates, [note], navigate, {
+      contextMenu: {
+        tags: [{ slug: 'review', name: 'Review' }],
+        folders: [{ path: 'Work', name: 'Work' }, { path: 'Personal', name: 'Personal' }],
+      },
+    });
+    const row = el.list.querySelector<HTMLButtonElement>('[data-note-id="note-context"]')!;
+    const opened = row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 24, clientY: 32 }));
+    const menu = document.querySelector<HTMLElement>('[data-note-context-menu]')!;
+
+    expect(opened).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(row.dataset.contextTarget).toBe('true');
+    expect(menu.getAttribute('role')).toBe('menu');
+    expect(menu.getAttribute('aria-label')).toBe('Note actions for Context target');
+    expect(menu.textContent).toContain('Tags');
+    expect(menu.textContent).toContain('Move to');
+    expect(menu.textContent).toContain('Archive');
+    expect(menu.textContent).toContain('Delete');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('[data-note-context-menu]')).toBeNull();
+    expect(row.hasAttribute('data-context-target')).toBe(false);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('opens the context menu from the keyboard and sends its action with the target note id', () => {
+    const note = makeNote({ id: 'note-keyboard', title: 'Keyboard target' });
+    const actions: Array<{ action: string; noteId: string }> = [];
+    const receiveAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ action: string; noteId: string }>).detail;
+      actions.push(detail);
+    };
+    window.addEventListener('notes-context-action', receiveAction);
+    renderNotesList(el, templates, [note], noopNavigate);
+    const row = el.list.querySelector<HTMLButtonElement>('[data-note-id="note-keyboard"]')!;
+    row.focus();
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+    const menu = document.querySelector<HTMLElement>('[data-note-context-menu]')!;
+    menu.querySelector<HTMLButtonElement>('[data-note-context-action="duplicate"]')!.click();
+    window.removeEventListener('notes-context-action', receiveAction);
+
+    expect(actions).toEqual([{ action: 'duplicate', noteId: 'note-keyboard', value: undefined }]);
+    expect(document.querySelector('[data-note-context-menu]')).toBeNull();
+  });
+
   it('clicking a note row fires onNavigate with section="notes" and the note id', () => {
     const navigate = vi.fn();
     renderNotesList(el, templates, [makeNote({ id: 'note-xyz' })], navigate);
@@ -1138,6 +1197,31 @@ describe('G-TREE-RENDER — renderFolderTree: container role + treeitem shape', 
     expect(folderListEl.querySelector('.folder-row__count')?.textContent).toBe('');
   });
 
+  it('drops a folder on the lower half of a sibling as an after move', () => {
+    const tree = buildFolderTree([
+      makeFolderDto({ path: 'First', name: 'First', note_count: 0 }),
+      makeFolderDto({ path: 'Last', name: 'Last', note_count: 0 }),
+    ]);
+    const onReorderFolder = vi.fn();
+    renderFolderTree(folderListEl, templates, tree,
+      { activeFolder: undefined, expanded: new Set(), focusedPath: null },
+      { onSelect: vi.fn(), onToggle: vi.fn(), onReorderFolder });
+    const source = folderListEl.querySelector<HTMLElement>('[data-folder-path="First"]')!;
+    const target = folderListEl.querySelector<HTMLElement>('[data-folder-path="Last"]')!;
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+      top: 20, bottom: 60, left: 0, right: 200, width: 200, height: 40, x: 0, y: 20,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const { dataTransfer } = makeDragTransferStub();
+    const dragStart = new DragEvent('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer });
+    source.dispatchEvent(dragStart);
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true });
+    Object.defineProperties(drop, { dataTransfer: { value: dataTransfer }, clientY: { value: 59 } });
+    target.dispatchEvent(drop);
+    expect(onReorderFolder).toHaveBeenCalledWith('First', 'Last', 'after');
+  });
+
   it('sets data-folder-path on .folder-row__btn (D-SELECTOR-STABILITY)', () => {
     const tree = buildFolderTree([makeFolderDto({ path: 'Work/Projects', name: 'Projects', note_count: 0 })]);
     // Work is synthesized; Work/Projects is the leaf
@@ -1504,9 +1588,9 @@ describe('VG-FE-TMPL — #tmpl-folder-row production template parity guard', () 
     expect(inner).toContain('folder-row__menu');
   });
 
-  it('production template has .folder-row__menuitem hook (3 menuitems)', () => {
+  it('production template has .folder-row__menuitem hook for management and ordering', () => {
     const count = (inner.match(/folder-row__menuitem/g) ?? []).length;
-    expect(count).toBeGreaterThanOrEqual(3);
+    expect(count).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -3257,6 +3341,17 @@ describe('VG-DND — drag note into folder (S4)', () => {
     expect(moveNote).toHaveBeenCalledWith('note-dnd-1', 'Work');
   });
 
+  it('moving a note between folders leaves the saved manual folder order intact', async () => {
+    const key = 'jin_notes_folder_tree';
+    const prefs = { expanded: [], paneCollapsed: false, order: ['Work', 'Personal'] };
+    window.localStorage.setItem(key, JSON.stringify(prefs));
+    const notesSection = document.querySelector('[data-section-name="notes"]') as HTMLElement;
+    const controller = vgDndApp.getControllerForElementAndIdentifier(notesSection, 'notes') as NotesController;
+    await controller.handleDropNote('Work', 'note-dnd-1');
+    expect(moveNote).toHaveBeenCalledWith('note-dnd-1', 'Work');
+    expect(JSON.parse(window.localStorage.getItem(key) ?? '{}')).toEqual(prefs);
+  });
+
   it('VG-DND same-folder: note already in Work dropped on Work → moveNote NOT called', async () => {
     // Re-seed with note in Work
     vi.mocked(listNotes).mockResolvedValue([
@@ -3949,6 +4044,101 @@ describe('VG-A11Y-KEBAB — kebab button accessibility invariants', () => {
       expect(document.querySelector('[data-notes-target="resultCount"]')?.textContent).toBe('1 note');
     });
 
+    it('archives into the Archive scope, restores to All Notes, then confirms deletion', async () => {
+      let lifecycleStatus: NoteDto['status'] = 'active';
+      vi.mocked(listNotes).mockImplementation(async (options) => options?.include_deleted
+        ? [makeNote({ id: NOTE_ID, status: lifecycleStatus })]
+        : lifecycleStatus === 'active' ? [makeNote({ id: NOTE_ID, status: lifecycleStatus })] : []);
+      vi.mocked(getNoteById).mockImplementation(async () => makeNote({ id: NOTE_ID, status: lifecycleStatus }));
+      vi.mocked(archiveNote).mockImplementation(async () => {
+        lifecycleStatus = 'archived';
+        return makeNote({ id: NOTE_ID, status: lifecycleStatus });
+      });
+      vi.mocked(restoreArchivedNote).mockImplementation(async () => {
+        lifecycleStatus = 'active';
+        return makeNote({ id: NOTE_ID, status: lifecycleStatus });
+      });
+      vi.mocked(deleteNote).mockImplementation(async () => {
+        lifecycleStatus = 'deleted';
+        return makeNote({ id: NOTE_ID, status: lifecycleStatus, deleted_at: '2026-06-28T00:00:00Z' });
+      });
+
+      await openSurfaceNote();
+      document.querySelector<HTMLButtonElement>('[aria-label="Archive note"]')!.click();
+      await waitForController();
+      expect(archiveNote).toHaveBeenCalledWith(NOTE_ID);
+      expect(document.querySelector('.browse-row__inner[data-note-id="' + NOTE_ID + '"]')).toBeNull();
+
+      document.querySelector<HTMLButtonElement>('[data-notes-target="archiveNotesButton"]')!.click();
+      await waitForController();
+      expect(listNotes).toHaveBeenCalledWith({ include_deleted: true });
+      expect(document.querySelector('.browse-row__inner[data-note-id="' + NOTE_ID + '"]')).toBeTruthy();
+      document.querySelector<HTMLElement>('.browse-row__inner[data-note-id="' + NOTE_ID + '"]')!.click();
+      await waitForController();
+      document.querySelector<HTMLButtonElement>('[aria-label="Restore note from archive"]')!.click();
+      await waitForController();
+      expect(restoreArchivedNote).toHaveBeenCalledWith(NOTE_ID);
+
+      document.querySelector<HTMLButtonElement>('[data-notes-target="allNotesButton"]')!.click();
+      await waitForController();
+      await openSurfaceNote();
+      const confirmation = document.querySelector<HTMLDialogElement>('[aria-label="Confirm note deletion"]')!;
+      (confirmation as unknown as { showModal: () => void }).showModal = () => { confirmation.open = true; };
+      (confirmation as unknown as { close: () => void }).close = () => { confirmation.open = false; };
+      document.querySelector<HTMLButtonElement>('[aria-label="Delete “Test Note”"]')!.click();
+      expect(confirmation.open).toBe(true);
+      expect(confirmation.textContent).toContain('Recently Deleted');
+      confirmation.querySelector<HTMLButtonElement>('button.btn-danger')!.click();
+      await waitForController();
+      expect(deleteNote).toHaveBeenCalledWith(NOTE_ID);
+      expect(lifecycleStatus).toBe('deleted');
+    });
+
+    it('restores a legacy deleted note from Recently Deleted when no revision snapshot exists', async () => {
+      let lifecycleStatus: NoteDto['status'] = 'deleted';
+      vi.mocked(listNotes).mockImplementation(async options => options?.include_deleted
+        ? [makeNote({ id: NOTE_ID, status: lifecycleStatus, revision: 4, deleted_at: '2026-06-28T00:00:00Z' })]
+        : lifecycleStatus === 'active' ? [makeNote({ id: NOTE_ID, status: lifecycleStatus })] : []);
+      vi.mocked(getNoteById).mockResolvedValue(makeNote({ id: NOTE_ID, status: 'deleted', revision: 4, deleted_at: '2026-06-28T00:00:00Z' }));
+      vi.mocked(restoreDeletedNote).mockImplementation(async (id, expectedRevision) => {
+        expect(id).toBe(NOTE_ID);
+        expect(expectedRevision).toBe(4);
+        lifecycleStatus = 'active';
+        return makeNote({ id: NOTE_ID, status: lifecycleStatus, revision: 5 });
+      });
+
+      document.querySelector<HTMLButtonElement>('[data-notes-target="deletedNotesButton"]')!.click();
+      await waitForController();
+      expect(document.querySelector('[data-notes-target="scopeTitle"]')?.textContent).toBe('Recently Deleted');
+      const restore = document.querySelector<HTMLButtonElement>(`button[aria-label="Restore “Test Note”"]`)!;
+      restore.click();
+      await waitForController();
+
+      expect(restoreDeletedNote).toHaveBeenCalledWith(NOTE_ID, 4);
+      expect(document.querySelector('.browse-row__inner[data-note-id="' + NOTE_ID + '"]')).toBeTruthy();
+    });
+
+    it('restores a deleted archived note back to Archive', async () => {
+      let lifecycleStatus: NoteDto['status'] = 'deleted';
+      vi.mocked(listNotes).mockImplementation(async options => options?.include_deleted
+        ? [makeNote({ id: NOTE_ID, status: lifecycleStatus, revision: 9, deleted_at: '2026-06-28T00:00:00Z' })]
+        : lifecycleStatus === 'archived' ? [makeNote({ id: NOTE_ID, status: lifecycleStatus, revision: 10 })] : []);
+      vi.mocked(getNoteById).mockResolvedValue(makeNote({ id: NOTE_ID, status: 'deleted', revision: 9, deleted_at: '2026-06-28T00:00:00Z' }));
+      vi.mocked(restoreDeletedNote).mockImplementation(async () => {
+        lifecycleStatus = 'archived';
+        return makeNote({ id: NOTE_ID, status: 'archived', revision: 10 });
+      });
+
+      document.querySelector<HTMLButtonElement>('[data-notes-target="deletedNotesButton"]')!.click();
+      await waitForController();
+      document.querySelector<HTMLButtonElement>(`button[aria-label="Restore “Test Note”"]`)!.click();
+      await waitForController();
+
+      expect(restoreDeletedNote).toHaveBeenCalledWith(NOTE_ID, 9);
+      expect(document.querySelector('[data-notes-target="scopeTitle"]')?.textContent).toBe('Archive');
+      expect(document.querySelector('.browse-row__inner[data-note-id="' + NOTE_ID + '"]')).toBeTruthy();
+    });
+
     it('creates only declarative filter/sort data and keeps deletion visibly non-destructive', async () => {
       const collection = {
         id: 'collection-work',
@@ -3971,7 +4161,7 @@ describe('VG-A11Y-KEBAB — kebab button accessibility invariants', () => {
       ) as NotesController;
       await (controller as unknown as { ['loadCollections']: () => Promise<void> })['loadCollections']();
 
-      const collectionRow = document.querySelector<HTMLButtonElement>('.notes-collection-row:not([data-notes-target="allNotesButton"])')!;
+      const collectionRow = document.querySelector<HTMLButtonElement>('[data-notes-target="collectionList"] .notes-collection-row')!;
       expect(collectionRow.classList.contains('jin-navigation-row')).toBe(true);
       expect(collectionRow.querySelector('.jin-navigation-row__label')?.textContent).toBe('Work');
       expect(collectionRow.hasAttribute('aria-current')).toBe(false);
@@ -4462,7 +4652,8 @@ describe('Notes library beside the live document', () => {
   });
 
   afterEach(() => {
-    handle()?.destroy();
+    const body = document.querySelector<HTMLElement>('.note-detail__body');
+    (body as (HTMLElement & { _cmHandle?: EditorHandle }) | null)?._cmHandle?.destroy();
     app.stop();
     if (previousTextScale === undefined) delete document.documentElement.dataset.textScale;
     else document.documentElement.dataset.textScale = previousTextScale;
@@ -4576,5 +4767,108 @@ describe('Notes library beside the live document', () => {
     expect(row('library-second').getAttribute('aria-current')).toBe('page');
     expect(row('library-first').hasAttribute('aria-current')).toBe(false);
     expect(section().querySelector('[data-notes-target="listPanel"]')?.classList.contains('hidden')).toBe(false);
+  });
+
+  it('runs a context action on a different library note without replacing the live editor', async () => {
+    const original = handle();
+    const view = original.getView();
+    view.dispatch({ selection: { anchor: 2, head: 6 } });
+    vi.mocked(getNoteById).mockImplementation(async id => id === 'library-first' ? first() : second());
+    vi.mocked(archiveNote).mockResolvedValue(makeNote({ ...second(), status: 'archived' }));
+
+    window.dispatchEvent(new CustomEvent('notes-context-action', {
+      detail: { action: 'archive', noteId: 'library-second' },
+    }));
+
+    await vi.waitFor(() => expect(archiveNote).toHaveBeenCalledWith('library-second'));
+    expect(handle()).toBe(original);
+    expect(original.getView().state.selection.main.from).toBe(2);
+    expect(original.getView().state.selection.main.to).toBe(6);
+    expect(row('library-first').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('duplicates the active note after flushing its current editor text', async () => {
+    const original = handle();
+    const body = 'First passage, with an unsaved addition';
+    let saved = first();
+    vi.mocked(editNote).mockImplementation(async () => {
+      saved = makeNote({ ...first(), revision: 2, body_markdown: body, excerpt: body });
+      return saved;
+    });
+    vi.mocked(getNoteById).mockImplementation(async id => id === 'library-first' ? saved : second());
+    vi.mocked(createNote).mockResolvedValue(makeNote({ id: 'library-copy', title: 'First document copy', body_markdown: body }));
+    original.getView().dispatch({ changes: { from: original.getDoc().length, insert: ', with an unsaved addition' } });
+
+    window.dispatchEvent(new CustomEvent('notes-context-action', {
+      detail: { action: 'duplicate', noteId: 'library-first' },
+    }));
+
+    await vi.waitFor(() => expect(createNote).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'First document copy',
+      body,
+    })));
+    expect(handle()).toBe(original);
+    expect(original.getDoc()).toBe(body);
+  });
+
+  it('clears a cancelled inactive deletion before confirming deletion of the active note', async () => {
+    vi.mocked(getNoteById).mockImplementation(async id => id === 'library-first' ? first() : second());
+    vi.mocked(editNote).mockResolvedValue(makeNote({ ...first(), revision: 2 }));
+    vi.mocked(deleteNote).mockResolvedValue(makeNote({ ...first(), status: 'deleted', deleted_at: '2026-12-08T00:00:00Z' }));
+
+    window.dispatchEvent(new CustomEvent('notes-context-action', {
+      detail: { action: 'delete', noteId: 'library-second' },
+    }));
+    const confirmation = await vi.waitFor(() => {
+      const dialog = document.querySelector<HTMLDialogElement>('[aria-label="Confirm note deletion"]');
+      expect(dialog).not.toBeNull();
+      return dialog!;
+    });
+    confirmation.querySelector<HTMLButtonElement>('button.btn-secondary')!.click();
+    await vi.waitFor(() => expect(confirmation.open).toBe(false));
+
+    window.dispatchEvent(new CustomEvent('notes-context-action', {
+      detail: { action: 'delete', noteId: 'library-first' },
+    }));
+    await vi.waitFor(() => {
+      expect(confirmation.open).toBe(true);
+      expect(confirmation.textContent).toContain('First document');
+    });
+    confirmation.querySelector<HTMLButtonElement>('button.btn-danger')!.click();
+    await vi.waitFor(() => expect(deleteNote).toHaveBeenCalledWith('library-first'));
+    expect(deleteNote).not.toHaveBeenCalledWith('library-second');
+  });
+
+  it('keeps an inactive context-delete target available for retry after a failed deletion', async () => {
+    const original = handle();
+    const view = original.getView();
+    view.dispatch({ selection: { anchor: 2, head: 6 } });
+    vi.mocked(getNoteById).mockImplementation(async id => id === 'library-first' ? first() : second());
+    vi.mocked(deleteNote)
+      .mockRejectedValueOnce(new Error('temporary storage error'))
+      .mockResolvedValueOnce(makeNote({ ...second(), status: 'deleted', deleted_at: '2026-12-08T00:00:00Z' }));
+
+    window.dispatchEvent(new CustomEvent('notes-context-action', {
+      detail: { action: 'delete', noteId: 'library-second' },
+    }));
+    const confirmation = await vi.waitFor(() => {
+      const dialog = document.querySelector<HTMLDialogElement>('[aria-label="Confirm note deletion"]');
+      expect(dialog?.open).toBe(true);
+      return dialog!;
+    });
+    const remove = confirmation.querySelector<HTMLButtonElement>('button.btn-danger')!;
+    remove.click();
+    await vi.waitFor(() => expect(confirmation.querySelector<HTMLElement>('.confirm-dialog__failure')?.hidden).toBe(false));
+    expect(deleteNote).toHaveBeenCalledTimes(1);
+    expect(deleteNote).toHaveBeenLastCalledWith('library-second');
+    expect(handle()).toBe(original);
+    expect(original.getView().state.selection.main.from).toBe(2);
+    expect(row('library-first').getAttribute('aria-current')).toBe('page');
+
+    remove.click();
+    await vi.waitFor(() => expect(deleteNote).toHaveBeenCalledTimes(2));
+    expect(deleteNote).toHaveBeenLastCalledWith('library-second');
+    expect(handle()).toBe(original);
+    expect(original.getView().state.selection.main.to).toBe(6);
   });
 });

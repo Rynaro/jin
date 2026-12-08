@@ -29,6 +29,21 @@ function loadFixture(scenarios: { today?: string; calendar?: string; notificatio
 }
 
 describe('deterministic Tauri visual-QA fixture', () => {
+  it('creates, renames, recolors, and deletes one fresh shared tag', async () => {
+    const bridge = loadFixture();
+    const created = await bridge.invoke('create_tag', { name: 'QA Fresh Tag' }) as Record<string, unknown>;
+    expect(created.slug).toBe('qa-fresh-tag');
+    expect(created.name).toBe('QA Fresh Tag');
+
+    const renamed = await bridge.invoke('rename_tag', { slug: created.slug, name: 'QA Renamed' }) as Record<string, unknown>;
+    expect(renamed).toMatchObject({ slug: 'qa-fresh-tag', name: 'QA Renamed' });
+    const recolored = await bridge.invoke('set_tag_color', { slug: created.slug, color: 'pink' }) as Record<string, unknown>;
+    expect(recolored.color).toBe('pink');
+    await bridge.invoke('delete_tag', { slug: created.slug });
+    const tags = await bridge.invoke('list_tags') as Array<Record<string, unknown>>;
+    expect(tags.some(tag => tag.slug === created.slug)).toBe(false);
+  });
+
   it('matches the native edit response and refreshes the list excerpt from saved prose', async () => {
     const bridge = loadFixture();
     const body = '  New\n\nnotebook\u0085entry\u2003' + '葉'.repeat(210);
@@ -151,6 +166,18 @@ describe('deterministic Tauri visual-QA fixture', () => {
       tag: 'ink',
     }) as Array<Record<string, unknown>>;
     expect(studioInk.map((note) => note.id)).toEqual(['n3']);
+  });
+
+  it('moves notes and projects folder counts from the live active-note state', async () => {
+    const bridge = loadFixture();
+    const moved = await bridge.invoke('move_note', { id: 'n1', folder: 'Studio' }) as Record<string, unknown>;
+    expect(moved).toMatchObject({ id: 'n1', folder_path: 'Studio' });
+
+    const studio = await bridge.invoke('list_notes', { folder: 'Studio' }) as Array<Record<string, unknown>>;
+    expect(studio.map(note => note.id)).toEqual(['n1', 'n3', 'n4']);
+    const folders = await bridge.invoke('list_folders') as Array<Record<string, unknown>>;
+    expect(folders.find(folder => folder.path === 'Studio')?.note_count).toBe(3);
+    expect(folders.find(folder => folder.path === 'Field Notes')?.note_count).toBe(1);
   });
 
   it('uses args.id for note detail and exposes a genuinely empty folder', async () => {

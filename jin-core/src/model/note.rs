@@ -12,6 +12,7 @@ use crate::{JinError, Result};
 pub enum NoteStatus {
     #[default]
     Active,
+    Archived,
     Deleted,
 }
 
@@ -19,6 +20,7 @@ impl std::fmt::Display for NoteStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NoteStatus::Active => write!(f, "active"),
+            NoteStatus::Archived => write!(f, "archived"),
             NoteStatus::Deleted => write!(f, "deleted"),
         }
     }

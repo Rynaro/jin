@@ -388,6 +388,121 @@ describe('G-EDITOR-LINK — toggleLink inserts [label](url)', () => {
     expect(handle.getDoc()).toBe('[]()');
     handle.destroy();
   });
+
+  it('focuses the existing URL for Cmd/Ctrl+K editing', () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '[Jin](https://example.com)', onSave: async () => {} });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: 3 } });
+    toggleLink(view);
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe('https://example.com');
+    handle.destroy();
+  });
+
+  it('pasting after Cmd/Ctrl+K replaces only the existing link destination', () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '[Jin](https://example.com)', onSave: async () => {} });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: 3 } });
+    toggleLink(view);
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files: [], getData: (type: string) => type === 'text/plain' ? 'https://jin.example/notes' : '' },
+    });
+    view.contentDOM.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(handle.getDoc()).toBe('[Jin](https://jin.example/notes)');
+    handle.destroy();
+  });
+});
+
+describe('G-EDITOR-DIVIDER — preserves prose while splitting at the caret', () => {
+  it('inserts a divider between the before and after parts of a line', () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: 'before after', onSave: async () => {} });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: 6 } });
+    container.querySelector<HTMLButtonElement>('[aria-label="Divider"]')!.click();
+    expect(handle.getDoc()).toBe('before\n\n***\n\n after');
+    handle.destroy();
+  });
+});
+
+describe('G-EDITOR-IMAGE-TRANSFER — clipboard and drop persist references asynchronously', () => {
+  let rangeRects: PropertyDescriptor | undefined;
+  beforeEach(() => {
+    rangeRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+    Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] });
+  });
+  afterEach(() => {
+    if (rangeRects) Object.defineProperty(Range.prototype, 'getClientRects', rangeRects);
+    else Reflect.deleteProperty(Range.prototype, 'getClientRects');
+  });
+
+  function imageFile(name: string): File {
+    const file = new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () => new Uint8Array([1, 2, 3]).buffer,
+    });
+    return file;
+  }
+
+  function transferEvent(type: 'paste' | 'drop', files: File[]): Event {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', {
+      value: { files, getData: () => '', types: ['Files'] },
+    });
+    return event;
+  }
+
+  it('pastes multiple images at the original caret while keeping later typing', async () => {
+    let resolveImports!: (value: string[]) => void;
+    const imports = new Promise<string[]>(resolve => { resolveImports = resolve; });
+    const onImportImage = vi.fn(async (name: string) => (await imports)[name === 'first.png' ? 0 : 1]);
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: 'ab', onSave: async () => {}, onImportImage });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: 1 } });
+    const event = transferEvent('paste', [imageFile('first.png'), imageFile('second.png')]);
+    view.contentDOM.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(onImportImage).toHaveBeenCalledTimes(2));
+
+    view.dispatch({ changes: { from: 1, to: 1, insert: 'typed' }, selection: { anchor: 6 } });
+    resolveImports(['![first](jin-asset://sha256/first)', '![second](jin-asset://sha256/second)']);
+    await vi.waitFor(() => expect(handle.getDoc()).toContain('jin-asset://sha256/second'));
+    expect(handle.getDoc()).toBe('atyped![first](jin-asset://sha256/first)\n![second](jin-asset://sha256/second)b');
+    handle.destroy();
+  });
+
+  it('handles a dropped image through the same managed import path', async () => {
+    const onImportImage = vi.fn(async () => '![drop](jin-asset://sha256/drop)');
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: 'before after', onSave: async () => {}, onImportImage });
+    const view = handle.getView();
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(7);
+    const event = transferEvent('drop', [imageFile('drop.png')]);
+    view.contentDOM.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(handle.getDoc()).toContain('jin-asset://sha256/drop'));
+    expect(onImportImage).toHaveBeenCalledWith('drop.png', [1, 2, 3]);
+    expect(handle.getDoc()).toBe('before ![drop](jin-asset://sha256/drop)after');
+    handle.destroy();
+  });
+
+  it('reports a rejected clipboard import without replacing document content', async () => {
+    const onImportImage = vi.fn(async () => { throw new Error('bridge unavailable'); });
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: 'keep this', onSave: async () => {}, onImportImage });
+    const errors: unknown[] = [];
+    container.addEventListener('app:error', event => errors.push((event as CustomEvent).detail));
+    const event = transferEvent('paste', [imageFile('broken.png')]);
+    handle.getView().contentDOM.dispatchEvent(event);
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect((errors[0] as { message: string }).message).toContain('broken.png');
+    expect(handle.getDoc()).toBe('keep this');
+    handle.destroy();
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1684,6 +1799,22 @@ describe('notes rich block previews — mounted EditorView regressions', () => {
     expect(handle.getDoc()).toBe('before\n\n[Project](https://example.com/project "jin-card")\n\nafter');
     expect(dialog.querySelector('.btn-secondary')?.textContent).toBe('Cancel');
     expect(dialog.querySelector('.jin-control--primary')?.textContent).toBe('Insert link');
+    handle.destroy();
+  });
+
+  it('keeps an optional label in the default URL-first flow', () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '', onSave: async () => {} });
+    const dialog = document.querySelector<HTMLDialogElement>('.notes-link-composer')!;
+    dialog.showModal = vi.fn(() => { dialog.open = true; });
+    dialog.close = vi.fn(() => { dialog.open = false; });
+    container.querySelector<HTMLButtonElement>('[aria-label="Insert link"]')!.click();
+    const inputs = dialog.querySelectorAll<HTMLInputElement>('input');
+    inputs[0].value = 'https://example.com/visit';
+    inputs[1].value = 'Visitor guide';
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    expect(handle.getDoc()).toBe('[Visitor guide](https://example.com/visit)');
     handle.destroy();
   });
 });

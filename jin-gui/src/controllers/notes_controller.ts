@@ -58,14 +58,20 @@ import {
   updateCollectionQuery,
   listTags,
   importAttachment,
+  importImageBytes,
   listNoteRevisions,
   previewNoteRevision,
   restoreNoteRevision,
+  restoreDeletedNote,
   moveNote as moveNoteInvoke,
   renameFolder as renameFolderInvoke,
   deleteFolder as deleteFolderInvoke,
+  deleteNote,
+  archiveNote,
+  restoreArchivedNote,
 } from '../invoke';
 import { openLinkedCreation } from '../lib/ui/linked_creation';
+import { ConfirmDialog } from '../lib/ui/confirm_dialog';
 import { isJinErrorDto, toSyntheticErrorDto } from '../types/error';
 import type { CollectionDto, CollectionFilterDto, CollectionQueryDto } from '../types/dto';
 import { renderFormError, clearFormError } from '../lib/capture/render';
@@ -97,6 +103,9 @@ import {
   saveFolderTreePrefs,
 } from '../lib/notes/folderTreePrefs';
 import { loadNotesExplorerView, saveNotesExplorerView, NOTES_EXPLORER_VIEW_CHANGED, type NotesExplorerView } from '../lib/notes/explorerPrefs';
+import { openTagManager } from '../lib/ui/tag_manager';
+import { JinModal } from '../lib/ui/modal';
+import type { NoteContextAction } from '../lib/notes/contextMenu';
 
 export default class NotesController extends Controller {
   // ── Targets ───────────────────────────────────────────────────────────────
@@ -133,6 +142,8 @@ export default class NotesController extends Controller {
     'scopeDescription',
     'collectionList',
     'allNotesButton',
+    'archiveNotesButton',
+    'deletedNotesButton',
     'collectionModal',
     'collectionNameInput',
     'collectionFilterInput',
@@ -195,6 +206,8 @@ export default class NotesController extends Controller {
   declare scopeDescriptionTarget: HTMLElement;
   declare collectionListTarget: HTMLElement;
   declare allNotesButtonTarget: HTMLButtonElement;
+  declare archiveNotesButtonTarget: HTMLButtonElement;
+  declare deletedNotesButtonTarget: HTMLButtonElement;
   declare collectionModalTarget: HTMLDialogElement;
   declare collectionNameInputTarget: HTMLInputElement;
   declare collectionFilterInputTarget: HTMLSelectElement;
@@ -228,7 +241,12 @@ export default class NotesController extends Controller {
   private currentFolder: string | undefined = undefined;
   /** Active saved collection. Folders and collections are mutually exclusive scopes. */
   private currentCollectionId: string | null = null;
+  private showingArchive = false;
+  private showingDeleted = false;
   private collections: CollectionDto[] = [];
+  private noteTagNames: Record<string, string> = {};
+  private noteTagColors: Record<string, string> = {};
+  private noteContextTags: Array<{ slug: string; name: string; color?: string }> = [];
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private listRequestId = 0;
   private scopeSelectionId = 0;
@@ -265,6 +283,10 @@ export default class NotesController extends Controller {
   /** Latest-wins guard for overlapping note-detail loads. */
   private detailRequestId = 0;
   private revokeHistoryMedia: (() => void) | null = null;
+  private deleteNoteDialog: ConfirmDialog | null = null;
+  private pendingDeleteNoteId: string | null = null;
+  /** Latest list DTOs retain folder identity, which get_note intentionally omits. */
+  private listedNotes = new Map<string, Parameters<typeof renderNotesList>[2][number]>();
   /** Serializes every body/title/tag revision for the mounted note. */
   private noteMutation: Promise<void> = Promise.resolve();
   private collectionRenameTarget: CollectionDto | null = null;
@@ -291,6 +313,11 @@ export default class NotesController extends Controller {
       setTimeout(() => status.remove(), 4000);
     });
   };
+  private onNoteContextAction = (event: Event): void => {
+    const detail = (event as CustomEvent<{ action?: NoteContextAction; noteId?: string; value?: string }>).detail;
+    if (!detail?.action || !detail.noteId) return;
+    void this.runNoteContextAction(detail.action, detail.noteId, detail.value);
+  };
 
   // ── Tree state (Wave 2B) ──────────────────────────────────────────────────
 
@@ -299,9 +326,13 @@ export default class NotesController extends Controller {
 
   /** Whether the folder-rail sidebar pane is collapsed. */
   private paneCollapsed = false;
+  /** Stable user order for folder paths, persisted with tree expansion. */
+  private folderOrder: string[] = [];
 
   /** Path of the currently focused treeitem (roving tabindex target). */
   private focusedFolderPath: string | null = null;
+  /** A reorder replaces the tree DOM. Restore the moved folder's keyboard focus after it lands. */
+  private pendingFolderFocus: string | null = null;
 
   /** Last tree built from loadFolders — used for keyboard nav (flattenVisible). */
   private cachedTree: TreeNode[] = [];
@@ -324,15 +355,25 @@ export default class NotesController extends Controller {
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   connect(): void {
+    this.deleteNoteDialog = new ConfirmDialog({
+      title: 'Delete Note',
+      ariaLabel: 'Confirm note deletion',
+      confirmLabel: 'Delete',
+      variant: 'danger',
+      onConfirm: () => this.confirmDeleteCurrentNote(),
+      onClose: () => { this.pendingDeleteNoteId = null; },
+    });
     this.libraryMedia = window.matchMedia?.('(min-width: 1100px)') ?? null;
     this.libraryMedia?.addEventListener?.('change', this.onLibraryLayoutChanged);
     this.libraryRootObserver = new MutationObserver(this.onLibraryLayoutChanged);
     this.libraryRootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-text-scale'] });
     document.addEventListener('pointerdown', this.onCollectionOutsidePointer);
     window.addEventListener('jin:note-attachment-updated', this.onNoteAttachmentUpdated);
+    window.addEventListener('notes-context-action', this.onNoteContextAction);
     // ── Restore tree prefs (D-PERSIST) ────────────────────────────────────
     const prefs = loadFolderTreePrefs();
     this.expandedFolders = new Set(prefs.expanded);
+    this.folderOrder = prefs.order;
     // The shared navigation host now owns visibility. Legacy paneCollapsed is
     // deliberately ignored while folder expansion and selection remain intact.
     this.paneCollapsed = false;
@@ -342,6 +383,7 @@ export default class NotesController extends Controller {
     this.applyExplorerView();
     this.updateScopeTitle();
 
+    void this.refreshTagMetadata(true);
     void this.loadFolders();
     void this.loadCollections();
     void this.loadList({});
@@ -382,6 +424,8 @@ export default class NotesController extends Controller {
   }
 
   disconnect(): void {
+    this.deleteNoteDialog?.destroy();
+    this.deleteNoteDialog = null;
     this.libraryMedia?.removeEventListener?.('change', this.onLibraryLayoutChanged);
     this.libraryMedia = null;
     this.libraryRootObserver?.disconnect();
@@ -391,6 +435,7 @@ export default class NotesController extends Controller {
     if (this.searchTimer !== null) clearTimeout(this.searchTimer);
     document.removeEventListener('pointerdown', this.onCollectionOutsidePointer);
     window.removeEventListener('jin:note-attachment-updated', this.onNoteAttachmentUpdated);
+    window.removeEventListener('notes-context-action', this.onNoteContextAction);
     window.removeEventListener(NOTES_EXPLORER_VIEW_CHANGED, this.onExplorerViewChanged);
     this.closeCollectionMenu();
   }
@@ -408,7 +453,7 @@ export default class NotesController extends Controller {
   async loadFolders(): Promise<void> {
     try {
       const folders = await listFolders();
-      this.cachedTree = buildFolderTree(folders);
+      this.cachedTree = buildFolderTree(folders, this.folderOrder);
       renderFolderTree(
         this.folderListTarget,
         this.viewTemplates,
@@ -427,9 +472,19 @@ export default class NotesController extends Controller {
           onRename: (path) => { this.renameFolder(path); },
           onDelete: (path) => { this.deleteFolder(path); },
           onNewSubfolder: (path) => { this.newSubfolder(path); },
+          onReorderFolder: (path, target, placement) => { this.reorderFolder(path, target, placement); },
+          onMoveFolder: (path, direction) => { this.reorderFolderByKeyboard(path, direction === 'up' ? 'ArrowUp' : 'ArrowDown'); },
         }
       );
       initIcons();
+      if (this.pendingFolderFocus) {
+        const focusPath = this.pendingFolderFocus;
+        this.pendingFolderFocus = null;
+        queueMicrotask(() => focusTreeItem(this.folderListTarget, focusPath));
+      }
+      // Each row carries menu inventory captured at render time. Refresh the
+      // existing list after folder discovery so Move to is immediately useful.
+      if (this.listedNotes.size > 0) this.renderList([...this.listedNotes.values()]);
     } catch (err: unknown) {
       if (isJinErrorDto(err)) {
         this.dispatch('error', { detail: err, prefix: 'app', bubbles: true });
@@ -456,6 +511,8 @@ export default class NotesController extends Controller {
     this.clearExplorerSearch();
     this.currentFolder = path;
     this.currentCollectionId = null;
+    this.showingArchive = false;
+    this.showingDeleted = false;
     this.updateScopeTitle();
     this.collapsePaneForCompactNavigation();
     // Re-render rail to update active highlight
@@ -473,11 +530,41 @@ export default class NotesController extends Controller {
     this.clearExplorerSearch();
     this.currentFolder = undefined;
     this.currentCollectionId = null;
+    this.showingArchive = false;
+    this.showingDeleted = false;
     this.updateScopeTitle();
     this.collapsePaneForCompactNavigation();
     this.renderCollections();
     void this.loadFolders();
     void this.loadList({});
+  }
+
+  async selectArchiveNotes(): Promise<void> {
+    const selectionId = ++this.scopeSelectionId;
+    if (!(await this.leaveDetailForScope(selectionId))) return;
+    if (selectionId !== this.scopeSelectionId) return;
+    this.clearExplorerSearch();
+    this.currentFolder = undefined;
+    this.currentCollectionId = null;
+    this.showingArchive = true;
+    this.showingDeleted = false;
+    this.updateScopeTitle();
+    this.renderCollections();
+    await this.loadActiveList();
+  }
+
+  async selectDeletedNotes(): Promise<void> {
+    const selectionId = ++this.scopeSelectionId;
+    if (!(await this.leaveDetailForScope(selectionId))) return;
+    if (selectionId !== this.scopeSelectionId) return;
+    this.clearExplorerSearch();
+    this.currentFolder = undefined;
+    this.currentCollectionId = null;
+    this.showingArchive = false;
+    this.showingDeleted = true;
+    this.updateScopeTitle();
+    this.renderCollections();
+    await this.loadActiveList();
   }
 
   // ── Tree expand/collapse + keyboard + pane actions (Wave 2B) ────────────────
@@ -513,6 +600,14 @@ export default class NotesController extends Controller {
     // Derive focused path from the treeitem's .folder-row__btn[data-folder-path].
     const btn = li.querySelector<HTMLElement>('.folder-row__btn');
     const path = btn?.dataset.folderPath ?? '';
+
+    // Reordering has priority over the ordinary Arrow and End tree navigation.
+    // This keeps the moved folder focused after the rail redraws.
+    if (event.altKey && event.shiftKey && ['ArrowUp', 'ArrowDown', 'End'].includes(event.key)) {
+      event.preventDefault();
+      this.reorderFolderByKeyboard(path, event.key);
+      return;
+    }
 
     const visible = flattenVisible(this.cachedTree, this.expandedFolders);
     const visiblePaths = visible.map((n) => n.path);
@@ -563,6 +658,7 @@ export default class NotesController extends Controller {
     if (result.select === true) {
       void this.selectFolder(path);
     }
+
   }
 
   // ── Private tree-pref helper ──────────────────────────────────────────────
@@ -571,7 +667,81 @@ export default class NotesController extends Controller {
     saveFolderTreePrefs({
       expanded: [...this.expandedFolders],
       paneCollapsed: this.paneCollapsed,
+      order: this.folderOrder,
     });
+  }
+
+  /** Find the sibling list that owns a folder path without flattening unrelated branches. */
+  private folderSiblings(path: string): TreeNode[] {
+    const find = (nodes: TreeNode[]): TreeNode[] => {
+      if (nodes.some(node => node.path === path)) return nodes;
+      for (const node of nodes) {
+        const nested = find(node.children);
+        if (nested.length) return nested;
+      }
+      return [];
+    };
+    return find(this.cachedTree).filter(node => node.path !== '');
+  }
+
+  /** Persist one sibling sequence in the shared preference order and redraw it. */
+  private setSiblingOrder(paths: string[], siblingPaths: string[], focusPath: string): void {
+    const known: string[] = [];
+    const collect = (nodes: TreeNode[]): void => {
+      for (const node of nodes) {
+        if (node.path !== '') known.push(node.path);
+        collect(node.children);
+      }
+    };
+    collect(this.cachedTree);
+    const existing = this.folderOrder.filter(folderPath => known.includes(folderPath));
+    for (const folderPath of known) if (!existing.includes(folderPath)) existing.push(folderPath);
+    const firstSiblingIndex = Math.min(...siblingPaths.map(path => {
+      const index = existing.indexOf(path);
+      return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+    }));
+    const withoutSiblings = existing.filter(folderPath => !siblingPaths.includes(folderPath));
+    withoutSiblings.splice(Number.isFinite(firstSiblingIndex) ? firstSiblingIndex : withoutSiblings.length, 0, ...paths);
+    this.folderOrder = withoutSiblings;
+    this.focusedFolderPath = focusPath;
+    this.pendingFolderFocus = focusPath;
+    this.saveTreePrefs();
+    void this.loadFolders();
+  }
+
+  /** Persist a drop before or after a sibling. Cross-branch drops are ignored. */
+  private reorderFolder(path: string, target: string, placement: 'before' | 'after'): void {
+    const siblings = this.folderSiblings(path);
+    if (!siblings.some(node => node.path === target)) return;
+    const ordered = siblings.map(node => node.path).filter(folderPath => folderPath !== path);
+    const targetIndex = ordered.indexOf(target);
+    ordered.splice(targetIndex + (placement === 'after' ? 1 : 0), 0, path);
+    this.setSiblingOrder(ordered, siblings.map(node => node.path), path);
+  }
+
+  private reorderFolderByKeyboard(path: string, key: string): void {
+    if (!path) return;
+    const siblings = this.folderSiblings(path);
+    const index = siblings.findIndex(node => node.path === path);
+    if (index < 0) return;
+    if (key === 'End') {
+      const order = siblings.map(node => node.path).filter(folderPath => folderPath !== path);
+      order.push(path);
+      this.setSiblingOrder(order, siblings.map(node => node.path), path);
+      return;
+    }
+    const target = siblings[key === 'ArrowUp' ? index - 1 : index + 1];
+    if (!target) return;
+    if (key === 'ArrowUp') this.reorderFolder(path, target.path, 'before');
+    else {
+      const afterTarget = siblings[index + 2];
+      if (afterTarget) this.reorderFolder(path, afterTarget.path, 'before');
+      else {
+        const order = siblings.map(node => node.path).filter(folderPath => folderPath !== path);
+        order.push(path);
+        this.setSiblingOrder(order, siblings.map(node => node.path), path);
+      }
+    }
   }
 
   /**
@@ -831,6 +1001,10 @@ export default class NotesController extends Controller {
       this.focusedFolderPath = newPath + this.focusedFolderPath.slice(oldPath.length);
     }
 
+    this.folderOrder = this.folderOrder.map(folderPath => folderPath === oldPath
+      ? newPath
+      : folderPath.startsWith(prefix) ? newPath + folderPath.slice(oldPath.length) : folderPath);
+
     this.saveTreePrefs();
     this.updateScopeTitle();
   }
@@ -862,6 +1036,8 @@ export default class NotesController extends Controller {
     if (this.focusedFolderPath === path || this.focusedFolderPath?.startsWith(prefix)) {
       this.focusedFolderPath = parent;
     }
+
+    this.folderOrder = this.folderOrder.filter(folderPath => folderPath !== path && !folderPath.startsWith(prefix));
 
     this.saveTreePrefs();
     this.updateScopeTitle();
@@ -912,13 +1088,17 @@ export default class NotesController extends Controller {
   private renderCollections(): void {
     this.closeCollectionMenu();
     this.collectionListTarget.replaceChildren();
-    const allNotesActive = this.currentCollectionId === null && this.currentFolder === undefined;
+    const allNotesActive = !this.showingArchive && !this.showingDeleted && this.currentCollectionId === null && this.currentFolder === undefined;
     this.allNotesButtonTarget.classList.toggle('is-active', allNotesActive);
     if (allNotesActive) {
       this.allNotesButtonTarget.setAttribute('aria-current', 'page');
     } else {
       this.allNotesButtonTarget.removeAttribute('aria-current');
     }
+    this.archiveNotesButtonTarget.classList.toggle('is-active', this.showingArchive);
+    this.archiveNotesButtonTarget.toggleAttribute('aria-current', this.showingArchive);
+    this.deletedNotesButtonTarget.classList.toggle('is-active', this.showingDeleted);
+    this.deletedNotesButtonTarget.toggleAttribute('aria-current', this.showingDeleted);
 
     for (const collection of this.collections) {
       const item = document.createElement('li');
@@ -1028,6 +1208,8 @@ export default class NotesController extends Controller {
     this.clearExplorerSearch();
     this.currentCollectionId = id;
     this.currentFolder = undefined;
+    this.showingArchive = false;
+    this.showingDeleted = false;
     this.updateScopeTitle();
     this.collapsePaneForCompactNavigation();
     this.renderCollections();
@@ -1327,6 +1509,25 @@ export default class NotesController extends Controller {
   /** Reload the selected collection or the selected folder/all-notes list. */
   private async loadActiveList(): Promise<void> {
       const query = this.searchInputTarget.value.trim();
+      if (this.showingArchive || this.showingDeleted) {
+        const requestId = ++this.listRequestId;
+        showListLoading(this.viewElements);
+        this.resultCountTarget.textContent = 'Loading…';
+        try {
+          const notes = await listNotes({ include_deleted: true });
+          if (requestId !== this.listRequestId || (!this.showingArchive && !this.showingDeleted)) return;
+          hideListLoading(this.viewElements);
+          const normalized = query.toLocaleLowerCase();
+          const status = this.showingDeleted ? 'deleted' : 'archived';
+          this.renderList(sortNotesList(notes.filter(note => note.status === status && (!normalized || `${note.title} ${note.excerpt ?? ''}`.toLocaleLowerCase().includes(normalized)))));
+        } catch (err: unknown) {
+          if (requestId !== this.listRequestId) return;
+          hideListLoading(this.viewElements);
+          this.resultCountTarget.textContent = 'Unavailable';
+          this.dispatch('error', { detail: isJinErrorDto(err) ? err : toSyntheticErrorDto(err, this.showingDeleted ? 'Load deleted notes' : 'Load archived notes'), prefix: 'app', bubbles: true });
+        }
+        return;
+      }
       if (query) {
         await this.runSearch(query, ++this.listRequestId);
         return;
@@ -1358,12 +1559,15 @@ export default class NotesController extends Controller {
     }
 
     private renderList(notes: Parameters<typeof renderNotesList>[2]): void {
+      this.listedNotes = new Map(notes.map(note => [note.id, note]));
       const searching = Boolean(this.searchInputTarget.value.trim());
       const count = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
       const collection = this.collections.find(candidate => candidate.id === this.currentCollectionId);
       this.resultCountTarget.textContent = count;
       this.updateScopeTitle();
-      this.scopeDescriptionTarget.textContent = searching
+      this.scopeDescriptionTarget.textContent = this.showingDeleted
+        ? 'Deleted notes can be restored here.'
+        : searching
         ? 'Across all notes'
         : collection
           ? this.collectionRuleDescription(collection.query.filter)
@@ -1371,7 +1575,9 @@ export default class NotesController extends Controller {
             ? `Folder · ${this.currentFolder || 'Notes'}`
             : '';
       this.scopeDescriptionTarget.hidden = !this.scopeDescriptionTarget.textContent;
-      this.emptyStateTarget.querySelector('p')!.textContent = searching
+      this.emptyStateTarget.querySelector('p')!.textContent = this.showingDeleted
+        ? 'No recently deleted notes.'
+        : searching
         ? 'No notes match this search.'
         : collection
           ? 'No notes match this collection yet.'
@@ -1391,7 +1597,13 @@ export default class NotesController extends Controller {
         } else {
           this.navigateTo(kind, id);
         }
-      }, { showFolder: searching || this.currentFolder === undefined || Boolean(collection) });
+      }, {
+        showFolder: searching || this.currentFolder === undefined || Boolean(collection),
+        tagNames: this.noteTagNames,
+        tagColors: this.noteTagColors,
+        contextMenu: { tags: this.noteContextTags, folders: this.contextMenuFolders() },
+        onRestoreDeleted: this.showingDeleted ? note => { void this.restoreDeletedNoteFromTrash(note.id, note.revision); } : undefined,
+      });
       this.updateLibrarySelection();
       initIcons();
     }
@@ -1411,12 +1623,13 @@ export default class NotesController extends Controller {
       }
       this.updateScopeTitle();
       this.scopeDescriptionTarget.hidden = false;
-      this.scopeDescriptionTarget.textContent = 'Across all notes';
+      this.scopeDescriptionTarget.textContent = this.showingArchive ? 'In the archive' : 'Across all notes';
       this.resultCountTarget.textContent = 'Searching…';
       showListLoading(this.viewElements);
       this.searchTimer = setTimeout(() => {
         this.searchTimer = null;
-        void this.runSearch(query, requestId);
+        if (this.showingArchive) void this.loadActiveList();
+        else void this.runSearch(query, requestId);
       }, 250);
     }
 
@@ -1578,7 +1791,10 @@ export default class NotesController extends Controller {
     this.detailActionsTarget.innerHTML = '';
 
     try {
-      const note = await getNoteById(id);
+      const [note, tagMetadata] = await Promise.all([
+        getNoteById(id),
+        Promise.resolve().then(() => listTags()).then(tags => tags ?? []).catch(() => []),
+      ]);
       if (requestId !== this.detailRequestId) return;
 
       // Track state for onSave (dirty-check baseline — the LOADED body, not re-fetched).
@@ -1586,6 +1802,8 @@ export default class NotesController extends Controller {
       this.updateLibrarySelection();
       this.lastSavedBody = note.body_markdown ?? '';
       this.currentNoteRevision = note.revision ?? undefined;
+      this.noteTagNames = Object.fromEntries(tagMetadata.map(tag => [tag.slug, tag.name]));
+      this.noteTagColors = Object.fromEntries(tagMetadata.map(tag => [tag.slug, tag.color]));
 
       el.detailLoadingState.classList.add('hidden');
       el.detailContent.classList.remove('hidden');
@@ -1602,9 +1820,14 @@ export default class NotesController extends Controller {
         async (body) => { await this.onSave(note.id, body); },
         async (newTitle) => { await this.onTitleSave(note.id, newTitle); },
         (noteId) => { void this.addAttachment(noteId); },
+        async (name, bytes) => await this.importInlineImage(note.id, name, bytes),
         (noteId) => { void this.openHistory(noteId); },
         async (addTags, removeTags) => { await this.updateTags(note.id, addTags, removeTags); },
         excerpt => { void this.createSelectionTask(note.id, excerpt); },
+        (noteId) => { void this.deleteCurrentNote(noteId); },
+        (noteId, archived) => { void this.toggleArchiveNote(noteId, archived); },
+        Object.fromEntries(tagMetadata.map(tag => [tag.slug, tag.name])),
+        Object.fromEntries(tagMetadata.map(tag => [tag.slug, tag.color])),
       );
 
       // item 3: set breadcrumb from currentFolder (controller state, not note DTO —
@@ -1735,12 +1958,7 @@ export default class NotesController extends Controller {
           }
           rowInner.setAttribute('aria-label', noteDisplayTitle(newTitle));
         }
-        const attachAction = this.detailActionsTarget.querySelector<HTMLButtonElement>(
-          `[data-note-id="${id}"]`,
-        );
-        if (attachAction) {
-          attachAction.setAttribute('aria-label', `Attach "${noteDisplayTitle(newTitle)}" to an event`);
-        }
+        this.updateCurrentNoteActionLabels(newTitle);
       } catch (err: unknown) {
         if (id !== this.currentNoteId) return;
         if (isJinErrorDto(err) && err.code === 4) {
@@ -1753,6 +1971,17 @@ export default class NotesController extends Controller {
         throw err;
       }
     });
+  }
+
+  /** Keep detail-toolbar accessible names synchronized without remounting CM6. */
+  private updateCurrentNoteActionLabels(title: string): void {
+    const displayTitle = noteDisplayTitle(title);
+    this.detailActionsTarget
+      .querySelector<HTMLButtonElement>(`[data-note-id="${this.currentNoteId}"]`)
+      ?.setAttribute('aria-label', `Attach "${displayTitle}" to an event`);
+    this.detailActionsTarget
+      .querySelector<HTMLButtonElement>('button[aria-label^="Delete "]')
+      ?.setAttribute('aria-label', `Delete “${displayTitle}”`);
   }
 
   /** Update note-local tags without rebuilding the editor or losing its caret. */
@@ -1825,6 +2054,20 @@ export default class NotesController extends Controller {
       } else {
         console.error('[NotesController] unexpected error importing attachment:', err);
       }
+    }
+  }
+
+  /** Store clipboard and dropped images in the same canonical asset store as picker files. */
+  private async importInlineImage(noteId: string, name: string, bytes: number[]): Promise<string | null> {
+    if (noteId !== this.currentNoteId || this.conflictActive) return null;
+    try {
+      const asset = await importImageBytes(name, bytes);
+      const label = this.escapeMarkdownLinkLabel(asset.original_names[0] || name || 'image');
+      return `![${label}](jin-asset://sha256/${asset.sha256})`;
+    } catch (err: unknown) {
+      if (isJinErrorDto(err)) this.dispatch('error', { detail: err, prefix: 'app', bubbles: true });
+      else console.error('[NotesController] unexpected error importing inline image:', err);
+      return null;
     }
   }
 
@@ -2216,6 +2459,343 @@ export default class NotesController extends Controller {
     });
   }
 
+  /** Ask before soft-deleting the canonical record. */
+  private deleteCurrentNote(noteId: string): void {
+    if (this.conflictActive || noteId !== this.currentNoteId) return;
+    const title = this.detailContentTarget.querySelector<HTMLTextAreaElement>('.browse-detail__title')?.value.trim() || 'Untitled';
+    this.pendingDeleteNoteId = noteId;
+    this.deleteNoteDialog?.updateMessage(`Delete “${title}”? It will leave your library and appear in Recently Deleted, where you can restore it.`);
+    this.deleteNoteDialog?.open();
+  }
+
+  /**
+   * Execute a row context-menu command without selecting its row or replacing
+   * the editor for the note already open beside the library.
+   */
+  private async runNoteContextAction(action: NoteContextAction, noteId: string, value?: string): Promise<void> {
+    try {
+      if (action === 'delete') {
+        if (noteId === this.currentNoteId) {
+          this.deleteCurrentNote(noteId);
+          return;
+        }
+        const note = await getNoteById(noteId);
+        if (note.status === 'deleted') return;
+        this.pendingDeleteNoteId = noteId;
+        this.deleteNoteDialog?.updateMessage(`Delete “${noteDisplayTitle(note.title)}”? It will leave your library and appear in Recently Deleted, where you can restore it.`);
+        this.deleteNoteDialog?.open();
+        return;
+      }
+
+      if (!await this.flushCurrentNoteForContextAction(noteId)) return;
+
+      const note = await getNoteById(noteId);
+      if (note.id !== noteId) return;
+
+      switch (action) {
+        case 'new-in-folder': {
+          if (note.status === 'deleted') return;
+          const folder = this.listedNotes.get(noteId)?.folder_path ?? this.currentFolder ?? '';
+          this.clearExplorerSearch();
+          const created = await createNote({ title: '', body: '', tags: [], folder });
+          // A new note is active. Move the library to its folder so it remains
+          // visible when this command starts in Archive or a saved collection.
+          this.currentCollectionId = null;
+          this.showingArchive = false;
+          this.showingDeleted = false;
+          this.currentFolder = folder;
+          this.updateScopeTitle();
+          this.renderCollections();
+          await this.loadFolders();
+          await this.loadList({ folder });
+          requestAnimationFrame(() => {
+            const row = this.listTarget.querySelector<HTMLElement>(`[data-note-id="${created.id}"]`);
+            row?.scrollIntoView({ block: 'nearest' });
+            row?.focus();
+          });
+          return;
+        }
+        case 'reveal-folder': {
+          const listed = this.listedNotes.get(noteId);
+          if (!listed || note.status === 'deleted') return;
+          const folder = listed.folder_path ?? '';
+          this.currentCollectionId = null;
+          this.showingArchive = false;
+          this.showingDeleted = false;
+          this.currentFolder = folder;
+          this.clearExplorerSearch();
+          this.updateScopeTitle();
+          await this.loadFolders();
+          await this.loadList({ folder });
+          requestAnimationFrame(() => {
+            const row = this.listTarget.querySelector<HTMLElement>(`[data-note-id="${noteId}"]`);
+            row?.scrollIntoView({ block: 'nearest' });
+            row?.focus();
+          });
+          return;
+        }
+        case 'duplicate': {
+          if (note.status === 'deleted') return;
+          const folder = this.listedNotes.get(noteId)?.folder_path ?? this.currentFolder ?? '';
+          const body = noteId === this.currentNoteId ? this.editorHandle?.getDoc() ?? note.body_markdown ?? '' : note.body_markdown ?? '';
+          const activeTitle = noteId === this.currentNoteId
+            ? this.detailContentTarget.querySelector<HTMLTextAreaElement>('.browse-detail__title')?.value ?? note.title
+            : note.title;
+          await createNote({
+            title: activeTitle.trim() ? `${activeTitle} copy` : 'Untitled copy',
+            body,
+            tags: note.tags,
+            folder,
+          });
+          await this.loadFolders();
+          await this.loadActiveList();
+          return;
+        }
+        case 'rename':
+          if (note.status === 'deleted') return;
+          this.openContextRenameDialog(note);
+          return;
+        case 'attach':
+          if (note.status === 'deleted') return;
+          this.dispatch('open-attach', {
+            detail: { noteId, targetId: '', noteTitle: noteDisplayTitle(note.title), context: 'note-event' },
+            prefix: 'jin',
+            bubbles: true,
+          });
+          return;
+        case 'archive':
+          if (note.status !== 'active') return;
+          if (noteId === this.currentNoteId) {
+            await this.toggleArchiveNote(noteId, false);
+            return;
+          }
+          await archiveNote(noteId);
+          await this.loadFolders();
+          await this.loadActiveList();
+          return;
+        case 'restore-archive':
+          if (note.status !== 'archived') return;
+          if (noteId === this.currentNoteId) {
+            await this.toggleArchiveNote(noteId, true);
+            return;
+          }
+          await restoreArchivedNote(noteId);
+          await this.loadFolders();
+          await this.loadActiveList();
+          return;
+        case 'restore-delete':
+          if (note.status !== 'deleted') return;
+          await restoreDeletedNote(noteId, note.revision ?? undefined);
+          await this.loadFolders();
+          await this.loadActiveList();
+          return;
+        case 'move':
+          if (note.status === 'deleted' || value === undefined) return;
+          const moved = await moveNoteInvoke(noteId, value);
+          if (noteId === this.currentNoteId) this.currentNoteRevision = moved.revision ?? undefined;
+          await this.loadFolders();
+          await this.loadActiveList();
+          return;
+        case 'tag-toggle': {
+          if (note.status === 'deleted' || !value) return;
+          const hasTag = note.tags.includes(value);
+          if (noteId === this.currentNoteId) {
+            await this.updateTags(noteId, hasTag ? [] : [value], hasTag ? [value] : []);
+          } else {
+            await editNote(noteId, {
+              add_tags: hasTag ? [] : [value],
+              rm_tags: hasTag ? [value] : [],
+              expected_revision: note.revision ?? undefined,
+            });
+          }
+          await this.refreshTagMetadata(true);
+          await this.loadActiveList();
+          return;
+        }
+        default:
+          return;
+      }
+    } catch (error) {
+      this.dispatch('error', {
+        detail: isJinErrorDto(error) ? error : toSyntheticErrorDto(error, 'Manage note'),
+        prefix: 'app',
+        bubbles: true,
+      });
+    }
+  }
+
+  /** Flush only when the menu acts on the mounted document, retaining its caret. */
+  private async flushCurrentNoteForContextAction(noteId: string): Promise<boolean> {
+    if (noteId !== this.currentNoteId) return true;
+    if (this.conflictActive) {
+      this.conflictPanelTarget.focus();
+      return false;
+    }
+    await this.editorHandle?.flush();
+    await this.noteMutation;
+    return noteId === this.currentNoteId && !this.conflictActive;
+  }
+
+  /** A small native Jin dialog replaces window.prompt(), which does not work in Tauri. */
+  private openContextRenameDialog(note: Parameters<typeof renderNotesList>[2][number]): void {
+    let modal: JinModal;
+    modal = new JinModal({
+      title: 'Rename note',
+      ariaLabel: 'Rename note',
+      onClose: () => { queueMicrotask(() => modal.destroy()); },
+    });
+    const form = document.createElement('form');
+    form.className = 'note-context-rename-form';
+    const label = document.createElement('label');
+    label.className = 'form-label';
+    label.textContent = 'Name';
+    const input = document.createElement('input');
+    input.className = 'form-input';
+    input.value = note.title;
+    input.setAttribute('aria-label', 'Note name');
+    label.append(input);
+    const error = document.createElement('p');
+    error.className = 'form-error';
+    error.hidden = true;
+    form.append(label, error);
+    const footer = document.createDocumentFragment();
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn-secondary';
+    cancel.textContent = 'Cancel';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn-primary';
+    save.textContent = 'Rename';
+    save.addEventListener('click', () => form.requestSubmit());
+    footer.append(cancel, save);
+    modal.setBody(form);
+    modal.setFooter(footer);
+    const close = (): void => modal.close();
+    cancel.addEventListener('click', close);
+    let submitting = false;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (submitting) return;
+      const title = input.value.trim();
+      if (!title) {
+        error.textContent = 'A note name is required.';
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      submitting = true;
+      void (async () => {
+        try {
+          save.disabled = true;
+          cancel.disabled = true;
+          const updated = await editNote(note.id, { title, expected_revision: note.revision ?? undefined });
+          if (note.id === this.currentNoteId) {
+            this.currentNoteRevision = updated.revision ?? undefined;
+            const activeTitle = this.detailContentTarget.querySelector<HTMLTextAreaElement>('.browse-detail__title');
+            if (activeTitle) activeTitle.value = updated.title;
+            this.updateCurrentNoteActionLabels(updated.title);
+          }
+          close();
+          await this.loadActiveList();
+        } catch (renameError) {
+          error.textContent = isJinErrorDto(renameError) ? renameError.message : 'Could not rename the note.';
+          error.hidden = false;
+          submitting = false;
+          save.disabled = false;
+          cancel.disabled = false;
+        }
+      })();
+    });
+    modal.open();
+    queueMicrotask(() => { input.focus(); input.select(); });
+  }
+
+  private async toggleArchiveNote(noteId: string, archived: boolean): Promise<void> {
+    if (this.conflictActive || noteId !== this.currentNoteId) return;
+    try {
+      await this.editorHandle?.flush();
+      await this.noteMutation;
+      if (noteId !== this.currentNoteId || this.conflictActive) return;
+      const updated = archived ? await restoreArchivedNote(noteId) : await archiveNote(noteId);
+      this.currentNoteRevision = updated.revision ?? undefined;
+      await this.loadFolders();
+      if ((archived && this.showingArchive) || (!archived && !this.showingArchive)) {
+        this.showList();
+      } else {
+        await this.loadDetail(noteId);
+      }
+      await this.loadActiveList();
+    } catch (error) {
+      this.dispatch('error', { detail: isJinErrorDto(error) ? error : toSyntheticErrorDto(error, 'Update note archive'), prefix: 'app', bubbles: true });
+    }
+  }
+
+  /** Confirmed soft-delete. The tombstone preserves dangling links during rebuild. */
+  private async confirmDeleteCurrentNote(): Promise<void> {
+    const noteId = this.pendingDeleteNoteId;
+    if (noteId && noteId !== this.currentNoteId) {
+      try {
+        await deleteNote(noteId);
+        await this.loadFolders();
+        await this.loadActiveList();
+      } catch (error) {
+        this.dispatch('error', {
+          detail: isJinErrorDto(error) ? error : toSyntheticErrorDto(error, 'Delete note'),
+          prefix: 'app',
+          bubbles: true,
+        });
+        throw error;
+      }
+      return;
+    }
+    if (!noteId || this.conflictActive || noteId !== this.currentNoteId) return;
+    try {
+      await this.editorHandle?.flush();
+      await this.noteMutation;
+      if (this.conflictActive || noteId !== this.currentNoteId) return;
+      await deleteNote(noteId);
+      this.editorHandle?.destroy();
+      this.editorHandle = null;
+      this.currentNoteId = null;
+      this.currentNoteRevision = undefined;
+      this.detailContentTarget.replaceChildren();
+      this.detailPanelTarget.classList.add('hidden');
+      this.element.classList.remove('detail-open');
+      this.updateLibraryLayout();
+      await this.loadFolders();
+      await this.loadActiveList();
+    } catch (error) {
+      this.dispatch('error', {
+        detail: isJinErrorDto(error) ? error : toSyntheticErrorDto(error, 'Delete note'),
+        prefix: 'app',
+        bubbles: true,
+      });
+      throw error;
+    }
+  }
+
+  private async restoreDeletedNoteFromTrash(noteId: string, currentRevision?: number | null): Promise<void> {
+    try {
+      const current = await getNoteById(noteId);
+      if (current.id !== noteId || current.status !== 'deleted') return;
+      const expectedRevision = current.revision ?? currentRevision ?? undefined;
+      const restored = await restoreDeletedNote(noteId, expectedRevision);
+      this.showingDeleted = false;
+      this.showingArchive = restored.status === 'archived';
+      this.updateScopeTitle();
+      this.renderCollections();
+      await this.loadFolders();
+      await this.loadActiveList();
+    } catch (error) {
+      this.dispatch('error', {
+        detail: isJinErrorDto(error) ? error : toSyntheticErrorDto(error, 'Restore deleted note'),
+        prefix: 'app',
+        bubbles: true,
+      });
+    }
+  }
+
   private openLinkDialog(sourceId: string, targetId: string): void {
     this.dispatch('open-link', {
       detail: { sourceId, targetId, context: 'note-connect' },
@@ -2248,6 +2828,14 @@ export default class NotesController extends Controller {
     if (this.currentCollectionId) {
       const collection = this.collections.find((candidate) => candidate.id === this.currentCollectionId);
       this.scopeTitleTarget.textContent = collection?.name ?? 'All Notes';
+      return;
+    }
+    if (this.showingArchive) {
+      this.scopeTitleTarget.textContent = 'Archive';
+      return;
+    }
+    if (this.showingDeleted) {
+      this.scopeTitleTarget.textContent = 'Recently Deleted';
       return;
     }
     this.scopeTitleTarget.textContent = this.currentFolder || 'All Notes';
@@ -2326,6 +2914,43 @@ export default class NotesController extends Controller {
 
   private collapsePaneForCompactNavigation(): void {
     window.dispatchEvent(new CustomEvent('jin:sidebar-selection'));
+  }
+
+  manageTags(): void {
+    void openTagManager(() => { void this.refreshTagMetadata(true); });
+  }
+
+  private async refreshTagMetadata(refreshList: boolean): Promise<void> {
+    try {
+      const tags = await Promise.resolve().then(() => listTags());
+      this.noteTagNames = Object.fromEntries(tags.map(tag => [tag.slug, tag.name]));
+      this.noteTagColors = Object.fromEntries(tags.map(tag => [tag.slug, tag.color]));
+      this.noteContextTags = tags.map(tag => ({ slug: tag.slug, name: tag.name, color: tag.color }));
+      for (const chip of this.element.querySelectorAll<HTMLElement>('.note-detail__tag-chip[data-tag-slug]')) {
+        const slug = chip.dataset.tagSlug ?? '';
+        chip.textContent = `#${this.noteTagNames[slug] ?? slug}`;
+        chip.setAttribute('aria-label', `Rename tag ${this.noteTagNames[slug] ?? slug}`);
+        chip.dataset.color = this.noteTagColors[slug] ?? 'accent';
+        if (/^#[\da-f]{6}$/i.test(chip.dataset.color)) chip.style.setProperty('--tag-color', chip.dataset.color);
+        else chip.style.removeProperty('--tag-color');
+      }
+      if (refreshList) await this.loadActiveList();
+    } catch {
+      // Keep rendering canonical membership strings when metadata is unavailable.
+    }
+  }
+
+  /** All folders stay available to the menu, including collapsed nested folders. */
+  private contextMenuFolders(): Array<{ path: string; name: string }> {
+    const folders: Array<{ path: string; name: string }> = [];
+    const visit = (nodes: TreeNode[]): void => {
+      for (const node of nodes) {
+        if (node.path) folders.push({ path: node.path, name: node.path });
+        visit(node.children);
+      }
+    };
+    visit(this.cachedTree);
+    return folders;
   }
 
   private get viewTemplates(): NotesTemplates {

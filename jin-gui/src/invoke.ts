@@ -203,6 +203,11 @@ export function importAttachment(source: string): Promise<AssetEntry> {
   return invoke<AssetEntry>('import_attachment', { source });
 }
 
+/** Import browser clipboard or dropped image bytes into Jin's verified asset store. */
+export function importImageBytes(name: string, bytes: number[]): Promise<AssetEntry> {
+  return invoke<AssetEntry>('import_image_bytes', { name, bytes });
+}
+
 export function listAttachments(): Promise<AssetEntry[]> {
   return invoke<AssetEntry[]>('list_attachments', {});
 }
@@ -218,6 +223,18 @@ export function repairAttachments(): Promise<AssetRepairReport> {
 
 export function deleteNote(id: string): Promise<NoteDto> {
   return invoke<NoteDto>('delete_note', { id });
+}
+
+export function restoreDeletedNote(id: string, expectedRevision?: number): Promise<NoteDto> {
+  return invoke<NoteDto>('restore_deleted_note', { id, expected_revision: expectedRevision });
+}
+
+export function archiveNote(id: string): Promise<NoteDto> {
+  return invoke<NoteDto>('archive_note', { id });
+}
+
+export function restoreArchivedNote(id: string): Promise<NoteDto> {
+  return invoke<NoteDto>('restore_archived_note', { id });
 }
 
 // ── Folders (Wave 2A) ──────────────────────────────────────────────────────────
@@ -540,9 +557,23 @@ export function listTags(): Promise<TagDto[]> {
   return invoke<TagDto[]>('list_tags', {});
 }
 
+export function createTag(name: string): Promise<TagDto> {
+  return invoke<TagDto>('create_tag', { name });
+}
+
 /** set_tag_color(slug, color) -> TagDto — update the color for an existing tag. */
 export function setTagColor(slug: string, color: string): Promise<TagDto> {
   return invoke<TagDto>('set_tag_color', { slug, color });
+}
+
+/** Rename a shared tag, updating canonical note and task memberships. */
+export function renameTag(slug: string, name: string): Promise<TagDto> {
+  return invoke<TagDto>('rename_tag', { slug, name });
+}
+
+/** Delete a shared tag and remove it from every canonical note and task. */
+export function deleteTag(slug: string): Promise<void> {
+  return invoke<void>('delete_tag', { slug });
 }
 
 // ── Events ─────────────────────────────────────────────────────────────────────

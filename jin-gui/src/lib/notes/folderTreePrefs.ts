@@ -14,11 +14,14 @@ export interface FolderTreePrefs {
   expanded: string[];
   /** Whether the folder-rail sidebar pane is collapsed. */
   paneCollapsed: boolean;
+  /** User-defined folder order. Paths omitted here retain the natural name order. */
+  order: string[];
 }
 
 export const DEFAULT_PREFS: FolderTreePrefs = {
   expanded: [],
   paneCollapsed: false,
+  order: [],
 };
 
 export const STORAGE_KEY = 'jin_notes_folder_tree';
@@ -35,7 +38,9 @@ export function loadFolderTreePrefs(): FolderTreePrefs {
     const parsed: Partial<FolderTreePrefs> = JSON.parse(raw);
     return {
       ...DEFAULT_PREFS,
-      ...parsed,
+      expanded: Array.isArray(parsed.expanded) ? parsed.expanded.filter((path): path is string => typeof path === 'string') : [],
+      paneCollapsed: typeof parsed.paneCollapsed === 'boolean' ? parsed.paneCollapsed : false,
+      order: Array.isArray(parsed.order) ? [...new Set(parsed.order.filter((path): path is string => typeof path === 'string' && path.length > 0))] : [],
     };
   } catch {
     return { ...DEFAULT_PREFS };

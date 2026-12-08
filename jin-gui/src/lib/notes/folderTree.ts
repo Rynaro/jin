@@ -51,7 +51,7 @@ export interface TreeKeyResult {
  *
  * Siblings are sorted lexicographically; '' is pinned first at the top level.
  */
-export function buildFolderTree(folders: FolderDto[]): TreeNode[] {
+export function buildFolderTree(folders: FolderDto[], orderedPaths: string[] = []): TreeNode[] {
   const nodeMap = new Map<string, TreeNode>();
 
   /** Get or create a node; real note_count always wins over a synthesized 0. */
@@ -106,10 +106,18 @@ export function buildFolderTree(folders: FolderDto[]): TreeNode[] {
   }
 
   // Sort: '' first, then lexicographic; sort children recursively.
+  const order = new Map(orderedPaths.map((path, index) => [path, index]));
   function sortNodes(nodes: TreeNode[]): void {
     nodes.sort((a, b) => {
       if (a.path === '') return -1;
       if (b.path === '') return 1;
+      const aOrder = order.get(a.path);
+      const bOrder = order.get(b.path);
+      if (aOrder !== undefined || bOrder !== undefined) {
+        if (aOrder === undefined) return 1;
+        if (bOrder === undefined) return -1;
+        if (aOrder !== bOrder) return aOrder - bOrder;
+      }
       return a.path.localeCompare(b.path);
     });
     for (const node of nodes) sortNodes(node.children);

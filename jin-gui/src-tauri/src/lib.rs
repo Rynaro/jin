@@ -85,6 +85,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::agenda::today_projection,
             // Vault-managed content-addressed attachments
             commands::assets::import_attachment,
+            commands::assets::import_image_bytes,
             commands::assets::list_attachments,
             commands::assets::repair_attachments,
             commands::assets::resolve_image_attachment,
@@ -109,6 +110,9 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::notes::edit_note,
             commands::notes::set_note_properties,
             commands::notes::delete_note,
+            commands::notes::restore_deleted_note,
+            commands::notes::archive_note,
+            commands::notes::restore_archived_note,
             commands::notes::move_note,
             commands::notes::restore_note_revision,
             // Folders (Wave 2A + folder-mgmt)
@@ -158,7 +162,10 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::lists::delete_section,
             // Tags (P4)
             commands::tags::list_tags,
+            commands::tags::create_tag,
             commands::tags::set_tag_color,
+            commands::tags::rename_tag,
+            commands::tags::delete_tag,
             // Events
             commands::events::list_events,
             commands::events::get_event,

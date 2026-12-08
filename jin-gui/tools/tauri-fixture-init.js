@@ -18,6 +18,8 @@
   }
 
   var NOW = '2026-07-01T10:00:00Z';
+  var FIXTURE_IMAGE_HASH = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+  var FIXTURE_IMAGE_BYTES = [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,8,215,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130];
   // Set localStorage.jin.fixture.firstRun = 'true' and reload to exercise the
   // deterministic onboarding path. complete_first_run clears the flag, which
   // emulates the native restart into a ready root on the next reload.
@@ -1181,14 +1183,56 @@
         syncTodayProjectionTask(moveTask); saveFixtureRecurrences();
         return Promise.resolve(clone(moveTask));
       }
+      if (cmd === 'list_folders') {
+        return Promise.resolve(clone(folders.map(function projectFolder(folder) {
+          return Object.assign({}, folder, {
+            note_count: notes.filter(function countActiveDirectMember(note) {
+              return note.status === 'active' && note.folder_path === folder.path;
+            }).length
+          });
+        })));
+      }
       if (cmd === 'list_notes') {
         var matchingNotes = notes.filter(function matchesNote(item) {
-          if (!options.include_deleted && item.deleted_at !== null) return false;
+          if (!options.include_deleted && item.status !== 'active') return false;
           if (options.folder !== undefined && item.folder_path !== options.folder) return false;
           if (options.tag !== undefined && item.tags.indexOf(options.tag) === -1) return false;
           return true;
         });
         return Promise.resolve(clone(matchingNotes));
+      }
+      if (cmd === 'archive_note' || cmd === 'restore_archived_note' || cmd === 'delete_note') {
+        var lifecycleNote = notes.find(function findNote(item) { return item.id === options.id; });
+        if (!lifecycleNote) return Promise.reject({ code: 3, message: 'Note not found' });
+        if (cmd === 'archive_note') {
+          lifecycleNote.status = 'archived'; lifecycleNote.deleted_at = null;
+        } else if (cmd === 'restore_archived_note') {
+          lifecycleNote.status = 'active'; lifecycleNote.deleted_at = null;
+        } else {
+          lifecycleNote.status_before_delete = lifecycleNote.status;
+          lifecycleNote.status = 'deleted'; lifecycleNote.deleted_at = NOW;
+        }
+        lifecycleNote.updated = NOW;
+        lifecycleNote.revision = (lifecycleNote.revision || 1) + 1;
+        return Promise.resolve(clone(lifecycleNote));
+      }
+      if (cmd === 'restore_deleted_note') {
+        var deletedNoteToRestore = notes.find(function findNote(item) { return item.id === options.id; });
+        if (!deletedNoteToRestore || deletedNoteToRestore.status !== 'deleted') return Promise.reject({ code: 3, message: 'Deleted note not found' });
+        if (options.expected_revision !== undefined && Number(options.expected_revision) !== Number(deletedNoteToRestore.revision)) return Promise.reject({ code: 9, message: 'Note revision changed' });
+        deletedNoteToRestore.status = deletedNoteToRestore.status_before_delete === 'archived' ? 'archived' : 'active';
+        delete deletedNoteToRestore.status_before_delete;
+        deletedNoteToRestore.deleted_at = null;
+        deletedNoteToRestore.updated = NOW; deletedNoteToRestore.revision += 1;
+        return Promise.resolve(clone(deletedNoteToRestore));
+      }
+      if (cmd === 'move_note') {
+        var noteToMove = notes.find(function findNote(item) { return item.id === options.id; });
+        if (!noteToMove || noteToMove.status === 'deleted') return Promise.reject({ code: 3, message: 'Note not found' });
+        noteToMove.folder_path = String(options.folder || '');
+        noteToMove.updated = NOW;
+        noteToMove.revision = (noteToMove.revision || 1) + 1;
+        return Promise.resolve(clone(noteToMove));
       }
       if (cmd === 'list_capture_review') {
         var reviewItems = [];
@@ -1286,6 +1330,45 @@
         notes.push(createdNote);
         return Promise.resolve(clone(createdNote));
       }
+      if (cmd === 'list_tags') {
+        var tagInventory = Object.create(null);
+        tags.forEach(function addDefinedTag(item) { tagInventory[item.slug] = clone(item); });
+        notes.forEach(function addNoteTag(item) { (item.tags || []).forEach(function addMember(slug) { if (!tagInventory[slug]) tagInventory[slug] = { slug: slug, name: slug, color: 'accent', task_count: 0 }; }); });
+        tasks.forEach(function countTaskTag(item) { (item.tags || []).forEach(function addTaskMember(slug) { if (!tagInventory[slug]) tagInventory[slug] = { slug: slug, name: slug, color: 'accent', task_count: 0 }; tagInventory[slug].task_count += 1; }); });
+        return Promise.resolve(Object.keys(tagInventory).sort().map(function toTag(slug) { return tagInventory[slug]; }));
+      }
+      if (cmd === 'create_tag') {
+        var tagName = String(options.name || '').trim();
+        var tagSlug = tagName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+        if (!tagSlug) return Promise.reject(new Error('tag name must contain letters or numbers'));
+        var hasTag = tags.some(function matchTag(item) { return item.slug === tagSlug; }) || notes.some(function matchNote(item) { return (item.tags || []).includes(tagSlug); }) || tasks.some(function matchTask(item) { return (item.tags || []).includes(tagSlug); });
+        if (hasTag) return Promise.reject(new Error('tag already exists: ' + tagSlug));
+        var createdTag = { slug: tagSlug, name: tagName, color: ['accent', 'sky', 'danger', 'warning', 'success', 'purple', 'pink', 'orange'][Array.from(tagSlug).reduce(function sum(total, char) { return total + char.codePointAt(0); }, 0) % 8], task_count: 0 };
+        tags.push(createdTag);
+        return Promise.resolve(clone(createdTag));
+      }
+      if (cmd === 'set_tag_color') {
+        var colorSlug = String(options.slug || '');
+        var colorTag = tags.find(function findTag(item) { return item.slug === colorSlug; });
+        if (!colorTag) { colorTag = { slug: colorSlug, name: colorSlug, color: 'accent', task_count: 0 }; tags.push(colorTag); }
+        colorTag.color = String(options.color || 'accent');
+        return Promise.resolve(clone(colorTag));
+      }
+      if (cmd === 'rename_tag') {
+        var previousSlug = String(options.slug || '');
+        var fixtureTag = tags.find(function findTag(item) { return item.slug === previousSlug; });
+        if (!fixtureTag) { fixtureTag = { slug: previousSlug, name: previousSlug, color: 'accent', task_count: 0 }; tags.push(fixtureTag); }
+        fixtureTag.name = String(options.name || previousSlug);
+        return Promise.resolve(clone(fixtureTag));
+      }
+      if (cmd === 'delete_tag') {
+        var deletedSlug = String(options.slug || '');
+        var deleteIndex = tags.findIndex(function findTag(item) { return item.slug === deletedSlug; });
+        if (deleteIndex >= 0) tags.splice(deleteIndex, 1);
+        notes.forEach(function removeNoteTag(item) { item.tags = item.tags.filter(function keepTag(tag) { return tag !== deletedSlug; }); });
+        tasks.forEach(function removeTaskTag(item) { item.tags = (item.tags || []).filter(function keepTag(tag) { return tag !== deletedSlug; }); });
+        return Promise.resolve();
+      }
       if (cmd === 'get_note') {
         var note = notes.find(function findNote(item) { return item.id === options.id; });
         if (!note) return Promise.reject(new Error('Note not found: ' + options.id));
@@ -1381,6 +1464,7 @@
         var restoredNote = notes.find(function findNote(item) { return item.id === options.id; });
         if (!restoredNote) return Promise.reject(new Error('Note not found: ' + options.id));
         restoredNote.revision += 1;
+        restoredNote.status = 'active'; restoredNote.deleted_at = null;
         restoredNote.updated = NOW;
         return Promise.resolve(clone(restoredNote));
       }
@@ -1397,12 +1481,18 @@
           original_names: [filename]
         });
       }
+      if (cmd === 'import_image_bytes') {
+        var bytes = Array.isArray(options.bytes) ? options.bytes : [];
+        var isFixturePng = bytes.length === FIXTURE_IMAGE_BYTES.length && bytes.every(function sameByte(value, index) { return value === FIXTURE_IMAGE_BYTES[index]; });
+        if (!isFixturePng) return Promise.reject(new Error('Fixture accepts only the deterministic PNG payload'));
+        return Promise.resolve({ sha256: FIXTURE_IMAGE_HASH, mime: 'image/png', size: bytes.length, original_names: [String(options.name || 'image.png')] });
+      }
       if (cmd === 'resolve_image_attachment') {
-        if (options.hash !== 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') {
+        if (options.hash !== 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' && options.hash !== FIXTURE_IMAGE_HASH) {
           return Promise.reject(new Error('Fixture managed image not found'));
         }
         // 1×1 PNG, served only for the known canonical fixture asset.
-        return Promise.resolve({ mime: 'image/png', bytes: [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,8,215,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130] });
+        return Promise.resolve({ mime: 'image/png', bytes: FIXTURE_IMAGE_BYTES.slice() });
       }
       if (cmd === 'list_events') {
         var visibleEventSource = calendarScenario() === 'dense' ? events.concat(denseCalendarEvents) : events;
