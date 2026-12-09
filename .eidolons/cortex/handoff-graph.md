@@ -8,18 +8,17 @@
 
 ## Canonical Hand-off Graph
 
-The cortex adopts the **union** of roster-declared edges and
-`methodology/composition.md` prose-described edges, with origin labels.
+The active roster defines eligible members. The [pinned ECL composition reference](../ecl-composition.md) also describes historical wire identities. Only edges between eligible, installed members can produce a dispatch.
 Every chain step records `edge_origin: "roster" | "composition" | "implicit"`.
 
 ```
-ATLAS  ──(roster:downstream)──▶  SPECTRA
-ATLAS  ──(roster:downstream)──▶  APIVR-Δ        # documented bypass
-SPECTRA ──(roster:downstream)──▶ APIVR-Δ
-APIVR-Δ ──(roster:downstream)──▶ IDG
-SPECTRA ──(composition.md)────▶  IDG            # plan-only docs
+ATLAS  ──(roster:downstream)──▶  RAMZA
+ATLAS  ──(roster:downstream)──▶  Vivi        # documented bypass
+RAMZA ──(roster:downstream)──▶ Vivi
+Vivi ──(roster:downstream)──▶ IDG
+RAMZA ──(composition.md)────▶  IDG            # plan-only docs
 ATLAS  ──(composition.md)────▶  IDG            # read-only audits
-VIGIL  ──(roster:lateral)──────▶ SPECTRA / IDG / FORGE / ATLAS / APIVR-Δ
+VIGIL  ──(roster:lateral)──────▶ RAMZA / IDG / FORGE / ATLAS / Vivi
 FORGE  ──(composition.md:67-68)▶ <any caller>  # consultation return
 orchestrator ─(dispatch)─▶ Kupo  # localized ≤2-file verifier-backed micro-task; Eidolons FLAG, the orchestrator dispatches (subagents cannot spawn subagents)
 Kupo   ──(PROPOSE)──▶ <delegating parent>       # verified edit-proposal; parent applies & commits (Kupo never commits)
@@ -27,7 +26,7 @@ ANY    ──(any)──▶  human                        # implicit terminal
 ```
 
 Lateral edges are bidirectional; both directions are roster-declared via the lateral array
-(`vigil.handoffs.lateral: [atlas, spectra, apivr, idg, forge]`). VIGIL→{atlas,spectra,apivr,idg,forge}
+(`vigil.handoffs.lateral: [atlas, ramza, vivi, idg, forge]`). VIGIL→{atlas,ramza,vivi,idg,forge}
 edges previously marked `[DISPUTED]` (OQ-3) are now confirmed roster-declared.
 
 **Kupo (executor) is orchestrator-dispatched.** No Eidolon subagent can spawn Kupo
@@ -35,7 +34,7 @@ edges previously marked `[DISPUTED]` (OQ-3) are now confirmed roster-declared.
 dispatcher**. An Eidolon may FLAG a localized micro-task in its hand-off report; the
 orchestrator reads that flag and dispatches Kupo (orchestrator-brokered). The
 conceptual `<from>→kupo` / `kupo→<from>` edges in `kupo.handoffs.upstream`
-[spectra, vigil, forge, vivi, apivr, atlas] and the per-edge ECL contracts
+[ramza, vigil, forge, vivi, atlas] and the per-edge ECL contracts
 (`<from>-to-kupo.yaml` DELEGATE; `kupo-to-<from>.yaml` PROPOSE/INFORM/ESCALATE/REFUSE)
 remain the **wire-contract identity** for the artifact each Eidolon flags — they
 describe the *artifact shape and authorship*, not a runtime subagent-spawn.
@@ -49,11 +48,11 @@ that dispatched it.
 
 | Prompt class | Default route | Override condition |
 |---|---|---|
-| "Fix the bug" | APIVR-Δ standard | Prior attempt failed in this conversation OR stack trace + "flaky" → VIGIL |
-| "Design X" | SPECTRA standard | Prompt also asks to write code → SPECTRA → APIVR-Δ chain |
-| "Find and fix" | ATLAS → APIVR-Δ direct | Surface > complexity threshold OR "unclear requirements" → ATLAS → SPECTRA → APIVR-Δ |
+| "Fix the bug" | Vivi standard | Prior attempt failed in this conversation OR stack trace + "flaky" → VIGIL |
+| "Design X" | RAMZA standard | Prompt also asks to write code → RAMZA → Vivi chain |
+| "Find and fix" | ATLAS → Vivi direct | Surface > complexity threshold OR "unclear requirements" → ATLAS → RAMZA → Vivi |
 | "Document this" | IDG | Prior artifact missing on disk → re-route ATLAS first (IDG refuses retrieval) |
-| "Should we use X or Y?" | FORGE | Decision is also implementable → FORGE → SPECTRA chain |
+| "Should we use X or Y?" | FORGE | Decision is also implementable → FORGE → RAMZA chain |
 | "Audit the auth flow" | ATLAS standard | Auditor wants written narrative → ATLAS → IDG |
 | "Write a runbook" with no source artifacts | CLARIFY (IDG cannot retrieve) | User provides artifacts → IDG |
 
@@ -63,13 +62,13 @@ that dispatched it.
 
 | Template | Edge origins | Spec source |
 |---|---|---|
-| plan-before-build | roster (ATLAS→SPECTRA), roster (SPECTRA→APIVR-Δ), roster (APIVR-Δ→IDG) | MANIFESTO.md §"What you can do" row 1; composition.md |
+| plan-before-build | roster (ATLAS→RAMZA), roster (RAMZA→Vivi), roster (Vivi→IDG) | MANIFESTO.md §"What you can do" row 1; composition.md |
 | audit-without-touching | composition.md (ATLAS→IDG) | Preset `research`; MANIFESTO.md:79 |
-| ship-fast | roster (SPECTRA→APIVR-Δ) | Preset `plan-and-build` |
-| direct-implementation-bypass | roster (ATLAS→APIVR-Δ) | roster/index.yaml:60; spec §7.3 |
-| decide-then-implement | composition.md (FORGE→caller), roster (SPECTRA→APIVR-Δ) | composition.md:60-69 |
-| forensic-then-fix | composition.md (VIGIL→APIVR-Δ) | roster/index.yaml:298; composition.md:46-48 |
-| failed-attempt-recovery | composition.md (APIVR-Δ failure → VIGIL) | apivr-failure-recovery/SKILL.md:14-27 |
+| ship-fast | roster (RAMZA→Vivi) | Preset `plan-and-build` |
+| direct-implementation-bypass | roster (ATLAS→Vivi) | roster/index.yaml:60; spec §7.3 |
+| decide-then-implement | composition.md (FORGE→caller), roster (RAMZA→Vivi) | composition.md:60-69 |
+| forensic-then-fix | composition.md (VIGIL→Vivi) | roster/index.yaml:298; composition.md:46-48 |
+| failed-attempt-recovery | composition.md (Vivi failure → VIGIL) | .eidolons/vivi/skills/failure-recovery/SKILL.md |
 | decision-only | (terminal FORGE) | composition.md:60-69 |
 
 ---
@@ -90,7 +89,7 @@ depends on whether junction is present in the project:
 - `mcp__junction__*` tools are registered in the project `.mcp.json` (a project-wide
   transport surface reachable by all hosts — claude-code, cursor, opencode).
 - `mcp__junction__*` tools **never** appear in any agent's `tools:` allowlist line.
-  They are not wired into ATLAS, SPECTRA, APIVR-Δ, IDG, FORGE, or VIGIL tool lists.
+  They are not wired into ATLAS, RAMZA, Vivi, IDG, FORGE, or VIGIL tool lists.
 - `wiring_mode: transport` in the catalogue encodes this distinction explicitly.
   The `mcp_wiring_grant_targets` function short-circuits on this field, producing
   zero agent-file targets.
@@ -115,8 +114,7 @@ precedence for structural reads:
 | Graph query | `mcp__atlas-aci__graph_query` | — (no native equivalent) |
 
 This is the opposite of junction's transport model: `atlas-aci` is a genuine
-**in-agent capability** that is injected into ATLAS's allowlist (the only Eidolon
-it grants to, per `grants_to_eidolons: [atlas]`). MCP-first preference maximises
+**in-agent capability** that is injected into ATLAS's allowlist (the catalogue grants Atlas-ACI to ATLAS, Kupo and Vivi). MCP-first preference maximises
 the structural intelligence of the graph backend while keeping native tools as a
 reliable fallback when atlas-aci is absent.
 
@@ -127,7 +125,7 @@ reliable fallback when atlas-aci is absent.
 `crystalium` follows the same **allowlist/direct** wiring model as `atlas-aci` —
 **not** junction's transport-only model. When installed, `mcp__crystalium__*` tools
 are injected into every Eidolon's `tools:` allowlist (`grants_to_eidolons: all`
-means allowlist-injection for all six Eidolons, not transport-eligibility).
+means allowlist-injection for all installed Eidolons, not transport-eligibility).
 
 | Wiring dimension | junction | atlas-aci | crystalium |
 |---|---|---|---|
@@ -138,7 +136,7 @@ means allowlist-injection for all six Eidolons, not transport-eligibility).
 
 The distinction is load-bearing: `mcp_wiring_grant_targets` short-circuits to zero
 targets only for `wiring_mode: transport`. Crystalium has no `wiring_mode` field in
-the catalogue, so it defaults to allowlist/direct and all six Eidolons receive
+the catalogue, so it defaults to allowlist/direct and all installed Eidolons receive
 `mcp__crystalium__*` in their `tools:` line.
 
 For the full memory protocol (8-tool surface, layer × tier matrix, Dream consolidation),

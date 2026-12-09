@@ -26,7 +26,7 @@ ESL stays opt-in per `esl-1.0` §1.4. The mandatory mechanical right-sizing gate
 - **Trivial** (≤2 files, /12 ≤ 4, no new behavior): Kupo direct micro-fix,
   **NO** lifecycle — preserve current Eidolon-only routing.
 - **Lite** (bounded scope, /12 ∈ 5–6, single behavior, no trade-off): one-page
-  SPECTRA spec (GIVEN/WHEN/THEN + acceptance_checks) + shortened lifecycle
+  RAMZA spec (GIVEN/WHEN/THEN + acceptance_checks) + shortened lifecycle
   (states 0→2→3→4).
 - **Full** (/12 ≥ 7 OR trade-off present OR system-wide blast radius): all five
   states with FORGE deliberation.
@@ -43,9 +43,9 @@ change folder lives at `.spectra/changes/<change_id>/`.
 
 | State | Owner Eidolon | Orchestrator action | Performative |
 |-------|---------------|---------------------|--------------|
-| `proposed` | SPECTRA (specify) | `tonberry propose --change_id <id> --maker vivi --checker <kupo\|vigil> --has_code <bool>`; `tonberry right_size …` → tier | `PROPOSE` |
+| `proposed` | RAMZA (specify) | `tonberry propose --change_id <id> --maker vivi --checker <kupo\|vigil> --has_code <bool>`; `tonberry right_size …` → tier | `PROPOSE` |
 | `[deliberated]` | FORGE (only full + real trade-off) | `tonberry transition … deliberated` after FORGE CRITIQUE/DECIDE; SKIP for lite/trivial | `CRITIQUE`→`PROPOSE`; `DECIDE` |
-| (spec) | SPECTRA | emits `spec.{md,yaml}` into the change folder (lite = one-page) | (artifact) |
+| (spec) | RAMZA | emits `spec.{md,yaml}` into the change folder (lite = one-page) | (artifact) |
 | `in_progress` | Vivi (MAKER, isolated worktree) | `tonberry transition … in_progress`; dispatch Vivi to implement | `DELEGATE` / `ACKNOWLEDGE` |
 | `verified` | Kupo verifier (VIGIL on failure) — **MAKER ≠ CHECKER** | dispatch the DISTINCT checker to verify acceptance_checks; compose the verify envelope (`from.eidolon` = checker); `tonberry verify --mode <lock enforcement>`; `tonberry transition … verified` | `INFORM(verify_pass)` / `ESCALATE` |
 | (drift) | the checker | `tonberry drift_check --checker <checker>` before archive | (internal) |

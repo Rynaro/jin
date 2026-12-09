@@ -23,6 +23,27 @@ block (absent ⇒ ECM off, status quo unchanged — family opt-in rule). When on
 the kernel verbs run at hook firings; when a signal is missing or a call fails,
 the policy degrades to `continue` — **advisory systems fail open, never block.**
 
+An empty `context: {}` enables defaults. Set `context.enabled: false` or
+remove the block to disable automatic metering. Rerun `eidolons harness
+install` after a change to update or retire managed host settings. Explicit
+CLI inspection still works when automatic metering is disabled.
+
+```yaml
+context:
+  enabled: true
+  thresholds: {amber: 0.45, red: 0.65, critical: 0.85}
+  budget_tokens: 120000
+  compaction_depth_cap: 1
+  pins_extra: [migration_decisions]
+```
+
+Thresholds must increase strictly and may only lower the defaults. An invalid
+ladder falls back as a unit. The depth cap is an integer from 0 through 2.
+Set `budget_tokens: null` to clear an inherited ceiling. The main meter stores
+the latest observation. A new session ID starts fresh, including window size,
+budget and compaction count. Pass `--session-id` to `context policy` to ignore
+another session’s sample. Concurrent main sessions can replace that sample.
+
 Kernel verbs (pure bash 3.2 + jq, non-LLM, table-driven):
 
 | Verb | Does |

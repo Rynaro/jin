@@ -70,7 +70,7 @@ Dream is the async episodic→semantic promotion engine. It runs after `session_
 
 ## `plan_checkpoint` / `plan_replan`
 
-Designed for APIVR-Δ (coder) and FORGE (reasoner) execution-layer workflows. T0/T1 only (T3 TIER_CEILING).
+Designed for Vivi (coder) and FORGE (reasoner) execution-layer workflows. T0/T1 only (T3 TIER_CEILING).
 
 **`plan_checkpoint(plan_id, state, step, metadata)`**
 - Records the current execution state at a named step under `plan_id`.
@@ -82,7 +82,7 @@ Designed for APIVR-Δ (coder) and FORGE (reasoner) execution-layer workflows. T0
 - Old plan version is preserved (bi-temporal: marked `superseded_by: <new_version>`).
 - Returns the new `plan_version` identifier.
 
-**APIVR-Δ integration:** checkpoint at each Implement sub-step (A→P→I→V→Δ/R). On Reflect-exhaustion, `plan_replan` records the branching decision before VIGIL hand-off so the execution history is auditable.
+**Vivi integration:** checkpoint at implementation checkpoints. On Reflect-exhaustion, `plan_replan` records the branching decision before VIGIL hand-off so the execution history is auditable.
 
 **FORGE integration:** checkpoint each reasoning trace in G2 (≥3 plausible alternatives). `plan_replan` records which alternative was selected and why.
 
