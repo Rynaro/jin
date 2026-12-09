@@ -58,9 +58,6 @@ already instances of it:
 - **Vivi**'s host-adaptive ITERATE/FANOUT branch (`roster/routing.yaml`
   `loop_native: true`) — iterate on thinking hosts, fanout on standard
   hosts is the standard↔deep half of this dial in code.
-- **APIVR-Δ**'s conservative non-loop fallback (`loop_native: false`) — the
-  light-tier posture for hosts/contexts where the loop shape itself is
-  wrong.
 - **Kupo**'s bounded ≤2-file micro-task scope — the light-tier row taken to
   its floor: one orchestrator-dispatched step, mechanically verified.
 - **`eidolons sandbox loop`'s escalation cascade** (`roster/aci.yaml`

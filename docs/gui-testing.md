@@ -552,12 +552,12 @@ owner's visual review.
 
 ## Agent browser workflow (Playwright MCP)
 
-Owner-local MCP configuration registers `@playwright/mcp@0.0.79` and loads
-`.agents/playwright/mcp.config.json`. The local configuration is generated for
-the owner's environment, ignored by Git, and is not part of the public project
-snapshot. The portable project configuration provides a headless, isolated,
-deterministic Chromium context and saves MCP output below
-`.artifacts/playwright-mcp/`.
+Run `scripts/sync-eidolons.sh` after cloning or upgrading the Eidolons
+integration. It generates owner-local MCP configuration, registers
+`@playwright/mcp@0.0.79` for both supported hosts, and loads
+`.agents/playwright/mcp.config.json`. It preserves other local MCP servers.
+The portable project configuration provides a headless, isolated, deterministic
+Chromium context and saves MCP output below `.artifacts/playwright-mcp/`.
 
 Start the existing Vite server; do not introduce a second test server:
 

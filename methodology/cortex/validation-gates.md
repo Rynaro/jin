@@ -19,15 +19,15 @@ THEN escalate to ATLAS-TRANCE; scatter sub-agents per module with `isolation: wo
 ## V3 — Spec-needs-research chain
 GIVEN the prompt "I need a spec for refactoring the dispatcher; I don't know the call graph yet"
 WHEN both discovery verbs and spec verbs co-occur
-THEN emit chain ATLAS → SPECTRA; standard tier per step; record `edge_origin: roster`; hand-off artifact = `scout-report.md`.
+THEN emit chain ATLAS → RAMZA; standard tier per step; record `edge_origin: roster`; hand-off artifact = `scout-report.md`.
 
 ## V4 — Brownfield bug fix (standard)
 GIVEN the prompt "Fix the off-by-one in `flowmap_resolve`"
 WHEN no prior failed attempt in conversation AND no stack-trace markers
-THEN APIVR-Δ standard; chain length 1; bounded retry budget per `apivr-failure-recovery/SKILL.md:154-210`.
+THEN Vivi standard; chain length 1; bounded retry budget per `.eidolons/vivi/skills/failure-recovery/SKILL.md`.
 
 ## V5 — Brownfield bug fix, second attempt → VIGIL
-GIVEN the conversation contains a prior APIVR-Δ Reflect-exhaustion in this turn
+GIVEN the conversation contains a prior Vivi Reflect-exhaustion in this turn
 WHEN the user re-prompts the same fix
 THEN re-route to VIGIL; emit `[DECISION]` citing the failed-attempt-recovery chain template.
 
@@ -44,22 +44,22 @@ THEN IDG-TRANCE (G5); per-section parallel synthesis; CHT verification per secti
 ## V8 — Ambiguous "design and implement X" (chain)
 GIVEN the prompt "Design and implement the `--json` flag for `eidolons doctor`"
 WHEN both design and implement verbs co-occur
-THEN chain SPECTRA → APIVR-Δ; complexity scored against `spectra-planning/SKILL.md:14-19` (≤ 7/12 may bypass to direct APIVR-Δ — see V14).
+THEN chain RAMZA → Vivi; RAMZA right-sizes the plan.
 
 ## V9 — Stack trace + repeat failure → VIGIL fast-path
 GIVEN a prompt containing a stack trace or "still failing after retry"
 WHEN no prior VIGIL invocation
-THEN VIGIL standard; bypass APIVR-Δ first-attempt path; record reason `confidence_boost: stack_trace_signal`.
+THEN VIGIL standard; bypass Vivi first-attempt path; record reason `confidence_boost: stack_trace_signal`.
 
 ## V10 — Free-form natural-language prompt with no Eidolon name (the headline case)
 GIVEN the prompt "make sense of this codebase and propose a refactor plan"
 WHEN no Eidolon name is in the prompt AND no host environment hint
-THEN route via descriptor soft-match: ATLAS → SPECTRA chain; emit confidence and surface assumptions. This closes the routing gap identified in foundation `[F §5]`.
+THEN route via descriptor soft-match: ATLAS → RAMZA chain; emit confidence and surface assumptions. This closes the routing gap identified in foundation `[F §5]`.
 
 ## V11 — Refused capability re-routes
 GIVEN the prompt "ATLAS, please patch this file"
 WHEN the named Eidolon would refuse (ATLAS write refusal)
-THEN set `refusal_rerouting: true`; select APIVR-Δ instead; emit `[DECISION]` explaining the override; never ask ATLAS to write.
+THEN set `refusal_rerouting: true`; select Vivi instead; emit `[DECISION]` explaining the override; never ask ATLAS to write.
 
 ## V12 — Abstain / clarify rather than guess
 GIVEN the prompt "do the thing"
@@ -74,4 +74,4 @@ THEN decline unbounded fan-out; emit `[DECISION]` citing C1 with the proposed al
 ## V14 — Direct-implementation bypass with justification
 GIVEN the prompt "add a `--json` flag to `eidolons doctor`"
 WHEN complexity < 7/12 AND surface is small AND ATLAS handoff allowed (`roster/index.yaml:60`)
-THEN ATLAS → APIVR-Δ direct; skip SPECTRA; emit `[DECISION]` with the bypass justification.
+THEN ATLAS → Vivi direct; skip RAMZA; emit `[DECISION]` with the bypass justification.

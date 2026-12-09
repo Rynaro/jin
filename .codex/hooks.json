@@ -2,18 +2,35 @@
   "hooks": {
     "UserPromptSubmit": [
       {
-        "command": ".eidolons/harness/hooks/codex-UserPromptSubmit.sh"
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".eidolons/harness/hooks/codex-UserPromptSubmit.sh"
+          }
+        ]
       }
     ],
     "SessionStart": [
       {
-        "command": ".eidolons/harness/hooks/codex-SessionStart.sh"
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".eidolons/harness/hooks/codex-SessionStart.sh"
+          }
+        ],
+        "matcher": "startup|resume|clear|compact"
       }
     ],
     "PreToolUse": [
       {
-        "command": ".eidolons/harness/hooks/codex-PreToolUse.sh"
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".eidolons/harness/hooks/codex-PreToolUse.sh"
+          }
+        ]
       }
-    ]
+    ],
+    "PostToolUse": []
   }
 }

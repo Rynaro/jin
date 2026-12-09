@@ -83,8 +83,9 @@ const realBridge = { invoke() {} };
 assert.equal(fixtureWindow('http://127.0.0.1:1420', realBridge).__TAURI_INTERNALS__, realBridge);
 const fixtureBridge = fixtureWindow('http://127.0.0.1:1420').__TAURI_INTERNALS__;
 const firstTasks = await fixtureBridge.invoke('list_tasks');
+const initialFirstTaskTitle = firstTasks[0].title;
 firstTasks[0].title = 'mutated by test';
-assert.equal((await fixtureBridge.invoke('list_tasks'))[0].title, 'Reply to the design review email');
+assert.equal((await fixtureBridge.invoke('list_tasks'))[0].title, initialFirstTaskTitle);
 await assert.rejects(fixtureBridge.invoke('unknown_command'), /Unsupported Jin fixture command/);
 
 async function findPinnedMcpPackage() {
