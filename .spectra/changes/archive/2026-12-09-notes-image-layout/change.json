@@ -1,0 +1,50 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-image-layout",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "a managed image in a Markdown note",
+      "when": "the writer selects a size in Edit",
+      "then": "the image SHALL resize proportionally and the setting SHALL persist for this occurrence across reopening and Read mode",
+      "verify_method": "focused tests and browser interaction"
+    },
+    {
+      "id": "AC-2",
+      "given": "a note with an image and prose",
+      "when": "the writer places the image left, right, or on its own line",
+      "then": "ordinary text SHALL wrap beside the image or continue below it as selected, in Edit and Read",
+      "verify_method": "browser geometry and typing"
+    },
+    {
+      "id": "AC-3",
+      "given": "a note with a single image at its end",
+      "when": "the writer uses image layout controls with the keyboard",
+      "then": "the controls SHALL be reachable and the writer SHALL be able to continue typing normal prose and undo layout edits",
+      "verify_method": "editor tests and browser interaction"
+    },
+    {
+      "id": "AC-4",
+      "given": "old notes, authored image titles, or repeated uses of an asset",
+      "when": "a layout is viewed or changed",
+      "then": "rendering SHALL preserve existing Markdown and layout edits SHALL preserve the title, asset reference, and other occurrences",
+      "verify_method": "Markdown and editor regression tests"
+    },
+    {
+      "id": "AC-5",
+      "given": "a narrow writing area",
+      "when": "a note with a sized or wrapped image is opened",
+      "then": "the image and its controls SHALL fit the available measure and retain the saved layout preference",
+      "verify_method": "responsive browser check"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-image-layout/spec.md",
+  "created_at": "2026-12-09",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-09-notes-image-layout",
+  "has_code": true
+}

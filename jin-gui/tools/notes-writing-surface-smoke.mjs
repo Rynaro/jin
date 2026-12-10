@@ -221,6 +221,504 @@ async function verifyEditorWorkflow(page) {
   await reopenedWriting.locator('summary').click();
 }
 
+/**
+ * Exercises the real pointer path for a rendered link card. This caught two
+ * regressions that a direct DOM click could not: CodeMirror remounting a card
+ * before the preview handler ran, and an outer grid reducing its copy to the
+ * thumbnail column.
+ */
+async function verifyLinkPreviewCards(page) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openFixtureNote(page);
+  const body = page.locator('.notes-detail-pane .note-detail__body');
+  // Keep the initial caret on ordinary prose. The card itself is inactive and
+  // this document contains exactly one card marker, so the interaction check
+  // can assert the affected occurrence without confusing a Maps embed marker.
+  const markdown = 'Writing notes first.\n\n[Claude](https://claude.com/pricing "jin-card")';
+  await body.evaluate((element, source) => {
+    element._cmHandle?.setDoc(source);
+    element._cmHandle?.getView().dispatch({ selection: { anchor: 0 } });
+    element._cmHandle?.flush();
+  }, markdown);
+
+  const claude = page.locator('.cm-link-card-widget').filter({ hasText: 'Claude' });
+  await claude.waitFor({ state: 'visible' });
+  if (await claude.count() !== 1) throw new Error(`Expected one Claude link card, found ${await claude.count()}`);
+  const copy = claude.locator('.jin-link-card__copy');
+  const title = copy.locator('strong');
+  const domain = copy.locator('> span');
+  await title.waitFor({ state: 'visible' });
+  await domain.waitFor({ state: 'visible' });
+  const initialGeometry = await claude.evaluate((card) => {
+    const copy = card.querySelector('.jin-link-card__copy');
+    const title = copy?.querySelector('strong');
+    const domain = copy?.querySelector(':scope > span');
+    const cardBox = card.getBoundingClientRect();
+    const copyBox = copy?.getBoundingClientRect();
+    return {
+      cardWidth: cardBox.width,
+      copyWidth: copyBox?.width ?? 0,
+      title: title?.textContent?.trim() ?? '',
+      domain: domain?.textContent?.trim() ?? '',
+    };
+  });
+  if (!initialGeometry.title || !initialGeometry.domain || initialGeometry.copyWidth < 100 || initialGeometry.copyWidth < initialGeometry.cardWidth * 0.45) {
+    throw new Error(`Link card copy is not readable: ${JSON.stringify(initialGeometry)}`);
+  }
+
+  const options = claude.locator('.cm-link-card-widget__controls > summary');
+  await options.focus();
+  await options.press('Enter');
+  const menu = claude.locator('.cm-link-card-widget__controls[open] .cm-note-content-controls__actions');
+  await menu.waitFor({ state: 'visible' });
+  const sourceAfterKeyboardOpen = await body.evaluate((element) => element._cmHandle?.getDoc());
+  if (sourceAfterKeyboardOpen !== markdown) throw new Error(`Keyboard-opening link options changed note Markdown: ${sourceAfterKeyboardOpen}`);
+  const menuGeometry = await menu.evaluate((element) => {
+    const popup = element.getBoundingClientRect();
+    const card = element.closest('.cm-link-card-widget')?.getBoundingClientRect();
+    const copy = element.closest('.cm-link-card-widget')?.querySelector('.jin-link-card__copy')?.getBoundingClientRect();
+    return { popup, card, copy };
+  });
+  if (!menuGeometry.card || !menuGeometry.copy || menuGeometry.copy.width < initialGeometry.copyWidth - 1) {
+    throw new Error(`Opening link-card Options compressed its copy: ${JSON.stringify(menuGeometry)}`);
+  }
+  const showInline = menu.getByRole('button', { name: 'Show inline', exact: true });
+  await showInline.click();
+  await page.waitForFunction(() => {
+    const body = document.querySelector('.notes-detail-pane .note-detail__body');
+    return typeof body?._cmHandle?.getDoc === 'function' && !body._cmHandle.getDoc().includes('jin-card');
+  });
+  const raw = await body.evaluate((element) => element._cmHandle?.getDoc());
+  if (!raw.includes('[Claude](https://claude.com/pricing)')) throw new Error(`Show inline did not remove the card marker: ${raw}`);
+
+  await body.evaluate((element, source) => {
+    element._cmHandle?.setDoc(source);
+    element._cmHandle?.flush();
+  }, markdown);
+  await claude.waitFor({ state: 'visible' });
+  await options.focus();
+  await options.press('Enter');
+  await menu.waitFor({ state: 'visible' });
+  await options.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.cm-link-card-widget__controls')?.open);
+  await options.press('Enter');
+  await menu.waitFor({ state: 'visible' });
+  const sourceAfterKeyboardReopen = await body.evaluate((element) => element._cmHandle?.getDoc());
+  if (sourceAfterKeyboardReopen !== markdown) throw new Error(`Keyboard-reopening link options changed note Markdown: ${sourceAfterKeyboardReopen}`);
+  await options.press('Escape');
+  const preview = claude.getByRole('button', { name: 'Load preview', exact: true });
+  await preview.click();
+  await page.waitForFunction(() => {
+    const card = document.querySelector('.cm-link-card-widget');
+    const image = card?.querySelector('.jin-link-card__thumbnail');
+    const title = card?.querySelector('.jin-link-card__copy strong')?.textContent?.trim();
+    return Boolean(image && !image.hidden && image.getAttribute('src')?.startsWith('data:image/png;base64,')) && title === 'Claude pricing';
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  if (await preview.isVisible()) throw new Error('Loaded page preview kept its redundant Load preview action');
+  const compact = await claude.evaluate((card) => {
+    const face = card.querySelector('.jin-link-card__face');
+    const image = card.querySelector('.jin-link-card__thumbnail')?.getBoundingClientRect();
+    const copy = card.querySelector('.jin-link-card__copy')?.getBoundingClientRect();
+    const options = card.querySelector('.cm-link-card-widget__controls > summary')?.getBoundingClientRect();
+    const cardBox = card.getBoundingClientRect();
+    return {
+      image,
+      copy,
+      options,
+      card: cardBox,
+      faceClass: face?.className,
+      faceColumns: face ? getComputedStyle(face).gridTemplateColumns : '',
+      faceGap: face ? getComputedStyle(face).gap : '',
+      faceAnimation: face ? getComputedStyle(face).animationName : '',
+      faceTransition: face ? getComputedStyle(face).transitionProperty : '',
+      faceRules: face ? [...document.styleSheets].flatMap(sheet => {
+        try {
+          return [...sheet.cssRules]
+            .filter(rule => rule.selectorText && rule.style?.gridTemplateColumns && face.matches(rule.selectorText))
+            .map(rule => ({ selector: rule.selectorText, columns: rule.style.gridTemplateColumns }));
+        } catch {
+          return [];
+        }
+      }) : [],
+      optionsName: card.querySelector('.cm-link-card-widget__controls > summary')?.getAttribute('aria-label'),
+    };
+  });
+  if (!compact.image || !compact.copy || !compact.options
+    || compact.image.width < 64 || compact.image.width > 84
+    || compact.image.height < 48 || compact.image.height > 68
+    || compact.card.height > 104
+    || compact.image.right > compact.copy.left + 1
+    || compact.options.left < compact.copy.right - 1
+    || compact.options.right > compact.card.right + 1
+    || compact.optionsName !== 'Options') {
+    throw new Error(`Compact link-card row is invalid: ${JSON.stringify(compact)}`);
+  }
+
+  await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+  const readingCard = page.getByRole('region', { name: 'Reading view', exact: true }).locator('.jin-link-card-wrap').filter({ hasText: 'Claude pricing' });
+  await readingCard.waitFor({ state: 'visible' });
+  const readingCompact = await readingCard.evaluate((wrap) => {
+    const card = wrap.querySelector('.jin-link-card')?.getBoundingClientRect();
+    const image = wrap.querySelector('.jin-link-card__thumbnail')?.getBoundingClientRect();
+    const copy = wrap.querySelector('.jin-link-card__copy')?.getBoundingClientRect();
+    return { card, image, copy };
+  });
+  if (!readingCompact.card || !readingCompact.image || !readingCompact.copy
+    || readingCompact.image.width < 64 || readingCompact.image.width > 84
+    || readingCompact.image.height < 48 || readingCompact.image.height > 68
+    || readingCompact.card.height > 104
+    || readingCompact.image.right > readingCompact.copy.left + 1) {
+    throw new Error(`Reading view lost the compact link-card row: ${JSON.stringify(readingCompact)}`);
+  }
+  await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+  await claude.waitFor({ state: 'visible' });
+
+  const directMap = 'Writing notes first.\n\n[Museum](https://www.google.com/maps/place/SAKA+Museum/@-8.7895889,115.1431983,17z "jin-card")';
+  await body.evaluate((element, source) => {
+    element._cmHandle?.setDoc(source);
+    element._cmHandle?.flush();
+  }, directMap);
+  const sourceMap = page.locator('.cm-source-embed-widget');
+  await sourceMap.waitFor({ state: 'visible' });
+  const loadMap = sourceMap.getByRole('button', { name: /(?:Load map|Carregar mapa): Google Maps location/ });
+  await loadMap.click();
+  const mapState = await sourceMap.evaluate((widget) => {
+    const frame = widget.querySelector('iframe');
+    const reload = widget.querySelector('.cm-source-embed-widget__load');
+    const original = widget.querySelector('[data-cm-link-open]');
+    return {
+      frames: widget.querySelectorAll('iframe').length,
+      loading: frame?.getAttribute('loading'),
+      reloadName: reload?.getAttribute('aria-label'),
+      originalName: original?.getAttribute('aria-label'),
+    };
+  });
+  if (mapState.frames !== 1 || mapState.loading !== 'eager' || mapState.reloadName !== 'Reload map: Google Maps location' || mapState.originalName !== 'Open in Google Maps') {
+    throw new Error(`Canonical Maps preview does not retain eager reload and original-link controls: ${JSON.stringify(mapState)}`);
+  }
+  const reloadMap = sourceMap.getByRole('button', { name: /(?:Reload map|Recarregar mapa)/ });
+  await reloadMap.click();
+  if (await sourceMap.locator('iframe').count() !== 1) throw new Error('Reloading the canonical Maps preview retained an obsolete frame');
+
+  await body.evaluate((element, source) => {
+    element._cmHandle?.setDoc(source);
+    element._cmHandle?.getView().dispatch({ selection: { anchor: 0 } });
+    element._cmHandle?.flush();
+  }, markdown);
+  await claude.waitFor({ state: 'visible' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await claude.waitFor({ state: 'visible' });
+  await options.click();
+  await menu.waitFor({ state: 'visible' });
+  const narrow = await menu.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    const image = element.closest('.cm-link-card-widget')?.querySelector('.jin-link-card__thumbnail')?.getBoundingClientRect();
+    const card = element.closest('.cm-link-card-widget')?.getBoundingClientRect();
+    const copy = element.closest('.cm-link-card-widget')?.querySelector('.jin-link-card__copy')?.getBoundingClientRect();
+    return { left, right, top, bottom, imageWidth: image?.width ?? 0, cardHeight: card?.height ?? 0, copyWidth: copy?.width ?? 0, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight };
+  });
+  if (narrow.left < -1 || narrow.right > narrow.viewportWidth + 1 || narrow.top < -1 || narrow.bottom > narrow.viewportHeight + 1
+    || narrow.imageWidth < 64 || narrow.imageWidth > 84 || narrow.cardHeight > 104 || narrow.copyWidth < 100) {
+    throw new Error(`Narrow link-card menu or copy escaped the writing surface: ${JSON.stringify(narrow)}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function verifyCustomMapTitles(page) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openFixtureNote(page);
+  await page.evaluate(() => { document.documentElement.lang = 'pt-BR'; });
+  const body = page.locator('.notes-detail-pane .note-detail__body');
+  const editor = body.locator('.cm-content[contenteditable="true"]');
+  const readDoc = () => body.evaluate((element) => element._cmHandle?.getDoc());
+  const writeDoc = async (source) => {
+    await body.evaluate((element, value) => {
+      element._cmHandle?.setDoc(value);
+      element._cmHandle?.flush();
+    }, source);
+  };
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const shortMapUrl = 'https://maps.app.goo.gl/ZtCHxJ5qVp6dnEDM6';
+  const original = `Mapas favoritos.\n\n[Google Maps location](${shortMapUrl} "jin-card")\n\n[Google Maps location](${shortMapUrl} "jin-card")`;
+  await writeDoc(original);
+
+  const cards = page.locator('.cm-link-card-widget');
+  await cards.first().waitFor({ state: 'visible' });
+  if (await cards.count() !== 2) throw new Error(`Expected two independent map cards, found ${await cards.count()}`);
+  const first = cards.nth(0);
+  const firstOptions = first.locator('.cm-link-card-widget__controls > summary');
+  await firstOptions.focus();
+  await firstOptions.press('Enter');
+  const firstMenu = first.locator('.cm-link-card-widget__controls[open] .cm-note-content-controls__actions');
+  await firstMenu.waitFor({ state: 'visible' });
+  const rename = firstMenu.getByRole('button', { name: 'Renomear título', exact: true });
+  await rename.click();
+  const titleInput = first.locator('.cm-note-title-editor').getByRole('textbox', { name: 'Título', exact: true });
+  await titleInput.fill('Mudança cancelada');
+  await titleInput.press('Escape');
+  if (await readDoc() !== original) throw new Error('Escape changed the map title source');
+  if (!(await rename.evaluate(element => element === document.activeElement))) throw new Error('Escape did not return focus to Renomear título');
+
+  await rename.click();
+  await first.locator('.cm-note-title-editor').getByRole('textbox', { name: 'Título', exact: true }).fill('Parque Ibirapuera');
+  await first.locator('.cm-note-title-editor').getByRole('textbox', { name: 'Título', exact: true }).press('Enter');
+  await page.waitForFunction(() => document.querySelector('.notes-detail-pane .note-detail__body')?._cmHandle?.getDoc().includes('[Parque Ibirapuera]'));
+  const customSource = await readDoc();
+  if (!customSource.includes(`[Parque Ibirapuera](${shortMapUrl} "jin-card | jin-title")`)) {
+    throw new Error(`Custom map title did not persist as occurrence metadata: ${customSource}`);
+  }
+  if ((customSource.match(/Parque Ibirapuera/g) ?? []).length !== 1 || (customSource.match(/Google Maps location/g) ?? []).length !== 1) {
+    throw new Error(`Renaming one map changed another occurrence: ${customSource}`);
+  }
+
+  await editor.focus();
+  await page.keyboard.press(`${modifier}+z`);
+  const afterUndo = await readDoc();
+  if (afterUndo !== original) throw new Error(`One undo did not restore the pre-rename source: ${afterUndo}`);
+  await page.keyboard.press(`${modifier}+Shift+z`);
+  const afterRedo = await readDoc();
+  if (afterRedo !== customSource) throw new Error(`Redo did not restore the custom title source: ${afterRedo}`);
+
+  await cards.first().waitFor({ state: 'visible' });
+  const loadShortMap = cards.first().getByRole('button', { name: 'Carregar mapa', exact: true });
+  const mapActionPresentation = await loadShortMap.evaluate((button) => ({
+    icon: Boolean(button.querySelector('svg[aria-hidden="true"]')),
+    label: button.querySelector('span')?.textContent?.trim(),
+    height: button.getBoundingClientRect().height,
+    focusable: button.tabIndex >= 0,
+  }));
+  if (!mapActionPresentation.icon || mapActionPresentation.label !== 'Carregar mapa' || mapActionPresentation.height < 28 || !mapActionPresentation.focusable) {
+    throw new Error(`Map action lost its glyph, label, or usable geometry: ${JSON.stringify(mapActionPresentation)}`);
+  }
+  const beforeKeyboardLoad = await readDoc();
+  await loadShortMap.focus();
+  await loadShortMap.press('Enter');
+  await cards.first().getByRole('button', { name: 'Recarregar mapa', exact: true }).waitFor({ state: 'visible' });
+  if (await readDoc() !== beforeKeyboardLoad) throw new Error('Keyboard-loading a short map changed note Markdown');
+  if (await cards.first().locator('iframe').count() !== 1) throw new Error('Short map did not create exactly one iframe');
+  if ((await cards.first().locator('.jin-link-card__copy strong').textContent())?.trim() !== 'Parque Ibirapuera') {
+    throw new Error('Preview metadata replaced the custom short-map title');
+  }
+  if ((await cards.nth(1).locator('.jin-link-card__copy strong').textContent())?.trim() !== 'Google Maps location') {
+    throw new Error('Custom title leaked to another map occurrence');
+  }
+
+  await writeDoc(customSource);
+  await cards.first().waitFor({ state: 'visible' });
+  if ((await cards.first().locator('.jin-link-card__copy strong').textContent())?.trim() !== 'Parque Ibirapuera') {
+    throw new Error('Custom map title did not survive an editor remount');
+  }
+  const editMapMetrics = async () => cards.first().evaluate((card) => {
+    const action = card.querySelector(':scope > .cm-link-card-widget__preview-action.jin-map-action');
+    const copy = card.querySelector('.jin-link-card__copy');
+    const box = (element) => {
+      if (!element) return null;
+      const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    return {
+      card: box(card), action: box(action), copy: box(copy),
+      frames: card.querySelectorAll('iframe').length,
+      border: Number.parseFloat(getComputedStyle(card).borderTopWidth),
+      display: getComputedStyle(card).display,
+    };
+  });
+  const assertEditMapUnchanged = (metrics, label, baseline = null) => {
+    if (!metrics.card || !metrics.action || !metrics.copy || metrics.frames !== 0 || metrics.border < 0.5
+      || metrics.action.left < metrics.card.left - 1 || metrics.action.right > metrics.card.right + 1
+      || (baseline && (Math.abs((metrics.action.left - metrics.card.left) - (baseline.action.left - baseline.card.left)) > 2
+        || Math.abs((metrics.copy.left - metrics.card.left) - (baseline.copy.left - baseline.card.left)) > 2
+        || Math.abs(metrics.action.width - baseline.action.width) > 2))) {
+      throw new Error(`${label} Edit map card changed while fixing Reading mode: ${JSON.stringify(metrics)}`);
+    }
+  };
+  const initialEditMapMetrics = await editMapMetrics();
+  assertEditMapUnchanged(initialEditMapMetrics, 'Initial');
+  await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+  const reading = page.getByRole('region', { name: 'Reading view', exact: true });
+  await reading.waitFor({ state: 'visible' });
+  if (!(await reading.getByText('Parque Ibirapuera', { exact: true }).isVisible())) throw new Error('Reading mode lost the custom short-map title');
+  const readShortSurface = reading.locator('.jin-link-card-wrap').filter({ hasText: 'Parque Ibirapuera' }).first();
+  const unloadedSurfaceMetrics = async (surfaceLocator) => surfaceLocator.evaluate(async (surface) => {
+    for (let frame = 0; frame < 60; frame += 1) {
+      const surfaceBox = surface.getBoundingClientRect();
+      const actionBox = surface.querySelector(':scope > .jin-link-card__preview-action.jin-map-action')?.getBoundingClientRect();
+      const identityBox = surface.querySelector(':scope > .jin-link-card .jin-link-card__identity')?.getBoundingClientRect();
+      if (surfaceBox.width > 200 && surfaceBox.left >= -1 && surfaceBox.right <= window.innerWidth + 1
+        && actionBox && identityBox && Math.abs(actionBox.left - identityBox.left) <= 2) break;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    const link = surface.querySelector(':scope > .jin-link-card');
+    const action = surface.querySelector(':scope > .jin-link-card__preview-action.jin-map-action');
+    const identity = link?.querySelector('.jin-link-card__identity');
+    const box = (element) => {
+      if (!element) return null;
+      const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    return {
+      surface: box(surface), link: box(link), action: box(action), identity: box(identity),
+      frameCount: surface.querySelectorAll(':scope > .jin-link-card__map').length,
+      surfaceDisplay: getComputedStyle(surface).display,
+      surfaceBorder: Number.parseFloat(getComputedStyle(surface).borderTopWidth),
+      surfaceBackground: getComputedStyle(surface).backgroundColor,
+      linkBorder: link ? Number.parseFloat(getComputedStyle(link).borderTopWidth) : -1,
+      linkHeight: link?.getBoundingClientRect().height ?? 0,
+      href: link?.getAttribute('href'),
+      viewportWidth: window.innerWidth,
+    };
+  });
+  const assertUnloadedSurface = (metrics, label) => {
+    const { surface, link, action, identity } = metrics;
+    if (!surface || !link || !action || !identity || metrics.frameCount !== 0 || metrics.surfaceDisplay !== 'grid'
+      || metrics.surfaceBorder < 0.5 || metrics.surfaceBorder > 1.5 || metrics.linkBorder > 0.1
+      || metrics.surfaceBackground === 'rgba(0, 0, 0, 0)' || metrics.linkHeight > 104 || metrics.href !== shortMapUrl
+      || link.left < surface.left - 1 || link.right > surface.right + 1
+      || action.left < surface.left - 1 || action.right > surface.right + 1
+      || action.top < link.bottom - 1 || Math.abs(action.left - identity.left) > 2
+      || surface.left < -1 || surface.right > metrics.viewportWidth + 1) {
+      throw new Error(`${label} unloaded map is not one aligned Reading surface: ${JSON.stringify(metrics)}`);
+    }
+  };
+  assertUnloadedSurface(await unloadedSurfaceMetrics(readShortSurface), 'Desktop');
+  const readShortMap = reading.getByRole('button', { name: 'Carregar mapa', exact: true }).first();
+  await readShortMap.focus();
+  await readShortMap.press('Enter');
+  const readShortReload = readShortSurface.getByRole('button', { name: 'Recarregar mapa', exact: true });
+  await readShortReload.waitFor({ state: 'visible' });
+  if (!(await reading.getByText('Parque Ibirapuera', { exact: true }).isVisible())) throw new Error('Loading a map replaced its title in Reading mode');
+  const loadedSurfaceMetrics = async () => readShortSurface.evaluate(async (surface) => {
+    // Loading replaces preview metadata and mounts the frame asynchronously.
+    // Wait for the final grouped cascade rather than sampling an intermediate
+    // pre-grouped frame that can survive for a few paints in headless Chromium.
+    for (let frame = 0; frame < 60; frame += 1) {
+      const style = getComputedStyle(surface);
+      const border = Number.parseFloat(style.borderTopWidth);
+      const padding = Number.parseFloat(style.paddingInlineStart);
+      const surfaceBox = surface.getBoundingClientRect();
+      const mapBox = surface.querySelector(':scope > .jin-link-card__map')?.getBoundingClientRect();
+      if (border >= 0.5 && border <= 1.5 && padding >= 15 && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+        && surfaceBox.width > 200 && surfaceBox.left >= -1 && surfaceBox.right <= window.innerWidth + 1
+        && mapBox && mapBox.width > 150) break;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    const link = surface.querySelector(':scope > .jin-link-card');
+    const reload = surface.querySelector(':scope > .jin-link-card__preview-action');
+    const frame = surface.querySelector(':scope > .jin-link-card__map');
+    const identity = link?.querySelector('.jin-link-card__identity');
+    const box = (element) => {
+      if (!element) return null;
+      const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    const surfaceBox = box(surface); const linkBox = box(link); const reloadBox = box(reload); const frameBox = box(frame);
+    return {
+      surface: surfaceBox, link: linkBox, reload: reloadBox, frame: frameBox, identity: box(identity),
+      frameCount: surface.querySelectorAll(':scope > .jin-link-card__map').length,
+      surfaceDisplay: getComputedStyle(surface).display,
+      surfaceBorder: Number.parseFloat(getComputedStyle(surface).borderTopWidth),
+      surfaceBackground: getComputedStyle(surface).backgroundColor,
+      linkBorder: link ? Number.parseFloat(getComputedStyle(link).borderTopWidth) : -1,
+      linkBackground: link ? getComputedStyle(link).backgroundColor : '',
+      href: link?.getAttribute('href'),
+      viewportWidth: window.innerWidth,
+    };
+  });
+  const assertLoadedSurface = (metrics, label) => {
+    const { surface, link, reload, frame, identity } = metrics;
+    if (!surface || !link || !reload || !frame || !identity || metrics.frameCount !== 1 || metrics.surfaceDisplay !== 'grid'
+      || metrics.surfaceBorder < 0.5 || metrics.linkBorder > 0.1 || metrics.href !== shortMapUrl
+      || metrics.surfaceBackground === 'rgba(0, 0, 0, 0)'
+      || link.left < surface.left - 1 || link.right > surface.right + 1
+      || reload.left < surface.left - 1 || reload.right > surface.right + 1
+      || frame.left < surface.left - 1 || frame.right > surface.right + 1
+      || Math.abs(reload.left - identity.left) > 2 || Math.abs(reload.left - frame.left) > 2
+      || reload.top < link.bottom - 1 || frame.top < reload.bottom - 1
+      || reload.top - link.bottom < 6 || reload.top - link.bottom > 18
+      || frame.top - reload.bottom < 6 || frame.top - reload.bottom > 18
+      || frame.width < surface.width * 0.85 || surface.left < -1 || surface.right > metrics.viewportWidth + 1) {
+      throw new Error(`${label} loaded map is not one bounded Reading surface: ${JSON.stringify(metrics)}`);
+    }
+  };
+  assertLoadedSurface(await loadedSurfaceMetrics(), 'Desktop');
+  const historyCascade = await readShortSurface.evaluate((surface) => {
+    const probe = document.createElement('div'); probe.className = 'notes-history__preview';
+    const clone = surface.cloneNode(true);
+    const frame = clone.querySelector('iframe');
+    if (frame) {
+      const inertFrame = document.createElement('div');
+      inertFrame.className = frame.className;
+      frame.replaceWith(inertFrame);
+    }
+    probe.append(clone); document.body.append(probe);
+    const link = clone.querySelector(':scope > .jin-link-card');
+    const result = {
+      display: getComputedStyle(clone).display,
+      surfaceBorder: Number.parseFloat(getComputedStyle(clone).borderTopWidth),
+      linkBorder: link ? Number.parseFloat(getComputedStyle(link).borderTopWidth) : -1,
+    };
+    probe.remove(); return result;
+  });
+  if (historyCascade.display !== 'grid' || historyCascade.surfaceBorder < 0.5 || historyCascade.linkBorder > 0.1) {
+    throw new Error(`History preview missed the unified loaded-map cascade: ${JSON.stringify(historyCascade)}`);
+  }
+  await readShortSurface.locator('.jin-link-card__map').evaluate(frame => { frame.dataset.smokeOriginalFrame = 'true'; });
+  await readShortReload.click();
+  if (await readShortSurface.locator('.jin-link-card__map').count() !== 1
+    || await readShortSurface.locator('[data-smoke-original-frame]').count() !== 0) {
+    throw new Error('Reloading the Reading map retained an obsolete frame');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  assertLoadedSurface(await loadedSurfaceMetrics(), '390px');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+  await cards.first().waitFor({ state: 'visible' });
+  assertEditMapUnchanged(await editMapMetrics(), 'Read-to-Edit', initialEditMapMetrics);
+  await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+  const reenteredSurface = page.getByRole('region', { name: 'Reading view', exact: true })
+    .locator('.jin-link-card-wrap').filter({ hasText: 'Parque Ibirapuera' }).first();
+  await reenteredSurface.waitFor({ state: 'visible' });
+  assertUnloadedSurface(await unloadedSurfaceMetrics(reenteredSurface), 'Read re-entry desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assertUnloadedSurface(await unloadedSurfaceMetrics(reenteredSurface), 'Read re-entry 390px');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+
+  const directMap = 'Mapa direto.\n\n[Museum](https://www.google.com/maps/place/SAKA+Museum/@-8.7895889,115.1431983,17z "jin-card")';
+  await writeDoc(directMap);
+  const sourceMap = page.locator('.cm-source-embed-widget');
+  await sourceMap.waitFor({ state: 'visible' });
+  const sourceControls = sourceMap.locator('.cm-source-embed-widget__controls');
+  await sourceControls.locator('> summary').click();
+  await sourceControls.getByRole('button', { name: 'Renomear título', exact: true }).click();
+  await sourceControls.getByRole('textbox', { name: 'Título', exact: true }).fill('Parque Ibirapuera');
+  await sourceControls.getByRole('textbox', { name: 'Título', exact: true }).press('Enter');
+  await page.waitForFunction(() => document.querySelector('.notes-detail-pane .note-detail__body')?._cmHandle?.getDoc().includes('[Parque Ibirapuera]'));
+  const directCustom = await readDoc();
+  if (!directCustom.includes('jin-card | jin-title')) throw new Error(`Direct map rename did not set custom-title intent: ${directCustom}`);
+  const directLoad = sourceMap.getByRole('button', { name: 'Carregar mapa: Parque Ibirapuera', exact: true });
+  const directBeforeLoad = await readDoc();
+  await directLoad.focus();
+  await directLoad.press('Enter');
+  await sourceMap.getByRole('button', { name: 'Recarregar mapa: Parque Ibirapuera', exact: true }).waitFor({ state: 'visible' });
+  if (await readDoc() !== directBeforeLoad || await sourceMap.locator('iframe').count() !== 1) throw new Error('Keyboard-loading a direct map changed source or duplicated its frame');
+  if ((await sourceMap.locator('figcaption').textContent())?.trim() !== 'Parque Ibirapuera') throw new Error('Direct map preview lost its custom title');
+
+  await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+  const directReading = page.getByRole('region', { name: 'Reading view', exact: true });
+  const readDirectMap = directReading.locator('.jin-source-embed');
+  await readDirectMap.waitFor({ state: 'visible' });
+  if ((await readDirectMap.locator('figcaption').textContent())?.trim() !== 'Parque Ibirapuera') throw new Error('Read/History renderer lost the direct map title');
+  const readDirectLoad = readDirectMap.getByRole('button', { name: 'Carregar mapa: Parque Ibirapuera', exact: true });
+  await readDirectLoad.click();
+  await readDirectMap.getByRole('button', { name: 'Recarregar mapa: Parque Ibirapuera', exact: true }).waitFor({ state: 'visible' });
+  if ((await readDirectMap.locator('figcaption').textContent())?.trim() !== 'Parque Ibirapuera') throw new Error('Read/History renderer removed the title after loading the map');
+  if (await readDirectMap.locator('iframe').count() !== 1) throw new Error('Read/History map did not keep exactly one frame');
+  await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+  await page.evaluate(() => { document.documentElement.lang = 'en'; });
+}
+
 async function verifyNotesHorizontalScrollGuard(page) {
   const reportedMarkdown = '## Dia 1\n\n\n***\n## Dia 2\n\n';
   const longDocument = reportedMarkdown + Array.from({ length: 64 }, (_, index) => `Paragraph ${index + 1} keeps this real Notes reading surface vertically scrollable.`).join('\n\n');
@@ -702,6 +1200,8 @@ try {
   await page.clock.setFixedTime(new Date('2026-08-20T10:00:00Z'));
   await page.goto(`${ORIGIN}/`, { waitUntil: 'networkidle' });
   await verifyEditorWorkflow(page);
+  await verifyLinkPreviewCards(page);
+  await verifyCustomMapTitles(page);
   await verifyNotesHorizontalScrollGuard(page);
   await verifyNoteRowContextMenu(page);
   await verifyHiddenNativeNavigation(page);
@@ -712,9 +1212,9 @@ try {
   await writeFile(SUCCESS_ARTIFACT, `${JSON.stringify({
     status: 'pass',
     viewport: ['1280x800', '1200x800@native-overlay', '390x844', '320x844@310%'],
-    checks: ['selection-toolbar-undo-autosave', 'read-edit', 'link-cancel-focus', 'history-preview-close-focus', 'tags-escape-focus', 'notes-horizontal-scroll-guard', 'note-row-context-actions', 'note-row-context-keyboard-focus', 'hidden-native-split-geometry', 'hidden-native-all-routes', 'compact-more-geometry', 'accessibility-more-reachability'],
+    checks: ['selection-toolbar-undo-autosave', 'read-edit', 'link-cancel-focus', 'history-preview-close-focus', 'tags-escape-focus', 'link-card-pointer-actions-and-preview', 'map-title-cancel-focus', 'map-title-occurrence-isolation', 'map-title-undo-redo', 'map-title-hydration-remount-read', 'map-action-glyph-keyboard-reload', 'reading-unloaded-map-single-surface', 'reading-loaded-map-single-surface', 'reading-map-leading-edge-alignment', 'reading-map-reentry-collapse', 'edit-map-render-stability', 'history-loaded-map-single-surface', 'short-and-direct-map-parity', 'notes-horizontal-scroll-guard', 'note-row-context-actions', 'note-row-context-keyboard-focus', 'hidden-native-split-geometry', 'hidden-native-all-routes', 'compact-more-geometry', 'accessibility-more-reachability'],
   }, null, 2)}\n`);
-  console.log('Notes writing surface smoke: selection, undo, autosave, read/edit, note row actions, hidden native navigation, compact More, and AX reachability: ok');
+  console.log('Notes writing surface smoke: custom map titles, map actions, undo, read/edit, note row actions, hidden native navigation, compact More, and AX reachability: ok');
 } catch (error) {
   await captureFailure(page, error, consoleErrors);
   throw error;

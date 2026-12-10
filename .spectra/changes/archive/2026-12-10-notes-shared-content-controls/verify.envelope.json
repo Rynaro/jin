@@ -1,0 +1,19 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Vivi"
+  },
+  "performative": "INFORM",
+  "objective": "The independent Notes GUI checks passed, including keyboard link editing, duplicate targets, pointer placement, explicit-load previews, and Portuguese popups inside a 390 px viewport.",
+  "context_delta": {
+    "verification": {
+      "checker": "VIGIL",
+      "gui_tests_passed": 2442,
+      "production_writing_smoke": "passed",
+      "viewport_width_px": 390
+    }
+  }
+}

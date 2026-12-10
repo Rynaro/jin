@@ -1,0 +1,22 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "orchestrator"
+  },
+  "performative": "INFORM",
+  "objective": "Verified proportional managed-image sizing, edit/read text wrapping, keyboard continuation, saved layout and compact bounds.",
+  "context_delta": {
+    "evidence": [
+      ".artifacts/playwright-mcp/notes-image-vigil-final-keyboard.png",
+      ".artifacts/playwright-mcp/notes-image-vigil-compact-390.png",
+      ".artifacts/playwright-mcp/notes-image-vigil-wide-read.png",
+      ".artifacts/storage/notes-image-gui-tests.json"
+    ],
+    "frontend_tests_passed": 2422,
+    "native_runtime_tested": false,
+    "outcome": "verify_pass"
+  }
+}

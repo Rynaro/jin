@@ -17,6 +17,11 @@ import MarkdownIt from 'markdown-it';
 import DOMPurify, { type Config as DOMPurifyConfig } from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { decorateCodeBlocks } from './codeChrome';
+import { parseImagePresentation } from './imageLayout';
+import { parseEmbedPresentation, resolveSupportedEmbed } from './embedPresentation';
+import { noteContentLabels, noteMediaLabels, setNoteMapAction } from './contentControls';
+import { cachedNoteLinkPreview, loadNoteLinkPreview } from './linkPreview';
+import { createNoteLinkCardFace, ensureNoteLinkCardMap, hydrateNoteLinkCardFace, looksLikeGoogleMapsLink } from './linkCard';
 
 // ── Highlight.js size guard ────────────────────────────────────────────────────
 // Fenced code blocks larger than this byte threshold skip syntax highlighting
@@ -25,6 +30,7 @@ import { decorateCodeBlocks } from './codeChrome';
 // Guard value: 50 000 characters (~50 KB), per D-LARGE-BLOCK / G-CODE-LARGE-SKIP.
 const MAX_HIGHLIGHT_BYTES = 50_000;
 const ASSET_REFERENCE_RE = /^jin-asset:\/\/sha256\/[a-f0-9]{64}$/;
+
 
 // ── GFM task-list rule (inline, no extra dependency) ──────────────────────────
 // markdown-it does NOT render GFM task lists by default, so `- [ ] foo` / `- [x] foo`
@@ -299,7 +305,13 @@ function replaceAssetLinksWithPlaceholders(fragment: DocumentFragment): void {
     placeholder.className = 'jin-asset-placeholder';
     placeholder.dataset.jinAssetHash = hash;
     const label = image.dataset.jinAssetLabel || `Attachment ${hash.slice(0, 12)}`;
+    const presentation = parseImagePresentation(image.dataset.jinAssetTitle ?? '');
     placeholder.dataset.jinAssetLabel = label;
+    placeholder.dataset.jinAssetTitle = presentation.authoredTitle;
+    if (presentation.hasLayout) {
+      placeholder.dataset.imageSize = presentation.size;
+      placeholder.dataset.imageAlign = presentation.align;
+    }
     placeholder.setAttribute('role', 'img');
     placeholder.setAttribute('aria-label', `Locally managed attachment: ${label}`);
     placeholder.textContent = label;
@@ -309,11 +321,17 @@ function replaceAssetLinksWithPlaceholders(fragment: DocumentFragment): void {
     const href = image.dataset.jinExternalImage ?? '';
     if (!/^https?:\/\//i.test(href)) continue;
     const label = image.dataset.jinAssetLabel || 'External image';
+    const labels = noteMediaLabels('embed');
+    const presentation = parseEmbedPresentation(image.dataset.jinAssetTitle ?? '');
     const figure = document.createElement('figure');
     figure.className = 'jin-external-image';
+    if (presentation.hasLayout) {
+      figure.dataset.embedSize = presentation.size;
+      figure.dataset.embedAlign = presentation.align;
+    }
     const load = document.createElement('button');
-    load.type = 'button'; load.textContent = `Load ${label}`;
-    const original = document.createElement('a'); original.href = href; original.textContent = 'Open image';
+    load.type = 'button'; load.textContent = `${labels.load}: ${label}`;
+    const original = document.createElement('a'); original.href = href; original.textContent = labels.openOriginal;
     load.addEventListener('click', () => {
       const preview = document.createElement('img');
       preview.src = href; preview.alt = label; preview.loading = 'lazy';
@@ -339,6 +357,7 @@ function promoteManagedImageMarkup(html: string): string {
     owned.className = 'jin-asset-image-source';
     owned.dataset.jinAssetHash = src.slice('jin-asset://sha256/'.length);
     owned.dataset.jinAssetLabel = image.getAttribute('alt') || '';
+    owned.dataset.jinAssetTitle = image.getAttribute('title') || '';
     image.replaceWith(owned);
   }
   for (const image of template.content.querySelectorAll<HTMLImageElement>('img[src]')) {
@@ -348,6 +367,7 @@ function promoteManagedImageMarkup(html: string): string {
     owned.className = 'jin-external-image-source';
     owned.dataset.jinExternalImage = src;
     owned.dataset.jinAssetLabel = image.getAttribute('alt') || 'External image';
+    owned.dataset.jinAssetTitle = image.getAttribute('title') || '';
     image.replaceWith(owned);
   }
   return template.innerHTML;
@@ -380,9 +400,12 @@ export async function hydrateManagedImages(
       objectUrls.push(url);
       const figure = document.createElement('figure');
       figure.className = 'jin-managed-image';
+      if (placeholder.dataset.imageSize) figure.dataset.imageSize = placeholder.dataset.imageSize;
+      if (placeholder.dataset.imageAlign) figure.dataset.imageAlign = placeholder.dataset.imageAlign;
       const image = document.createElement('img');
       image.src = url;
       image.alt = placeholder.dataset.jinAssetLabel || 'Managed image';
+      if (placeholder.dataset.jinAssetTitle) image.title = placeholder.dataset.jinAssetTitle;
       image.loading = 'lazy';
       figure.appendChild(image);
       placeholder.replaceWith(figure);
@@ -405,11 +428,49 @@ function decorateExternalLinks(fragment: DocumentFragment): void {
     let hostname = '';
     try { hostname = new URL(href).hostname.replace(/^www\./, ''); } catch { continue; }
     const label = (anchor.textContent ?? '').trim();
-    if (anchor.getAttribute('title') === 'jin-card' && anchor.parentElement?.tagName === 'P' && anchor.parentElement.childNodes.length === 1) {
+    const presentation = parseEmbedPresentation(anchor.getAttribute('title') ?? '');
+    if (presentation.hasCard && anchor.parentElement?.tagName === 'P' && anchor.parentElement.childNodes.length === 1) {
       anchor.classList.add('jin-link-card');
+      anchor.dataset.embedPresentation = anchor.getAttribute('title') ?? '';
+      anchor.dataset.linkLabel = label;
       anchor.removeAttribute('title');
       anchor.parentElement.classList.add('jin-link-card-wrap');
       anchor.dataset.linkHost = hostname;
+      const face = createNoteLinkCardFace(label, href);
+      anchor.replaceChildren(face.root);
+      if (presentation.hasLayout) {
+        anchor.dataset.embedSize = presentation.size;
+        anchor.dataset.embedAlign = presentation.align;
+      }
+      const preview = document.createElement('button');
+      const labels = noteContentLabels();
+      preview.type = 'button';
+      preview.className = 'jin-link-card__preview-action';
+      const isMapPreview = looksLikeGoogleMapsLink(href);
+      preview.textContent = isMapPreview ? labels.loadMap : labels.loadPreview;
+      if (isMapPreview) setNoteMapAction(preview, labels.loadMap);
+      preview.addEventListener('click', async () => {
+        preview.disabled = true;
+        try {
+          const result = await loadNoteLinkPreview(href);
+          const kind = hydrateNoteLinkCardFace(face, result, presentation.hasCustomTitle);
+          if (kind === 'map') {
+            ensureNoteLinkCardMap(anchor.parentElement!, result, Boolean(anchor.parentElement?.querySelector('.jin-link-card__map')));
+            setNoteMapAction(preview, labels.reloadMap);
+          } else preview.hidden = true;
+        } catch {
+          preview.textContent = labels.retryPreview;
+        } finally {
+          preview.disabled = false;
+        }
+      });
+      anchor.after(preview);
+      const cached = cachedNoteLinkPreview(href);
+      if (cached) {
+        const kind = hydrateNoteLinkCardFace(face, cached, presentation.hasCustomTitle);
+        if (kind === 'map') setNoteMapAction(preview, labels.loadMap);
+        else preview.hidden = true;
+      }
     } else if (label && label !== href) {
       anchor.classList.add('jin-inline-link');
       anchor.dataset.linkHost = hostname;
@@ -431,60 +492,50 @@ function decorateExternalLinks(fragment: DocumentFragment): void {
 /** Add app-owned embeds only for standalone YouTube and Google Maps links. */
 function decorateSupportedEmbeds(fragment: DocumentFragment): void {
   for (const paragraph of Array.from(fragment.querySelectorAll('p'))) {
-    if (paragraph.childNodes.length !== 1) continue;
     const link = paragraph.firstElementChild;
-    if (!(link instanceof HTMLAnchorElement) || (link.textContent?.trim() !== link.href && !link.classList.contains('jin-link-card'))) continue;
+    if (paragraph.childNodes.length !== 1 && !(link instanceof HTMLAnchorElement && link.classList.contains('jin-link-card'))) continue;
+    if (!(link instanceof HTMLAnchorElement) || !link.classList.contains('jin-link-card')) continue;
     let url: URL;
     try { url = new URL(link.href); } catch { continue; }
-    let source: string | null = null;
-    let title = '';
-    const host = url.hostname.toLowerCase().replace(/^www\./, '');
     const pageOrigin = typeof window === 'undefined' ? '' : window.location.origin;
-    // Tauri's WKWebView uses a custom scheme. YouTube's origin parameter
-    // requires an HTTP(S) identity, so use Jin's registered bundle id there.
-    const playerOrigin = /^https?:\/\//i.test(pageOrigin) ? pageOrigin : 'https://dev.jin.gui';
-    if (host === 'youtu.be') {
-      const id = url.pathname.slice(1).split('/')[0];
-      if (/^[A-Za-z0-9_-]{6,}$/.test(id)) {
-        source = `https://www.youtube-nocookie.com/embed/${id}?rel=0${playerOrigin ? `&origin=${encodeURIComponent(playerOrigin)}` : ''}`;
-        title = 'YouTube video';
-      }
-    } else if (host === 'youtube.com' || host === 'm.youtube.com') {
-      const id = url.pathname.startsWith('/embed/') ? url.pathname.slice('/embed/'.length).split('/')[0] : url.searchParams.get('v');
-      if (id && /^[A-Za-z0-9_-]{6,}$/.test(id)) {
-        source = `https://www.youtube-nocookie.com/embed/${id}?rel=0${playerOrigin ? `&origin=${encodeURIComponent(playerOrigin)}` : ''}`;
-        title = 'YouTube video';
-      }
-    } else if (/^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host) && url.pathname.startsWith('/maps')) {
-      if (url.pathname.startsWith('/maps/embed') && url.searchParams.has('pb')) {
-        source = url.href; title = 'Google Maps location';
-      } else {
-        const place = url.pathname.match(/\/maps\/place\/([^/]+)/)?.[1];
-        const coordinates = url.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-        let decodedPlace = '';
-        if (place) {
-          try { decodedPlace = decodeURIComponent(place.replace(/\+/g, ' ')); }
-          catch { /* Keep malformed source as an ordinary safe link. */ }
-        }
-        const query = url.searchParams.get('q') || url.searchParams.get('query') || decodedPlace || (coordinates ? `${coordinates[1]},${coordinates[2]}` : '');
-        if (query && query.length <= 512) { source = `https://www.google.com/maps?q=${encodeURIComponent(query)}&output=embed`; title = 'Google Maps location'; }
-      }
-    }
-    if (!source) continue;
+    const embed = resolveSupportedEmbed(url.href, pageOrigin);
+    if (!embed) continue;
+    // decorateExternalLinks removes terminal card metadata from the visible
+    // anchor title, so use the copied app-owned data attributes for parity.
+    const presentation = {
+      hasCustomTitle: parseEmbedPresentation(link.dataset.embedPresentation ?? '').hasCustomTitle,
+      hasLayout: Boolean(link.dataset.embedSize && link.dataset.embedAlign),
+      size: link.dataset.embedSize,
+      align: link.dataset.embedAlign,
+    };
     const wrapper = document.createElement('figure');
+    const labels = noteMediaLabels('embed');
+    const isMap = embed.provider === 'maps';
     wrapper.className = 'jin-source-embed';
+    if (presentation.hasLayout) {
+      wrapper.dataset.embedSize = presentation.size!;
+      wrapper.dataset.embedAlign = presentation.align!;
+    }
+    const previewTitle = presentation.hasCustomTitle ? (link.dataset.linkLabel ?? '').trim() : embed.title;
     const load = document.createElement('button');
-    load.type = 'button'; load.className = 'jin-source-embed__load'; load.textContent = `Load ${title}`;
+    const loadLabel = isMap ? labels.loadMap : labels.load;
+    load.type = 'button'; load.className = 'jin-source-embed__load'; load.textContent = `${loadLabel}: ${previewTitle}`;
+    if (isMap) setNoteMapAction(load, loadLabel, `${loadLabel}: ${previewTitle}`);
     const original = document.createElement('a');
-    original.href = url.href; original.textContent = 'Open original'; original.className = 'jin-source-embed__original';
+    original.href = url.href; original.textContent = isMap ? labels.openMap : labels.openOriginal; original.className = 'jin-source-embed__original';
     load.addEventListener('click', () => {
       const frame = document.createElement('iframe');
-      frame.src = source!; frame.title = title; frame.loading = 'lazy'; frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.src = embed.source; frame.title = previewTitle; frame.loading = isMap ? 'eager' : 'lazy'; frame.referrerPolicy = 'strict-origin-when-cross-origin';
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-presentation');
       frame.setAttribute('allow', 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen');
-      wrapper.replaceChildren(frame, original);
-    }, { once: true });
-    wrapper.append(load, original);
+      if (isMap) {
+        setNoteMapAction(load, labels.reloadMap, `${labels.reloadMap}: ${previewTitle}`);
+        wrapper.replaceChildren(title, frame, load, original);
+      } else wrapper.replaceChildren(frame, original);
+    }, isMap ? undefined : { once: true });
+    const title = document.createElement('figcaption');
+    title.textContent = previewTitle;
+    wrapper.append(title, load, original);
     paragraph.replaceWith(wrapper);
   }
 }

@@ -21,6 +21,7 @@ import { resolve } from 'node:path';
 import { globSync } from 'node:fs';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderMarkdownFragment, hydrateManagedImages, _getMdInstance } from '../lib/notes/markdown';
+import { resolveSupportedEmbed } from '../lib/notes/embedPresentation';
 
 if (!URL.createObjectURL) {
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:test' });
@@ -111,6 +112,7 @@ function assertInert(frag: DocumentFragment): void {
 // ── Reset XSS canaries ────────────────────────────────────────────────────────
 
 beforeEach(() => {
+  localStorage.removeItem('jin.notes.link-previews.v1');
   const win = window as Record<string, unknown>;
   delete win['__xss_notes'];
   delete win['__xss_block'];
@@ -238,12 +240,64 @@ describe('renderMarkdownFragment — positive controls (real markdown renders)',
     expect(card.classList.contains('jin-link-card')).toBe(true);
     expect(card.hasAttribute('title')).toBe(false);
   });
+
+  it('hydrates a cached reading card without replacing its title or domain face', () => {
+    localStorage.setItem('jin.notes.link-previews.v1', JSON.stringify({
+      'https://example.com/pricing': {
+        title: 'Plans and pricing',
+        imageDataUrl: 'data:image/png;base64,AA==',
+        resolvedUrl: 'https://example.com/pricing',
+        cachedAt: Date.now(),
+      },
+    }));
+    const card = queryFrag(renderMarkdownFragment('[Example](https://example.com/pricing "jin-card")'), '.jin-link-card')!;
+    expect(card.querySelector('.jin-link-card__copy strong')?.textContent).toBe('Plans and pricing');
+    expect(card.querySelector('.jin-link-card__copy > span')?.textContent).toBe('example.com');
+    expect(card.querySelector<HTMLImageElement>('.jin-link-card__thumbnail')?.hidden).toBe(false);
+  });
+
+  it('loads one Maps frame when a cached short-link card is activated repeatedly', async () => {
+    const original = 'https://maps.app.goo.gl/example';
+    localStorage.setItem('jin.notes.link-previews.v1', JSON.stringify({
+      [original]: {
+        title: 'Museum', imageDataUrl: null,
+        resolvedUrl: 'https://www.google.com/maps/place/Museum/@-8.7,115.1,17z', cachedAt: Date.now(),
+      },
+    }));
+    const root = document.createElement('div');
+    root.append(renderMarkdownFragment(`[Museum](${original} "jin-card")`));
+    const load = root.querySelector<HTMLButtonElement>('.jin-link-card__preview-action')!;
+    load.click();
+    await Promise.resolve();
+    load.click();
+    await Promise.resolve();
+    expect(root.querySelectorAll('.jin-link-card__map')).toHaveLength(1);
+    expect(load.textContent).toContain('Reload map');
+  });
 });
 
 describe('safe source previews', () => {
-  it('offers click-to-load YouTube and Maps previews while retaining original links', () => {
+  it('retains terminal embed layout while requiring explicit provider load', () => {
     const root = document.createElement('div');
-    root.append(renderMarkdownFragment('https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
+    root.append(renderMarkdownFragment('[video](https://www.youtube.com/watch?v=dQw4w9WgXcQ "jin-card | jin-embed:size=small;align=left")'));
+    const embed = root.querySelector<HTMLElement>('.jin-source-embed')!;
+    expect(embed.dataset.embedSize).toBe('small');
+    expect(embed.dataset.embedAlign).toBe('left');
+    expect(embed.querySelector('iframe')).toBeNull();
+    embed.querySelector<HTMLButtonElement>('.jin-source-embed__load')!.click();
+    expect(embed.querySelector('iframe')).not.toBeNull();
+  });
+
+  it('keeps a human-labelled provider URL as an ordinary standalone link without a terminal card marker', () => {
+    const root = document.createElement('div');
+    root.append(renderMarkdownFragment('[Interview](https://youtu.be/dQw4w9WgXcQ)'));
+    expect(root.querySelector('.jin-source-embed')).toBeNull();
+    expect(root.querySelector('a')?.textContent).toBe('Interview');
+  });
+
+  it('offers click-to-load promoted YouTube and Maps previews while retaining original links', () => {
+    const root = document.createElement('div');
+    root.append(renderMarkdownFragment('[video](https://www.youtube.com/watch?v=dQw4w9WgXcQ "jin-card")'));
     const youtube = root.querySelector<HTMLElement>('.jin-source-embed')!;
     const map = queryFrag(renderMarkdownFragment('[map](https://www.google.com/maps/place/S%C3%A3o+Paulo/@-23.55,-46.63,12z "jin-card")'), '.jin-source-embed')!;
     expect(youtube.querySelector('iframe')).toBeNull();
@@ -259,6 +313,13 @@ describe('safe source previews', () => {
     expect(frame.getAttribute('allow')).not.toContain('clipboard-write');
   });
 
+  it('keeps a bare provider URL as an inline link in reading view', () => {
+    const root = document.createElement('div');
+    root.append(renderMarkdownFragment('https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
+    expect(root.querySelector('.jin-source-embed')).toBeNull();
+    expect(root.querySelector('a')?.textContent).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  });
+
   it('does not mistake unrelated Google subdomains or lookalike hosts for Maps', () => {
     for (const source of [
       'https://docs.google.com/maps/place/Sao+Paulo',
@@ -271,7 +332,14 @@ describe('safe source previews', () => {
     const malformedMap = renderMarkdownFragment('https://www.google.com/maps/place/Caf%C3%');
     expect(queryFrag(malformedMap, '.jin-source-embed')).toBeNull();
     expect(queryFrag(malformedMap, 'a')?.getAttribute('href')).toContain('google.com/maps/place/Caf%C3');
-    expect(queryFrag(renderMarkdownFragment('https://www.google.co.uk/maps/search/?api=1&query=Bath'), '.jin-source-embed')).not.toBeNull();
+    expect(queryFrag(renderMarkdownFragment('https://www.google.co.uk/maps/search/?api=1&query=Bath'), '.jin-source-embed')).toBeNull();
+  });
+
+  it('keeps the exact pin or CID from canonical Maps redirects', () => {
+    const place = resolveSupportedEmbed('https://www.google.com/maps/place/SAKA+Museum/@-8.7895889,115.1431983,17z')!;
+    expect(place.source).toContain(encodeURIComponent('-8.7895889,115.1431983'));
+    const cid = resolveSupportedEmbed('https://www.google.com/maps?cid=435678912345678901')!;
+    expect(cid.source).toContain('cid=435678912345678901');
   });
 
   it('keeps HTTPS markdown images inert until explicitly loaded', () => {

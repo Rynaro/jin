@@ -1,0 +1,28 @@
+change_id: notes-custom-preview-titles-map-action
+title: Custom preview titles and map action presentation
+decision:
+  title: occurrence-level custom title through the existing ellipsis menu
+  persistence: retain title with the authored link through preview, cache, map, read, and history states
+  maps: localized semantic map action with visible reload and keyboard focus
+  links: pasted HTTP(S) links remain text-first until explicit promotion
+acceptance:
+  - id: TITLE-1
+    requirement: Rename one map or link occurrence without changing unrelated occurrences
+  - id: TITLE-2
+    requirement: Customized titles survive metadata, cache, map reload, Read, and History rendering
+  - id: TITLE-3
+    requirement: Escape cancels and keyboard commit supports existing undo
+  - id: MAP-1
+    requirement: Load and reload map controls retain localized accessible names and responsive focusable presentation
+  - id: LINK-1
+    requirement: Pasted HTTP(S) links remain inline until explicit card promotion
+verification:
+  frontend: focused Notes tests, production smoke, token discipline, CSS lint, and diff validation
+  visual: desktop and narrow Notes screenshots with menu, title editor, map load, and reload states
+  native: no native policy change; rely on archived Maps frame verification
+ownership:
+  maker: Vivi
+  checker: VIGIL
+tradeoffs:
+  - Custom titles add portable Markdown metadata while preserving the original destination
+  - A localized action label improves clarity while keeping the compact card geometry

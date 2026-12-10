@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Kupo"
+  },
+  "performative": "INFORM",
+  "objective": "Verified fixed thumbnail row in Edit and Read at wide and narrow widths. The production smoke passed with settled thumbnail geometry.",
+  "context_delta": {
+    "ise": {
+      "verification": {
+        "attestation": "Production browser smoke and independent 390px menu inspection",
+        "checker": "VIGIL",
+        "evidence": [
+          ".artifacts/storage/notes-small-link-cards-final-app.json",
+          ".artifacts/playwright-mcp/compact-link-card-desktop.png"
+        ]
+      }
+    }
+  }
+}

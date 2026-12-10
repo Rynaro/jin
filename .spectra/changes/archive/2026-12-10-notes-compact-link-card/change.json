@@ -1,0 +1,22 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-compact-link-card",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "Kupo",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "compact",
+      "given": "A Notes link card with preview artwork",
+      "when": "View the card in Edit or Read",
+      "then": "A fixed thumbnail sits alongside the title and domain on desktop and narrow screens; the existing menu remains usable",
+      "verify_method": "Browser layout and production Notes smoke tests"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-compact-link-card/spec.md",
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-compact-link-card",
+  "has_code": true
+}

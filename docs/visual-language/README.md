@@ -202,14 +202,15 @@ visible forced-colors mark. [`render.ts`](../../jin-gui/src/lib/notes/render.ts)
 [`codeChrome.ts`](../../jin-gui/src/lib/notes/codeChrome.ts) own those states.
 
 Notes reading and editing use the same literary title and prose type roles and
-a compact, neutral link-card treatment. Pasting one complete web URL into an empty paragraph makes
-the canonical `jin-card` Markdown link; pasting over selected prose makes an
-inline link in one undoable edit. Code spans, fences, and ordinary prose keep
-their source. Read and History links, plus explicit Edit link actions, show the
-same Cancel-first destination dialog before opening HTTP(S) in the system
-browser. Browser navigation and new windows from the native main webview are
-restricted to Jin's exact app origin; OAuth keeps its separate system-browser
-flow. [`externalLinks.ts`](../../jin-gui/src/lib/ui/externalLinks.ts),
+a compact, neutral link-card treatment. Pasting one complete web URL keeps the
+full destination as inline linked text, while pasting over selected prose makes
+an inline Markdown link in one undoable edit. A writer explicitly promotes one
+occurrence to a card before requesting its preview or map. Code spans, fences,
+and ordinary prose keep their source. Read and History links, plus explicit Edit
+link actions, show the same Cancel-first destination dialog before opening
+HTTP(S) in the system browser. Browser navigation and new windows from the
+native main webview are restricted to Jin's exact app origin; OAuth keeps its
+separate system-browser flow. [`externalLinks.ts`](../../jin-gui/src/lib/ui/externalLinks.ts),
 [`livePreview.ts`](../../jin-gui/src/lib/notes/livePreview.ts), and
 [`external_links.rs`](../../jin-gui/src-tauri/src/external_links.rs) own this
 boundary.

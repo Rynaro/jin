@@ -1,0 +1,36 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-image-toolbar-refinement",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "an editable note with a managed image",
+      "when": "the writer opens its layout disclosure",
+      "then": "the toolbar SHALL visually group size and placement, distinguish the selected options and give writing and source actions a quieter treatment",
+      "verify_method": "browser visual review"
+    },
+    {
+      "id": "AC-2",
+      "given": "a keyboard user in English or Brazilian Portuguese",
+      "when": "the writer opens the controls and selects an image option",
+      "then": "the controls SHALL expose localized names and pressed states, preserve focus and apply the same image edits",
+      "verify_method": "editor regression and browser checks"
+    },
+    {
+      "id": "AC-3",
+      "given": "a narrow note or enlarged controls",
+      "when": "the image toolbar is open",
+      "then": "the controls SHALL fit within the note and remain visually distinct at the supported pointer and text settings",
+      "verify_method": "compact, touch, and adaptive color browser checks"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-image-toolbar-refinement/spec.md",
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-image-toolbar-refinement",
+  "has_code": true
+}

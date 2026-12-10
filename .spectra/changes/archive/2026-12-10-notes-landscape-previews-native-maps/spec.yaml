@@ -1,0 +1,25 @@
+change_id: notes-landscape-previews-native-maps
+title: Notes landscape previews and native Maps frames
+decision:
+  preview: 16:7 page art above title and domain, up to 38rem writing measure
+  options: Edit exposes localized keyboard-focusable source, open, and inline actions; Read and History expose linked-card preview or reload actions read-only
+  links: pasted HTTP(S) links remain text-first until explicit promotion
+  maps: explicit eager sandboxed frame with visible reload and original browser link
+  native: permit validated non-main-frame Google Maps embeds and delegate all other navigation to Wry
+acceptance:
+  - id: wide
+    requirement: Page preview art spans the card above readable metadata at narrow and desktop widths
+  - id: menu
+    requirement: Edit keyboard activation opens localized source, open, and inline actions without changing authored source
+  - id: read-history
+    requirement: Read and History expose linked-card preview or reload actions while preserving read-only semantics
+  - id: text-first
+    requirement: Pasted HTTP(S) links remain inline until explicit promotion
+  - id: maps
+    requirement: Explicit map loading creates one replaceable provider frame and retains reload and original URL actions
+  - id: native
+    requirement: Real macOS WebKit renders the child map while Jin top-level navigation and popups remain guarded
+verification:
+  frontend: focused Notes tests, CSS lint, TypeScript/Vite build, browser layout and interaction checks
+  native: independent macOS WebKit/Tauri verification with drawn provider content
+  package: updated Jin.app opened for owner inspection

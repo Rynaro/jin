@@ -1,0 +1,15 @@
+change_id: notes-shared-content-controls
+title: Shared Notes content controls
+maker: Vivi
+checker: VIGIL
+acceptance:
+  - id: CC-1
+    requirement: "the Notes GUI SHALL render the common control groups, keyboard behavior and localized labels from a reusable component, preserving existing image actions"
+  - id: CC-2
+    requirement: "the writer SHALL be able to open the selected destination through the existing confirmation or edit that occurrence without modifying surrounding prose or duplicates"
+  - id: CC-3
+    requirement: "the editor SHALL provide layout and appropriate source actions, preserve the original destination and require an explicit action to load media"
+  - id: CC-4
+    requirement: "the note SHALL preserve its appearance and portable Markdown, including the authored link text; undo SHALL restore the prior source"
+  - id: CC-5
+    requirement: "controls SHALL respect editing permissions and existing URL policies, preserve ordinary typing, and remain usable in a narrow writing column"
