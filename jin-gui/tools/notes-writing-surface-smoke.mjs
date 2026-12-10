@@ -439,6 +439,8 @@ async function verifyCustomMapTitles(page) {
     }, source);
   };
   const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+  // CodeMirror uses Cmd-Shift-Z on macOS and Ctrl-Y on Linux and Windows.
+  const redoShortcut = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y';
   const shortMapUrl = 'https://maps.app.goo.gl/ZtCHxJ5qVp6dnEDM6';
   const original = `Mapas favoritos.\n\n[Google Maps location](${shortMapUrl} "jin-card")\n\n[Google Maps location](${shortMapUrl} "jin-card")`;
   await writeDoc(original);
@@ -476,7 +478,7 @@ async function verifyCustomMapTitles(page) {
   await page.keyboard.press(`${modifier}+z`);
   const afterUndo = await readDoc();
   if (afterUndo !== original) throw new Error(`One undo did not restore the pre-rename source: ${afterUndo}`);
-  await page.keyboard.press(`${modifier}+Shift+z`);
+  await page.keyboard.press(redoShortcut);
   const afterRedo = await readDoc();
   if (afterRedo !== customSource) throw new Error(`Redo did not restore the custom title source: ${afterRedo}`);
 
