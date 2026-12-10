@@ -1137,7 +1137,9 @@ describe('Link-collapse gates (LPK-1 / LPK-2)', () => {
     const state = makeState(doc, 0);
     const items = collectDecos(buildLivePreviewDecorations(state));
     expect(items.some((item) => item.from === 2 && item.to === doc.length && item.hasWidget)).toBe(true);
-    expect(collectDecos(buildLivePreviewDecorations(makeState(doc, 5))).some(item => item.hasWidget)).toBe(false);
+    const active = collectDecos(buildLivePreviewDecorations(makeState(doc, 5)));
+    expect(active.some(item => item.from === 2 && item.to === doc.length && item.hasWidget)).toBe(false);
+    expect(active.filter(item => item.from === doc.length && item.to === doc.length && item.hasWidget)).toHaveLength(1);
     expect(state.doc.toString()).toBe(doc);
   });
 
@@ -1706,4 +1708,5 @@ describe('G-LP-CODE-BG-CLASSES — first/last modifier classes on fenced-code li
     expect(ranges.map((r) => r.from)).toEqual(expected);
     for (const r of ranges) expect(r.to).toBe(r.from);
   });
+
 });

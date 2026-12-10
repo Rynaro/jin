@@ -1,0 +1,22 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-reading-map-surface",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "surface",
+      "given": "A loaded short Maps link in a read-only note",
+      "when": "Display or reload the map at desktop and narrow widths",
+      "then": "A single visible card surrounds the title link, reload action and iframe. Before loading, the preview remains compact.",
+      "verify_method": "Production Notes browser layout and interaction tests"
+    }
+  ],
+  "spec_ref": null,
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-reading-map-surface",
+  "has_code": true
+}

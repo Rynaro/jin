@@ -1,0 +1,57 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-text-links-and-rich-previews",
+  "status": "archived",
+  "tier": "full",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "P-1",
+      "given": "a web or provider URL and an ordinary paragraph",
+      "when": "a writer pastes the URL",
+      "then": "Edit and Read SHALL show an inline link until explicitly promoted, with a single undo",
+      "verify_method": "targeted implementation tests and independent interaction checks"
+    },
+    {
+      "id": "P-2",
+      "given": "an explicit card with a long URL",
+      "when": "its Options menu opens",
+      "then": "the card SHALL keep its readable text width and the menu SHALL fit the desktop or narrow note column",
+      "verify_method": "targeted implementation tests and independent interaction checks"
+    },
+    {
+      "id": "P-3",
+      "given": "a public web link",
+      "when": "a writer requests its preview",
+      "then": "the app SHALL use actual page metadata and a locally reusable thumbnail when available, retaining a usable fallback and original destination",
+      "verify_method": "targeted implementation tests and independent interaction checks"
+    },
+    {
+      "id": "P-4",
+      "given": "a shortened or direct Google Maps place URL",
+      "when": "the writer requests the map",
+      "then": "the app SHALL resolve a recognized destination and load an interactive map without rewriting the original link",
+      "verify_method": "targeted implementation tests and independent interaction checks"
+    },
+    {
+      "id": "P-5",
+      "given": "a slow, unavailable or nonpublic preview destination",
+      "when": "a preview is requested",
+      "then": "the native resolver SHALL bound requests, reject unsafe destinations and allow the note to remain editable",
+      "verify_method": "targeted implementation tests and independent interaction checks"
+    },
+    {
+      "id": "P-6",
+      "given": "a note with existing cards or repeated links",
+      "when": "the note is reopened or one occurrence changes presentation",
+      "then": "the UI SHALL preserve Markdown, per-occurrence actions and keyboard accessibility in both supported languages",
+      "verify_method": "targeted implementation tests and independent interaction checks"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-text-links-and-rich-previews/spec.md",
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-text-links-and-rich-previews",
+  "has_code": true
+}

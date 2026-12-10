@@ -1,0 +1,25 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Native macOS WebKit renders the Maps child frame and preserves main-window and popup policies. Notes production browser checks verify wide art, keyboard options, unchanged source and explicit map reload.",
+  "context_delta": {
+    "ise": {
+      "verification": {
+        "attestation": "VIGIL independently exercised the production Objective-C delegate in a real sandboxed WKWebView and checked the matching Rust URL policy with its native tests. The browser regression checks cover the Jin editor UI.",
+        "checker": "VIGIL",
+        "evidence": [
+          ".artifacts/native-map-webkit/qa-log.md",
+          ".artifacts/native-map-webkit/after-frame-policy.png",
+          ".artifacts/storage/maps-proxy-native-full-lib.json",
+          ".artifacts/playwright-mcp/notes-landscape-menu-390-pt.png"
+        ]
+      }
+    }
+  }
+}

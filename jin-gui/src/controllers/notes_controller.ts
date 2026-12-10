@@ -2047,7 +2047,9 @@ export default class NotesController extends Controller {
       view.dispatch({ selection: { anchor, head } });
       const filename = this.escapeMarkdownLinkLabel(asset.original_names[0] || 'attachment');
       const isImage = typeof asset.mime === 'string' && /^image\/(?:png|jpeg|gif|webp)$/.test(asset.mime);
-      editor.insertText(`${isImage ? '!' : ''}[${filename}](jin-asset://sha256/${asset.sha256})`);
+      const reference = `${isImage ? '!' : ''}[${filename}](jin-asset://sha256/${asset.sha256})`;
+      if (isImage) editor.insertManagedImages([reference]);
+      else editor.insertText(reference);
     } catch (err: unknown) {
       if (isJinErrorDto(err)) {
         this.dispatch('error', { detail: err, prefix: 'app', bubbles: true });

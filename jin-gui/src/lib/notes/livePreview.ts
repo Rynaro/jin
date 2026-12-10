@@ -11,7 +11,7 @@
  * No markdown-it, no dompurify, no innerHTML.
  */
 
-import { type EditorState, RangeSetBuilder, StateField } from '@codemirror/state';
+import { type EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -21,6 +21,15 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { isolateHistory } from '@codemirror/commands';
+import type { SyntaxNode } from '@lezer/common';
+import { CodeXml, CornerDownLeft, ExternalLink, createElement as createLucideElement } from 'lucide';
+import { type ManagedImageSource, parseManagedImageSource } from './imageLayout';
+import { escapeMarkdownLinkLabel, formatEmbedSource, parseEmbedSource, type EmbedSource, unescapeMarkdownLinkLabel } from './embedSource';
+import { formatEmbedTitle, parseEmbedPresentation } from './embedPresentation';
+import { createNoteContentButton, createNoteContentControls, createNoteContentGroup, createNoteMediaLayoutGroups, noteContentLabels, noteMediaLabels, setNoteMapAction, showNoteTitleEditor } from './contentControls';
+import { cachedNoteLinkPreview, consumeRequestedCardPreview, loadNoteLinkPreview } from './linkPreview';
+import { createNoteLinkCardFace, ensureNoteLinkCardMap, hydrateNoteLinkCardFace, looksLikeGoogleMapsLink } from './linkCard';
 
 // ── Exported constants ────────────────────────────────────────────────────────
 
@@ -118,41 +127,180 @@ export class CheckboxWidget extends WidgetType {
 }
 
 /** Inactive authored link cards occupy one legal CM block widget. */
+function renamedLinkCardChange(view: EditorView, from: number, label: string): { from: number; to: number; insert: string } | null {
+  let node: SyntaxNode | null = syntaxTree(view.state).resolveInner(Math.min(from + 1, view.state.doc.length), 1);
+  while (node && node.name !== 'Link') node = node.parent;
+  if (!node) return null;
+  const marks: SyntaxNode[] = [];
+  let title: SyntaxNode | null = null;
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'LinkMark') marks.push(child);
+    if (child.name === 'LinkTitle') title = child;
+  }
+  if (marks.length < 2 || !title) return null;
+  const titleRaw = view.state.sliceDoc(title.from, title.to);
+  const presentation = parseEmbedPresentation(titleRaw.slice(1, -1));
+  if (!presentation.hasCard) return null;
+  const encodedLabel = escapeMarkdownLinkLabel(label);
+  const formattedTitle = formatEmbedTitle({ ...presentation, hasCustomTitle: true }, presentation, presentation.hasLayout);
+  const source = view.state.sliceDoc(node.from, node.to);
+  const labelStart = marks[0].to - node.from;
+  const labelEnd = marks[1].from - node.from;
+  const titleStart = title.from - node.from;
+  const titleEnd = title.to - node.from;
+  const quote = titleRaw[0];
+  return {
+    from: node.from,
+    to: node.to,
+    insert: `${source.slice(0, labelStart)}${encodedLabel}${source.slice(labelEnd, titleStart)}${quote}${formattedTitle}${quote}${source.slice(titleEnd)}`,
+  };
+}
+
 export class LinkCardWidget extends WidgetType {
-  constructor(readonly label: string, readonly href: string, readonly from: number) { super(); }
+  constructor(readonly label: string, readonly href: string, readonly from: number, readonly canEdit = true, readonly hasCustomTitle = false) { super(); }
 
   toDOM(view: EditorView): HTMLElement {
     const card = document.createElement('div');
     card.className = 'cm-link-card-widget';
-    const edit = document.createElement('button');
-    edit.type = 'button'; edit.className = 'cm-link-card-widget__edit';
-    edit.dataset.cmLinkFocus = String(this.from);
-    edit.setAttribute('aria-label', `Edit link card: ${this.label}`);
-    edit.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      event.stopPropagation();
+    const labels = noteContentLabels();
+    const face = createNoteLinkCardFace(this.label, this.href);
+    const edit = document.createElement(this.canEdit ? 'button' : 'div');
+    const focusSource = (): void => {
       view.dispatch({ selection: { anchor: this.from + 1 }, scrollIntoView: true });
       view.focus();
-    });
-    const title = document.createElement('strong'); title.textContent = this.label;
-    const address = document.createElement('span'); address.textContent = this.href;
-    edit.append(title, address);
-    const open = document.createElement('button');
-    open.type = 'button'; open.className = 'cm-link-card-widget__open';
+    };
+    if (edit instanceof HTMLButtonElement) {
+      edit.type = 'button';
+      edit.dataset.cmLinkFocus = String(this.from);
+      edit.setAttribute('aria-label', `${labels.editCard}: ${this.label}`);
+      edit.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault(); event.stopPropagation();
+        focusSource();
+      });
+      face.thumbnail.addEventListener('pointerdown', event => event.stopPropagation());
+      face.thumbnail.addEventListener('mousedown', event => event.stopPropagation());
+      face.thumbnail.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        focusSource();
+      });
+    }
+    edit.className = 'cm-link-card-widget__edit';
+    edit.append(face.copy);
+    const controls = createNoteContentControls(`Link: ${this.label}`, labels.controls, 'cm-link-card-widget__controls');
+    face.metadata.replaceChildren(edit, controls.root);
+    const open = createNoteContentButton(labels.open, { action: true, compactLabel: labels.openShort });
+    open.classList.add('cm-link-card-widget__open');
+    open.prepend(createLucideElement(ExternalLink, { 'aria-hidden': 'true', 'stroke-width': '1.75' }));
     open.dataset.cmLinkOpen = this.href;
     open.dataset.cmLinkFocus = String(this.from);
-    open.textContent = '↗';
-    open.setAttribute('aria-label', 'Open link in browser');
-    card.append(edit, open);
+    const source = createNoteContentButton(`${labels.editLinkMarkdown}: ${this.label}`, { action: true, compactLabel: labels.edit });
+    source.classList.add('cm-link-card-widget__source');
+    source.dataset.cmLinkFocus = String(this.from);
+    source.prepend(createLucideElement(CodeXml, { 'aria-hidden': 'true', 'stroke-width': '1.75' }));
+    const rename = createNoteContentButton(labels.renameTitle, { action: true, compactLabel: labels.renameTitle });
+    rename.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      showNoteTitleEditor(rename, labels, face.title.textContent ?? this.label, title => {
+        const line = view.state.doc.lineAt(this.from);
+        const source = parseEmbedSource(line.text, typeof window === 'undefined' ? '' : window.location.origin);
+        if (source) {
+          const insert = formatEmbedSource(source, { size: source.presentation.size, align: source.presentation.align }, { label: title, customTitle: true, preserveLayout: true });
+          if (insert !== line.text) view.dispatch({ changes: { from: line.from, to: line.to, insert }, scrollIntoView: true, annotations: isolateHistory.of('full') });
+          return;
+        }
+        const change = renamedLinkCardChange(view, this.from, title);
+        if (change) view.dispatch({ changes: change, scrollIntoView: true, annotations: isolateHistory.of('full') });
+      });
+    });
+    const inline = createNoteContentButton(labels.showInline, { action: true, compactLabel: labels.showInline });
+    inline.dataset.cmInlineLinkControl = 'card'; inline.dataset.cmLinkFocus = String(this.from);
+    const previewLabel = looksLikeGoogleMapsLink(this.href) ? labels.loadMap : labels.loadPreview;
+    const preview = createNoteContentButton(previewLabel, { action: true, compactLabel: previewLabel });
+    preview.classList.add('cm-link-card-widget__preview-action');
+    if (looksLikeGoogleMapsLink(this.href)) setNoteMapAction(preview, labels.loadMap);
+    // This action owns its click locally. Keep CodeMirror from selecting the
+    // source range before its asynchronous preview request can begin.
+    preview.addEventListener('pointerdown', event => event.stopPropagation());
+    preview.addEventListener('mousedown', event => event.stopPropagation());
+    preview.addEventListener('click', async () => {
+      preview.disabled = true;
+      try {
+        const result = await loadNoteLinkPreview(this.href);
+        const kind = hydrateNoteLinkCardFace(face, result, this.hasCustomTitle);
+        if (kind === 'map') {
+          ensureNoteLinkCardMap(card, result, Boolean(card.querySelector('.jin-link-card__map')));
+          setNoteMapAction(preview, labels.reloadMap);
+        } else preview.hidden = true;
+      } catch {
+        preview.textContent = labels.retryPreview;
+      } finally {
+        preview.disabled = false;
+      }
+    });
+    controls.actions.append(...(this.canEdit ? [rename, source, open, inline] : [open]));
+    card.append(face.root, preview);
+    const cached = cachedNoteLinkPreview(this.href);
+    if (cached) {
+      const kind = hydrateNoteLinkCardFace(face, cached, this.hasCustomTitle);
+      if (kind === 'map') setNoteMapAction(preview, labels.loadMap);
+      else preview.hidden = true;
+    }
+    if (consumeRequestedCardPreview(view, this.from, this.href)) preview.click();
     return card;
   }
 
   eq(other: WidgetType): boolean {
-    return other instanceof LinkCardWidget && other.label === this.label && other.href === this.href && other.from === this.from;
+    return other instanceof LinkCardWidget && other.label === this.label && other.href === this.href && other.from === this.from && other.canEdit === this.canEdit && other.hasCustomTitle === this.hasCustomTitle;
   }
 
   ignoreEvent(): boolean { return false; }
+}
+
+/** Compact, on-demand actions for an authored link embedded in prose. */
+export class InlineLinkControlsWidget extends WidgetType {
+  constructor(readonly from: number, readonly href: string, readonly label: string, readonly canShowAsCard = true, readonly card = false) { super(); }
+  toDOM(): HTMLElement {
+    const labels = noteContentLabels();
+    const wrap = document.createElement('span');
+    wrap.className = 'cm-inline-link-controls';
+    wrap.dataset.cmInlineLinkControls = String(this.from);
+    const controls = createNoteContentControls(`Link: ${this.label}`, labels.controls, 'cm-inline-link-controls__disclosure');
+    const action = (kind: 'open' | 'edit' | 'card', label: string, icon?: typeof ExternalLink, disabled = false): void => {
+      const button = createNoteContentButton(label, { compactLabel: icon ? undefined : label, action: true });
+      button.dataset.cmInlineLinkControl = kind; button.dataset.cmLinkFocus = String(this.from);
+      if (kind === 'open') button.dataset.cmLinkOpen = this.href;
+      if (icon) button.append(createLucideElement(icon, { 'aria-hidden': 'true', 'stroke-width': '1.75' }));
+      button.disabled = disabled; controls.actions.append(button);
+    };
+    action('open', labels.open, ExternalLink);
+    action('edit', labels.edit, CodeXml);
+    action('card', this.card ? labels.showInline : labels.showAsCard, undefined, !this.card && !this.canShowAsCard);
+    wrap.append(controls.root);
+    return wrap;
+  }
+  eq(other: WidgetType): boolean { return other instanceof InlineLinkControlsWidget && other.from === this.from && other.href === this.href && other.label === this.label && other.canShowAsCard === this.canShowAsCard && other.card === this.card; }
+  ignoreEvent(): boolean { return false; }
+}
+
+/** Card promotion may split prose, so restrict it to ordinary document paragraphs. */
+export function canPromoteLinkCard(node: SyntaxNode): boolean {
+  const occurrence = node.name === 'URL' && node.parent?.name === 'Autolink' ? node.parent : node;
+  return occurrence.parent?.name === 'Paragraph' && occurrence.parent.parent?.name === 'Document' && occurrence.name !== 'Autolink';
+}
+
+/** Match the source-embed field's conservative standalone paragraph rule. */
+function standaloneEmbedAtLine(state: EditorState, lineNumber: number): EmbedSource | null {
+  const line = state.doc.line(lineNumber);
+  const before = lineNumber === 1 ? '' : state.doc.line(lineNumber - 1).text.trim();
+  const after = lineNumber === state.doc.lines ? '' : state.doc.line(lineNumber + 1).text.trim();
+  if (before || after) return null;
+  return parseEmbedSource(line.text, typeof window === 'undefined' ? '' : window.location.origin);
+}
+
+function isHttpActionLink(href: string): boolean {
+  return /^https?:\/\//i.test(href);
 }
 
 // ── Core pure function ────────────────────────────────────────────────────────
@@ -171,6 +319,7 @@ export class LinkCardWidget extends WidgetType {
 export function buildLivePreviewDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[] = [{ from: 0, to: state.doc.length }],
+  canEditLinks = true,
 ): DecorationSet {
   // Build the active-line set: union over ALL selection ranges.
   const activeLines = new Set<number>();
@@ -190,6 +339,14 @@ export function buildLivePreviewDecorations(
       from: range.from,
       to:   range.to,
       enter(node) {
+        if (node.name === 'URL' && node.node.parent?.name !== 'Image' && node.node.parent?.name !== 'Link') {
+          const href = state.doc.sliceString(node.from, node.to);
+          const occurrence = node.node.parent?.name === 'Autolink' ? node.node.parent : node.node;
+          if (standaloneEmbedAtLine(state, state.doc.lineAt(occurrence.from).number)) return false;
+          if (isHttpActionLink(href)) builder.add(occurrence.from, occurrence.to, Decoration.mark({ class: 'cm-link-label cm-plain-link-label' }));
+          if (canEditLinks && isHttpActionLink(href)) builder.add(occurrence.to, occurrence.to, Decoration.widget({ widget: new InlineLinkControlsWidget(occurrence.from, href, state.doc.sliceString(occurrence.from, occurrence.to), canPromoteLinkCard(occurrence)), side: 1 }));
+          return;
+        }
         if (node.name === 'HorizontalRule') {
           const line = state.doc.lineAt(node.from);
           if (activeLines.has(line.number)) return;
@@ -201,7 +358,6 @@ export function buildLivePreviewDecorations(
         // Spec: 2026-06-28-jin-notes-lp-links.yaml stories LPK-1/LPK-2.
         if (node.name === 'Link') {
           const lineNo = state.doc.lineAt(node.from).number;
-          if (activeLines.has(lineNo)) return; // D-REVEAL: show raw on active line
 
           const n = node.node; // materialize SyntaxNode
 
@@ -210,6 +366,7 @@ export function buildLivePreviewDecorations(
           const linkMarks: Array<{ from: number; to: number }> = [];
           let urlNode: { from: number; to: number } | null = null;
           let cardMarker = false;
+          let customTitle = false;
           let hasNested = false;
 
           let child = n.firstChild;
@@ -219,7 +376,12 @@ export function buildLivePreviewDecorations(
             } else if (child.name === 'URL') {
               urlNode = child;
             } else if (child.name === 'LinkTitle') {
-              cardMarker = state.doc.sliceString(child.from, child.to).replace(/^['"]|['"]$/g, '') === 'jin-card';
+              const title = state.doc.sliceString(child.from, child.to);
+              const presentation = parseEmbedPresentation(title.slice(1, -1));
+              cardMarker = presentation.hasCard;
+              customTitle = presentation.hasCustomTitle;
+            } else if (child.name === 'Escape') {
+              // Escaped literal label punctuation is text, not nested markup.
             } else {
               // Any child name ∉ {LinkMark, URL, LinkTitle} ⇒ nested markup (R2).
               hasNested = true;
@@ -241,12 +403,23 @@ export function buildLivePreviewDecorations(
           // Scheme guard (R1 / D-SCHEME) — local const to avoid markdown.ts import.
           const urlText = state.doc.sliceString(urlNode.from, urlNode.to);
           if (!SAFE_LINK_SCHEME.test(urlText)) return; // unsafe scheme → raw
-
+          const canShowAsCard = canPromoteLinkCard(n);
           const line = state.doc.lineAt(node.from);
+          if (standaloneEmbedAtLine(state, line.number)) return false;
+          if (canEditLinks && activeLines.has(lineNo)) {
+            if (isHttpActionLink(urlText)) builder.add(node.to, node.to, Decoration.widget({ widget: new InlineLinkControlsWidget(node.from, urlText, state.doc.sliceString(lf, lt), canShowAsCard, cardMarker), side: 1 }));
+            return false;
+          }
+          if (activeLines.has(lineNo)) return;
+
           const wholeLine = line.text.trim() === state.doc.sliceString(node.from, node.to);
+          // Provider cards are rendered by jinSourceEmbedPreview so they retain
+          // explicit-load and layout controls. Do not stack LinkCardWidget over
+          // the same source range.
+          if (cardMarker && wholeLine && parseEmbedSource(line.text, typeof window === 'undefined' ? '' : window.location.origin)) return false;
           if (cardMarker && wholeLine && SAFE_LINK_SCHEME.test(urlText)) {
-            const label = state.doc.sliceString(lf, lt);
-            builder.add(line.from, line.to, Decoration.replace({ widget: new LinkCardWidget(label, urlText, line.from), block: true }));
+            const label = unescapeMarkdownLinkLabel(state.doc.sliceString(lf, lt));
+            builder.add(line.from, line.to, Decoration.replace({ widget: new LinkCardWidget(label, urlText, line.from, canEditLinks, customTitle), block: true }));
             return false;
           }
           // Emit 3 decorations in strictly ascending from-order (critical for
@@ -264,6 +437,7 @@ export function buildLivePreviewDecorations(
             attributes: linkHost ? { 'data-link-host': linkHost } : undefined,
           })); // style label/card
           builder.add(closeB.from, node.to, Decoration.replace({}));         // hide '](url)'
+          if (canEditLinks && !cardMarker && isHttpActionLink(urlText)) builder.add(node.to, node.to, Decoration.widget({ widget: new InlineLinkControlsWidget(node.from, urlText, state.doc.sliceString(lf, lt), canShowAsCard), side: 1 }));
 
           return false; // skip children: link syntax fully handled by the 3 decorations
         }
@@ -551,11 +725,11 @@ export const taskCheckboxClickHandler = EditorView.domEventHandlers({
  * atomicRanges == the SAME replace DecorationSet (single source of truth).
  * Active-line markers are absent from the set → never atomic → no caret trap.
  */
-export function jinLivePreview() {
+export function jinLivePreview(canEditLinks = true) {
   return StateField.define<DecorationSet>({
-    create: state => buildLivePreviewDecorations(state),
+    create: state => buildLivePreviewDecorations(state, undefined, canEditLinks),
     update(value, transaction) {
-      return transaction.docChanged || transaction.selection ? buildLivePreviewDecorations(transaction.state) : value;
+      return transaction.docChanged || transaction.selection ? buildLivePreviewDecorations(transaction.state, undefined, canEditLinks) : value;
     },
     provide: field => [
       EditorView.decorations.from(field),
@@ -578,31 +752,141 @@ class TableWidget extends WidgetType {
   ignoreEvent(): boolean { return false; }
 }
 
+/** Reveal an otherwise single-image source line without changing its Markdown. */
+export const revealManagedImageSource = StateEffect.define<number | null>();
+export const revealSourceEmbedSource = StateEffect.define<number | null>();
+
 class ManagedImageWidget extends WidgetType {
-  constructor(readonly from: number, readonly hash: string, readonly label: string) { super(); }
+  constructor(readonly from: number, readonly image: ManagedImageSource, readonly canEditImage: boolean) { super(); }
   toDOM(): HTMLElement {
     const wrap = document.createElement('figure');
     wrap.className = 'cm-managed-image-placeholder';
     wrap.dataset.cmImageFocus = String(this.from);
-    wrap.dataset.jinAssetHash = this.hash;
-    wrap.dataset.jinAssetLabel = this.label || `Attachment ${this.hash.slice(0, 12)}`;
-    wrap.tabIndex = 0;
-    wrap.setAttribute('role', 'button');
-    wrap.setAttribute('aria-label', `Image ${wrap.dataset.jinAssetLabel}. Focus to edit source.`);
-    wrap.textContent = wrap.dataset.jinAssetLabel;
+    wrap.dataset.jinAssetHash = this.image.hash;
+    wrap.dataset.jinAssetLabel = this.image.label || `Attachment ${this.image.hash.slice(0, 12)}`;
+    if (this.image.hasLayout) {
+      wrap.dataset.imageSize = this.image.size;
+      wrap.dataset.imageAlign = this.image.align;
+    }
+    if (!this.canEditImage) return wrap;
+    const labels = noteMediaLabels('image');
+    const contentControls = createNoteContentControls(wrap.dataset.jinAssetLabel, labels.layout, 'cm-managed-image-controls');
+    const controls = contentControls.root;
+    const actionActions = createNoteContentGroup(labels.actions); actionActions.classList.add('cm-managed-image-controls__group--actions');
+    const { sizes: sizeActions, placements: placementActions } = createNoteMediaLayoutGroups({ labels, size: this.image.size, align: this.image.align, onSize: (button, size) => { button.dataset.cmImageControl = 'size'; button.dataset.imageSize = size; }, onAlign: (button, align) => { button.dataset.cmImageControl = 'align'; button.dataset.imageAlign = align; } });
+    sizeActions.classList.add('cm-managed-image-controls__group--size'); placementActions.classList.add('cm-managed-image-controls__group--placement');
+    const continueBelow = createNoteContentButton(labels.below, { action: true, compactLabel: labels.belowShort }); continueBelow.dataset.cmImageControl = 'below'; actionActions.append(continueBelow);
+    continueBelow.prepend(createLucideElement(CornerDownLeft, { 'aria-hidden': 'true', 'stroke-width': '1.75' }));
+    const editMarkdown = createNoteContentButton(labels.source, { action: true, compactLabel: labels.sourceShort }); editMarkdown.dataset.cmImageControl = 'source'; actionActions.append(editMarkdown);
+    editMarkdown.prepend(createLucideElement(CodeXml, { 'aria-hidden': 'true', 'stroke-width': '1.75' }));
+    const layoutOptions = contentControls.options;
+    layoutOptions.className = 'cm-managed-image-controls__options';
+    layoutOptions.append(sizeActions, placementActions);
+    contentControls.actions.replaceWith(actionActions);
+    wrap.append(controls);
     return wrap;
   }
   eq(other: WidgetType): boolean {
-    return other instanceof ManagedImageWidget && other.from === this.from && other.hash === this.hash && other.label === this.label;
+    return other instanceof ManagedImageWidget && other.from === this.from && other.canEditImage === this.canEditImage && JSON.stringify(other.image) === JSON.stringify(this.image);
   }
   ignoreEvent(): boolean { return false; }
 }
 
-const MANAGED_IMAGE_LINE = /^\s*!\[((?:\\.|[^\]])*)\]\(jin-asset:\/\/sha256\/([a-f0-9]{64})\)\s*$/;
+class SourceEmbedWidget extends WidgetType {
+  constructor(readonly from: number, readonly source: EmbedSource, readonly canEditEmbed: boolean) { super(); }
+  toDOM(): HTMLElement {
+    const wrap = document.createElement('figure');
+    wrap.className = 'cm-source-embed-widget';
+    wrap.dataset.cmEmbedFocus = String(this.from);
+    wrap.dataset.embedHref = this.source.href;
+    wrap.dataset.embedMediaKind = this.source.mediaKind;
+    wrap.dataset.embedLabel = this.source.label;
+    wrap.dataset.embedEditable = String(this.canEditEmbed);
+    if (this.source.presentation.hasLayout) {
+      wrap.dataset.embedSize = this.source.presentation.size;
+      wrap.dataset.embedAlign = this.source.presentation.align;
+    }
+    const preview = document.createElement('div');
+    preview.className = 'cm-source-embed-widget__preview';
+    const title = document.createElement('figcaption');
+    const previewTitle = this.source.presentation.hasCustomTitle
+      ? this.source.label
+      : (this.source.embed?.title ?? (this.source.label || 'External image'));
+    title.textContent = previewTitle;
+    const labels = noteMediaLabels('embed');
+    const isMap = this.source.embed?.provider === 'maps';
+    const loadLabel = isMap ? labels.loadMap : labels.load;
+    const load = createNoteContentButton(`${loadLabel}: ${previewTitle}`, { action: true, compactLabel: loadLabel });
+    load.classList.add('cm-source-embed-widget__load');
+    if (isMap) setNoteMapAction(load, loadLabel, `${loadLabel}: ${previewTitle}`);
+    load.addEventListener('click', () => {
+      const frame = this.source.mediaKind === 'image' ? document.createElement('img') : document.createElement('iframe');
+      frame.src = this.source.mediaKind === 'image' ? this.source.href : (this.source.embed?.source ?? this.source.href); frame.title = previewTitle; frame.loading = isMap ? 'eager' : 'lazy';
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      if (frame instanceof HTMLIFrameElement) {
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-presentation');
+        frame.setAttribute('allow', 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen');
+      } else frame.alt = this.source.label;
+      if (isMap) {
+        setNoteMapAction(load, labels.reloadMap, `${labels.reloadMap}: ${previewTitle}`);
+        preview.replaceChildren(title, frame, load, original);
+      } else preview.replaceChildren(frame, original);
+    }, isMap ? undefined : { once: true });
+    const originalLabel = isMap ? labels.openMap : labels.openOriginal;
+    const original = createNoteContentButton(originalLabel, { action: true, compactLabel: originalLabel });
+    original.dataset.cmLinkOpen = this.source.href; original.dataset.cmLinkFocus = String(this.from);
+    preview.append(title, load, original);
+    wrap.append(preview);
+    if (!this.canEditEmbed) return wrap;
+    const controls = createNoteContentControls(this.source.label, labels.layout, 'cm-source-embed-widget__controls');
+    const { sizes, placements } = createNoteMediaLayoutGroups({ labels, size: this.source.presentation.size, align: this.source.presentation.align, onSize: (button, size) => { button.dataset.cmEmbedControl = 'size'; button.dataset.cmEmbedFocus = String(this.from); button.dataset.embedSize = size; }, onAlign: (button, align) => { button.dataset.cmEmbedControl = 'align'; button.dataset.cmEmbedFocus = String(this.from); button.dataset.embedAlign = align; } });
+    controls.options.append(sizes, placements);
+    const edit = createNoteContentButton(labels.source, { action: true, compactLabel: labels.sourceShort });
+    edit.dataset.cmEmbedEdit = String(this.from); controls.actions.append(edit);
+    const rename = createNoteContentButton(noteContentLabels().renameTitle, { action: true, compactLabel: noteContentLabels().renameTitle });
+    rename.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      showNoteTitleEditor(rename, noteContentLabels(), previewTitle, title => {
+        wrap.dispatchEvent(new CustomEvent('jin-embed-title', { bubbles: true, detail: { from: this.from, title } }));
+      });
+    });
+    controls.actions.prepend(rename);
+    wrap.append(controls.root);
+    return wrap;
+  }
+  // A fully equal widget needs no DOM work. Layout-only changes flow through
+  // updateDOM below so a previously loaded iframe keeps its playback state.
+  eq(other: WidgetType): boolean {
+    return other instanceof SourceEmbedWidget && other.from === this.from && other.canEditEmbed === this.canEditEmbed
+      && JSON.stringify(other.source) === JSON.stringify(this.source);
+  }
+  updateDOM(dom: HTMLElement): boolean {
+    if (!(dom instanceof HTMLElement)) return false;
+    if (dom.dataset.embedHref !== this.source.href
+      || dom.dataset.cmEmbedFocus !== String(this.from)
+      || dom.dataset.embedMediaKind !== this.source.mediaKind
+      || dom.dataset.embedLabel !== this.source.label
+      || dom.dataset.embedEditable !== String(this.canEditEmbed)) return false;
+    if (this.source.presentation.hasLayout) {
+      dom.dataset.embedSize = this.source.presentation.size;
+      dom.dataset.embedAlign = this.source.presentation.align;
+    } else {
+      delete dom.dataset.embedSize; delete dom.dataset.embedAlign;
+    }
+    for (const button of dom.querySelectorAll<HTMLButtonElement>('[data-cm-embed-control]')) {
+      const active = button.dataset.cmEmbedControl === 'size'
+        ? button.dataset.embedSize === this.source.presentation.size
+        : button.dataset.embedAlign === this.source.presentation.align;
+      button.setAttribute('aria-pressed', String(active));
+    }
+    return true;
+  }
+  ignoreEvent(): boolean { return false; }
+}
 
 /** Render a verified-local image marker as a widget unless its source line is active. */
-export function jinManagedImagePreview() {
-  const make = (state: EditorState): DecorationSet => {
+export function jinManagedImagePreview(editable = true) {
+  const make = (state: EditorState, revealedFrom: number | null): DecorationSet => {
     const builder = new RangeSetBuilder<Decoration>();
     const codeRanges: Array<{ from: number; to: number }> = [];
     syntaxTree(state).iterate({
@@ -616,20 +900,75 @@ export function jinManagedImagePreview() {
     for (let n = 1; n <= state.doc.lines; n++) {
       const line = state.doc.line(n);
       if (codeRanges.some(range => range.from <= line.from && range.to >= line.to)) continue;
-      const match = MANAGED_IMAGE_LINE.exec(line.text);
-      const active = state.selection.ranges.some((range) => range.from <= line.to && range.to >= line.from);
-      if (!match || active) continue;
+      const image = parseManagedImageSource(line.text);
+      // Managed images stay directly manipulable while the editor has focus.
+      // Their Markdown is shown only after the explicit Edit image source action.
+      if (!image || revealedFrom === line.from) continue;
       builder.add(line.from, line.to, Decoration.replace({
-        widget: new ManagedImageWidget(line.from, match[2], match[1].replace(/\\([\\\]])/g, '$1')),
+        widget: new ManagedImageWidget(line.from, image, editable),
         block: true,
       }));
     }
     return builder.finish();
   };
-  return StateField.define<DecorationSet>({
-    create: make,
-    update(value, transaction) { return transaction.docChanged || transaction.selection ? make(transaction.state) : value; },
-    provide: field => EditorView.decorations.from(field),
+  type PreviewState = { decorations: DecorationSet; revealedFrom: number | null };
+  return StateField.define<PreviewState>({
+    create(state) { return { decorations: make(state, null), revealedFrom: null }; },
+    update(value, transaction) {
+      let revealedFrom = value.revealedFrom;
+      const revealEffect = transaction.effects.find(effect => effect.is(revealManagedImageSource));
+      if (!transaction.docChanged && !transaction.selection && !revealEffect) return value;
+      if (revealEffect?.is(revealManagedImageSource)) revealedFrom = revealEffect.value;
+      if (revealedFrom !== null && transaction.docChanged) revealedFrom = transaction.changes.mapPos(revealedFrom);
+      if (revealedFrom !== null) {
+        const line = transaction.state.doc.lineAt(revealedFrom);
+        const remainsActive = transaction.state.selection.ranges.some(range => range.from <= line.to && range.to >= line.from);
+        if (!remainsActive) revealedFrom = null;
+      }
+      return { decorations: make(transaction.state, revealedFrom), revealedFrom };
+    },
+    provide: field => EditorView.decorations.from(field, value => value.decorations),
+  });
+}
+
+/** Standalone supported provider URLs become explicit-load blocks in Edit. */
+export function jinSourceEmbedPreview(editable = true) {
+  const make = (state: EditorState, revealedFrom: number | null): DecorationSet => {
+    const builder = new RangeSetBuilder<Decoration>();
+    const codeRanges: Array<{ from: number; to: number }> = [];
+    syntaxTree(state).iterate({
+      enter(node) {
+        if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'IndentedCode') {
+          codeRanges.push({ from: node.from, to: node.to }); return false;
+        }
+      },
+    });
+    for (let number = 1; number <= state.doc.lines; number++) {
+      const line = state.doc.line(number);
+      if (codeRanges.some(range => range.from <= line.from && range.to >= line.to)) continue;
+      const source = standaloneEmbedAtLine(state, number);
+      if (!source || revealedFrom === line.from) continue;
+      builder.add(line.from, line.to, Decoration.replace({ widget: new SourceEmbedWidget(line.from, source, editable), block: true }));
+    }
+    return builder.finish();
+  };
+  type PreviewState = { decorations: DecorationSet; revealedFrom: number | null };
+  return StateField.define<PreviewState>({
+    create(state) { return { decorations: make(state, null), revealedFrom: null }; },
+    update(value, transaction) {
+      let revealedFrom = value.revealedFrom;
+      const effect = transaction.effects.find(item => item.is(revealSourceEmbedSource));
+      if (!transaction.docChanged && !transaction.selection && !effect) return value;
+      if (effect?.is(revealSourceEmbedSource)) revealedFrom = effect.value;
+      if (revealedFrom !== null && transaction.docChanged) revealedFrom = transaction.changes.mapPos(revealedFrom);
+      if (revealedFrom !== null) {
+        const line = transaction.state.doc.lineAt(revealedFrom);
+        const active = transaction.state.selection.ranges.some(range => range.from <= line.to && range.to >= line.from);
+        if (!active) revealedFrom = null;
+      }
+      return { decorations: make(transaction.state, revealedFrom), revealedFrom };
+    },
+    provide: field => EditorView.decorations.from(field, value => value.decorations),
   });
 }
 function tableCells(line: string): string[] | null {

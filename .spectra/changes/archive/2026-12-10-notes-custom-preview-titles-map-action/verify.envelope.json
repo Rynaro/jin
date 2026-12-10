@@ -1,0 +1,25 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Confirmed per-occurrence Notes titles, keyboard rename, cancel, undo and redo, cached preview hydration, Read and direct/short Maps reload. Verified localized map control appearance and keyboard interaction at desktop and narrow sizes.",
+  "context_delta": {
+    "ise": {
+      "verification": {
+        "attestation": "Independently exercised the real production bundle with isolated Notes fixtures, including short and direct Maps cases.",
+        "checker": "VIGIL",
+        "evidence": [
+          ".artifacts/playwright-mcp/ui-ux-overhaul/notes-overhaul/notes-writing-surface-last-run.json",
+          ".artifacts/playwright-mcp/custom-map-title-pt-desktop.png",
+          ".artifacts/playwright-mcp/custom-map-title-edit-pt-390.png",
+          ".artifacts/storage/notes-custom-map-title-delivery-suite.json"
+        ]
+      }
+    }
+  }
+}

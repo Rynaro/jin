@@ -1,0 +1,22 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-read-map-button-alignment",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "both-states",
+      "given": "A short Maps link card in a read-only note",
+      "when": "Open the note, load or reload the map, and return to Read again",
+      "then": "One outer card contains the linked header and action in both states. Load and reload buttons align with the leading edge of the map and remain inside the card at desktop and narrow widths.",
+      "verify_method": "Production Notes browser smoke and visual geometry checks"
+    }
+  ],
+  "spec_ref": null,
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-read-map-button-alignment",
+  "has_code": true
+}

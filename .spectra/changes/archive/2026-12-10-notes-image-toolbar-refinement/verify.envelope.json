@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "orchestrator"
+  },
+  "performative": "INFORM",
+  "objective": "Verified the Notes image toolbar in English and Brazilian Portuguese, compact layouts, dark appearance, forced colors and keyboard use.",
+  "context_delta": {
+    "evidence": [
+      ".artifacts/playwright-mcp/notes-image-toolbar-ptbr-final-crop.png",
+      ".artifacts/playwright-mcp/notes-image-toolbar-ptbr-390.png",
+      ".artifacts/playwright-mcp/notes-image-toolbar-forced-colors-final-crop.png",
+      ".artifacts/storage/notes-image-toolbar-tests.json"
+    ],
+    "native_visual_review": "pending owner feedback",
+    "outcome": "verify_pass"
+  }
+}

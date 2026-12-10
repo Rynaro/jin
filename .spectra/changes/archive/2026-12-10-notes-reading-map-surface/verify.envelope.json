@@ -1,0 +1,24 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Confirmed the loaded short Google Maps card forms one surface around its title, reload action and iframe at desktop and narrow widths in read-only notes. Reload replaces one frame and retains the original link.",
+  "context_delta": {
+    "ise": {
+      "verification": {
+        "attestation": "Production Notes browser interaction and geometry checks, with additional independent History dialog verification using an isolated fixture revision.",
+        "checker": "VIGIL",
+        "evidence": [
+          ".artifacts/playwright-mcp/ui-ux-overhaul/notes-overhaul/notes-writing-surface-last-run.json",
+          ".artifacts/playwright-mcp/notes-reading-loaded-map-390.png",
+          ".artifacts/storage/notes-reading-map-group-final.json"
+        ]
+      }
+    }
+  }
+}

@@ -11,6 +11,8 @@
 pub mod commands;
 pub mod error;
 pub mod external_links;
+#[cfg(target_os = "macos")]
+mod macos_maps_navigation;
 pub mod notifications;
 pub mod root_resolver;
 pub mod scheduler;
@@ -63,10 +65,13 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
                         effects: vec![tauri::utils::WindowEffect::Sidebar],
                         ..Default::default()
                     });
-            main_window
+            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+            let main_window = main_window
                 .on_navigation(move |url| policy.allows(url))
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
                 .build()?;
+            #[cfg(target_os = "macos")]
+            macos_maps_navigation::install_google_maps_frame_navigation_proxy(&main_window)?;
 
             let state = app.state::<state::AppState>();
             if matches!(state.launch, root_resolver::LaunchState::Ready { .. }) {
@@ -80,6 +85,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
         })
         .invoke_handler(tauri::generate_handler![
             external_links::open_external_url,
+            commands::link_preview::resolve_note_link_preview,
             // Agenda (hero view — VG-GUI-2)
             commands::agenda::today_agenda,
             commands::agenda::today_projection,

@@ -1,0 +1,43 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-landscape-previews-native-maps",
+  "status": "archived",
+  "tier": "full",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "wide",
+      "given": "Page supplies preview art",
+      "when": "View a note preview at both widths",
+      "then": "Image spans card above readable metadata",
+      "verify_method": "Notes DOM and browser layout tests"
+    },
+    {
+      "id": "menu",
+      "given": "An editable link card or its read-only equivalent",
+      "when": "Activate the editing menu with the keyboard or follow the read-only preview",
+      "then": "The ellipsis menu fits the editing surface without altering source on open. Read-only views expose the linked card and preview controls. Pasted links stay inline.",
+      "verify_method": "Notes tests and browser interaction"
+    },
+    {
+      "id": "map",
+      "given": "User selects a supported map",
+      "when": "Load or retry inline",
+      "then": "One provider view with working content and persistent open fallback",
+      "verify_method": "Native WebKit check and frontend tests"
+    },
+    {
+      "id": "guard",
+      "given": "Jin desktop navigation",
+      "when": "Navigate a main frame or open a popup externally",
+      "then": "Main frame stays local and new windows stay guarded",
+      "verify_method": "Native regression checks"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-landscape-previews-native-maps/spec.md",
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-landscape-previews-native-maps",
+  "has_code": true
+}

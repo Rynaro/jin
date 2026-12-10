@@ -1,0 +1,29 @@
+change_id: notes-text-links-and-rich-previews
+title: Text-first links and rich previews
+decision:
+  paste: "HTTP(S) URLs remain visible inline text until explicitly promoted"
+  card: "jin-card intent preserves the original URL, label, surrounding prose, and undo"
+  options: "anchored overlay outside card sizing"
+  preview: "bounded native metadata and thumbnail resolution after explicit action"
+  maps: "resolve maps.app.goo.gl then reuse the validated Maps embed path"
+acceptance:
+  - id: LP-1
+    requirement: "New pasted HTTP(S) URLs remain ordinary inline links in Edit and Read, including empty paragraphs"
+  - id: LP-2
+    requirement: "Explicit promotion changes only the selected occurrence and reverses with one undo"
+  - id: LP-3
+    requirement: "Opening Options does not compress or vertically fragment card title and URL at 320, 390, or desktop widths"
+  - id: LP-4
+    requirement: "Explicit preview action can show bounded title/domain/image metadata with a usable text fallback and cache reuse"
+  - id: LP-5
+    requirement: "Direct Maps and maps.app.goo.gl links preserve the original URL and load the validated sandboxed Maps frame after explicit action"
+  - id: LP-6
+    requirement: "Keyboard, pointer, localization, read-only, unsafe-link, code, duplicate-occurrence, and responsive behavior remain accessible"
+verification:
+  functional: "focused TypeScript, Rust, bridge, Markdown, editor, and fixture tests"
+  visual: "Playwright snapshots at narrow and desktop widths with console and overflow checks"
+  native: "guarded Tauri build and owner inspection of the opened macOS app"
+tradeoffs:
+  - "Preview intent remains portable Markdown while fetched thumbnails stay in a bounded local cache"
+  - "A failed or unavailable preview degrades to the original text/card"
+  - "Native resolution centralizes privacy and request bounds, with more bridge code than a browser fetch"

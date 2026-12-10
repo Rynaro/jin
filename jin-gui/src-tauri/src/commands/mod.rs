@@ -27,6 +27,7 @@ pub mod first_run;
 pub mod folders;
 pub mod google_accounts;
 pub mod link;
+pub mod link_preview;
 pub mod linked_creation;
 pub mod lists;
 pub mod notes;

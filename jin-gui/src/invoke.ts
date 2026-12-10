@@ -15,6 +15,17 @@ import { invoke } from '@tauri-apps/api/core';
 export function openExternalUrl(url: string): Promise<void> {
   return invoke<void>('open_external_url', { url });
 }
+
+/** Bounded native metadata lookup used only after a writer requests a card. */
+export interface NoteLinkPreviewDto {
+  title: string | null;
+  imageDataUrl: string | null;
+  resolvedUrl: string;
+}
+
+export function resolveNoteLinkPreview(url: string): Promise<NoteLinkPreviewDto> {
+  return invoke<NoteLinkPreviewDto>('resolve_note_link_preview', { url });
+}
 import type {
   AgendaDto,
   TodayProjectionDto,

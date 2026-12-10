@@ -1,0 +1,50 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-shared-content-controls",
+  "status": "archived",
+  "tier": "full",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "CC-1",
+      "given": "editable note content with images, links and embeds",
+      "when": "their contextual actions are shown",
+      "then": "the Notes GUI SHALL render the common control groups, keyboard behavior and localized labels from a reusable component, preserving existing image actions",
+      "verify_method": "component and existing image regression tests"
+    },
+    {
+      "id": "CC-2",
+      "given": "HTTP(S) links interleaved with prose or rendered as cards",
+      "when": "the writer invokes contextual actions by pointer or keyboard",
+      "then": "the writer SHALL be able to open the selected destination through the existing confirmation or edit that occurrence without modifying surrounding prose or duplicates",
+      "verify_method": "CodeMirror tests and browser interactions"
+    },
+    {
+      "id": "CC-3",
+      "given": "a standalone supported source embed",
+      "when": "the user views or adjusts the embed in a note",
+      "then": "the editor SHALL provide layout and appropriate source actions, preserve the original destination and require an explicit action to load media",
+      "verify_method": "editor and Markdown tests plus browser verification"
+    },
+    {
+      "id": "CC-4",
+      "given": "an embed with authored layout",
+      "when": "the writer changes its size or placement then reads or reopens the note",
+      "then": "the note SHALL preserve its appearance and portable Markdown, including the authored link text; undo SHALL restore the prior source",
+      "verify_method": "round-trip and undo tests"
+    },
+    {
+      "id": "CC-5",
+      "given": "a read-only note, ordinary text, a code example, an unsupported source or compact viewport",
+      "when": "the note is rendered",
+      "then": "controls SHALL respect editing permissions and existing URL policies, preserve ordinary typing, and remain usable in a narrow writing column",
+      "verify_method": "renderer tests and responsive browser check"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-shared-content-controls/spec.md",
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-shared-content-controls",
+  "has_code": true
+}

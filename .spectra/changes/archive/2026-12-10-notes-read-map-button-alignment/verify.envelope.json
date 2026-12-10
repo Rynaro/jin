@@ -1,0 +1,25 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verified the load and reload actions are inside one Read-mode Maps card and share the leading edge with its identity and map across first open, load and Read-mode re-entry at wide and narrow widths.",
+  "context_delta": {
+    "ise": {
+      "verification": {
+        "attestation": "Production browser smoke plus independent 1280px and 390px checks measured the same 17px inset in each state.",
+        "checker": "VIGIL",
+        "evidence": [
+          ".artifacts/playwright-mcp/ui-ux-overhaul/notes-overhaul/notes-writing-surface-last-run.json",
+          ".artifacts/playwright-mcp/map-align-phone-collapsed.png",
+          ".artifacts/playwright-mcp/map-align-phone-expanded.png",
+          ".artifacts/storage/notes-read-map-button-alignment-tests.json"
+        ]
+      }
+    }
+  }
+}

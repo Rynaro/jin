@@ -19,6 +19,28 @@ pub fn normalized_external_url(raw: &str) -> Option<Url> {
     Some(url)
 }
 
+/// Restricts the macOS WebKit exception to the two canonical Google Maps
+/// iframe routes that Jin creates after a user asks to display a map preview.
+///
+/// This does not govern top-level navigation. The macOS delegate forwards
+/// top-level navigation and popup requests to Tauri's existing policy.
+pub fn allows_google_maps_embed_frame_url(candidate: &Url) -> bool {
+    if candidate.scheme() != "https"
+        || candidate.host_str() != Some("www.google.com")
+        || candidate.port_or_known_default() != Some(443)
+        || !candidate.username().is_empty()
+        || candidate.password().is_some()
+    {
+        return false;
+    }
+
+    (candidate.path() == "/maps/embed" || candidate.path().starts_with("/maps/embed/"))
+        || (candidate.path() == "/maps"
+            && candidate
+                .query_pairs()
+                .any(|(key, value)| key == "output" && value == "embed"))
+}
+
 #[derive(Clone, Debug)]
 pub struct MainNavigationPolicy {
     allowed: Url,
@@ -159,5 +181,32 @@ mod tests {
         assert!(native.allows(&Url::parse("tauri://localhost/index.html#notes").unwrap()));
         assert!(!native.allows(&Url::parse("tauri://other/index.html").unwrap()));
         assert!(!native.allows(&Url::parse("tauri://localhost:123/index.html").unwrap()));
+    }
+
+    #[test]
+    fn maps_frame_policy_accepts_only_canonical_embed_routes() {
+        for allowed in [
+            "https://www.google.com/maps?q=-8.7895889%2C115.1431983&output=embed",
+            "https://www.google.com/maps/embed?pb=!1m18!1m12",
+        ] {
+            assert!(
+                allows_google_maps_embed_frame_url(&Url::parse(allowed).unwrap()),
+                "{allowed}"
+            );
+        }
+
+        for denied in [
+            "http://www.google.com/maps?q=x&output=embed",
+            "https://maps.google.com/maps?q=x&output=embed",
+            "https://www.google.com/maps?q=x",
+            "https://www.google.com/search?q=maps&output=embed",
+            "https://www.google.com/maps/embed.evil",
+            "https://user@www.google.com/maps?output=embed",
+        ] {
+            assert!(
+                !allows_google_maps_embed_frame_url(&Url::parse(denied).unwrap()),
+                "{denied}"
+            );
+        }
     }
 }

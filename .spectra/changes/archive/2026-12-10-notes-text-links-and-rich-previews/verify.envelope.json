@@ -1,0 +1,24 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "VIGIL"
+  },
+  "to": {
+    "eidolon": "Vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verified text-first Notes links, real public web previews, interactive Maps, original URL preservation and card menu geometry. The 390px pt-BR and wide browser tests pass.",
+  "context_delta": {
+    "ise": {
+      "verification": {
+        "attestation": "Independent GUI review and independent macOS WebKit live provider interaction.",
+        "checker": "VIGIL",
+        "evidence": [
+          ".artifacts/playwright-mcp/notes-rich-preview-cached-card-options-narrow-final.png",
+          ".artifacts/storage/link-preview-public-probe.json",
+          ".artifacts/storage/notes-rich-preview-gui.json"
+        ]
+      }
+    }
+  }
+}

@@ -33,6 +33,7 @@ import { EditorState, Compartment, Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder as placeholderExt, type ViewUpdate } from '@codemirror/view';
 import {
   history,
+  isolateHistory,
   defaultKeymap,
   historyKeymap,
   indentMore,
@@ -51,7 +52,11 @@ import { tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
 import { renderMarkdownFragment, hydrateManagedImages, markdownHeadings, type MarkdownHeading } from './markdown';
 import { resolveImageAttachment } from '../../invoke';
-import { jinLivePreview, jinCodeBlockBackground, jinTablePreview, jinManagedImagePreview, taskCheckboxClickHandler } from './livePreview';
+import { requestNextCardPreview } from './linkPreview';
+import { canPromoteLinkCard, jinLivePreview, jinCodeBlockBackground, jinManagedImagePreview, jinSourceEmbedPreview, jinTablePreview, revealManagedImageSource, revealSourceEmbedSource, taskCheckboxClickHandler } from './livePreview';
+import { formatManagedImageSource, parseManagedImageSource } from './imageLayout';
+import { formatEmbedSource, parseEmbedSource } from './embedSource';
+import { parseEmbedPresentation } from './embedPresentation';
 import { jinFocusMode } from './focusMode';
 import { typewriterExtender } from './typewriter';
 import { initIcons } from '../icons';
@@ -68,6 +73,8 @@ export interface EditorHandle {
   setDoc(next: string): void;
   /** Insert text at the current selection and leave the caret after it. */
   insertText(text: string): void;
+  /** Insert verified managed-image Markdown as its own note block. */
+  insertManagedImages(markdown: string[]): void;
   /** Focus the CM6 editor surface. */
   focus(): void;
   /** Pause or resume autosave without destroying the editor or altering its document. */
@@ -116,6 +123,16 @@ export interface MountCompactEditorOptions {
 
 export type NoteOutlineItem = MarkdownHeading;
 export const noteOutline = markdownHeadings;
+
+export function managedImageInsertion(doc: string, from: number, to: number, markdown: string[]): { insert: string; caret: number } | null {
+  if (!markdown.length || !markdown.every(source => parseManagedImageSource(source))) return null;
+  const before = doc.slice(0, from);
+  const after = doc.slice(to);
+  const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+  const suffix = after.startsWith('\n\n') ? '' : '\n\n';
+  const images = markdown.join('\n\n');
+  return { insert: `${prefix}${images}${suffix}`, caret: from + prefix.length + images.length + suffix.length };
+}
 
 type WritingPreferences = {
   typeface: 'serif' | 'sans';
@@ -509,10 +526,73 @@ export function toggleLink(view: EditorView): boolean {
 
 /** Resolve a link from the current CM document, never from an old DOM position. */
 export function linkAtPosition(state: EditorState, position: number): string | null {
+  if (isCodePosition(state, position)) return null;
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(Math.max(0, Math.min(position, state.doc.length)), -1);
-  while (node && node.name !== 'Link') node = node.parent;
-  const url = node?.getChild('URL');
-  return url ? state.sliceDoc(url.from, url.to) : null;
+  while (node && node.name !== 'Link' && node.name !== 'URL' && node.name !== 'Autolink') node = node.parent;
+  if (node?.name === 'URL' && node.parent?.name === 'Image') return null;
+  const url = node?.name === 'URL' ? node : node?.getChild('URL');
+  return url && /^https?:\/\//i.test(state.sliceDoc(url.from, url.to)) ? state.sliceDoc(url.from, url.to) : null;
+}
+
+function linkSourceRange(state: EditorState, from: number): { from: number; to: number } | null {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(Math.max(0, Math.min(from + 1, state.doc.length)), 1);
+  while (node && node.name !== 'Link' && node.name !== 'URL' && node.name !== 'Autolink') node = node.parent;
+  return node ? { from: node.from, to: node.to } : null;
+}
+
+/** Toggle one parser-validated Markdown link or bare HTTP(S) URL. */
+export function toggleLinkCard(view: EditorView, from: number): boolean {
+  let node: SyntaxNode | null = syntaxTree(view.state).resolveInner(from + 1, 1);
+  while (node && node.name !== 'Link' && node.name !== 'URL' && node.name !== 'Autolink') node = node.parent;
+  if (node?.name === 'URL' && node.parent?.name === 'Link') node = node.parent;
+  if (node?.name === 'URL' && node.parent?.name === 'Autolink') node = node.parent;
+  const bareUrl = node?.name === 'URL';
+  const url = bareUrl ? node : node?.getChild('URL');
+  if (!node || !url || !/^https?:\/\//i.test(view.state.sliceDoc(url.from, url.to))) return false;
+  const title = bareUrl ? null : node.getChild('LinkTitle');
+  const source = view.state.sliceDoc(node.from, node.to);
+  let insert: string; let selection: number; let cardFrom = node.from;
+  const titleSource = title ? view.state.sliceDoc(title.from, title.to) : '';
+  const presentation = title ? parseEmbedPresentation(titleSource.slice(1, -1)) : null;
+  if (!presentation?.hasCard && !canPromoteLinkCard(node)) return false;
+  const promoting = !presentation?.hasCard;
+  if (!title) {
+    const before = view.state.sliceDoc(0, node.from); const after = view.state.sliceDoc(node.to, view.state.doc.length);
+    const prefix = before && !before.endsWith('\n\n') ? '\n\n' : '';
+    // A trailing editable line moves the selection off a newly created EOF card,
+    // so its preview is visible immediately while the writer can keep typing.
+    const suffix = after ? (after.startsWith('\n\n') ? '' : '\n\n') : '\n';
+    const card = bareUrl ? `[${source}](${source} "jin-card")` : `${source.slice(0, -1)} "jin-card")`;
+    cardFrom = node.from + prefix.length;
+    insert = `${prefix}${card}${suffix}`; selection = cardFrom + card.length + 1;
+  } else if (presentation?.hasCard) {
+    if (view.state.doc.lineAt(node.from).text.trim() !== source) return false;
+    const label = source.slice(1, source.indexOf(']('));
+    let host = '';
+    try { host = new URL(view.state.sliceDoc(url.from, url.to)).host; } catch { /* parser already validates the scheme */ }
+    // Older automatic cards used the destination hostname as their label.
+    // Returning to inline restores the complete original URL, while authored
+    // labels and titles retain their exact Markdown representation.
+    if (!presentation.authoredTitleSource && label === host) {
+      insert = view.state.sliceDoc(url.from, url.to);
+      selection = node.from + insert.length;
+    } else {
+      const titleText = presentation.authoredTitleSource ? ` ${titleSource[0]}${presentation.authoredTitleSource}${titleSource.at(-1)}` : '';
+      insert = `${source.slice(0, title.from - node.from).replace(/\s$/, '')}${titleText}${source.slice(title.to - node.from)}`;
+      selection = node.from + 1;
+    }
+  } else {
+    const delimiter = titleSource[0];
+    const titleContent = titleSource.slice(1, -1);
+    const card = `${source.slice(0, title.from - node.from)}${delimiter}${titleContent} | jin-card${titleSource.at(-1)}${source.slice(title.to - node.from)}`;
+    const before = view.state.sliceDoc(0, node.from); const after = view.state.sliceDoc(node.to, view.state.doc.length);
+    const prefix = before && !before.endsWith('\n\n') ? '\n\n' : '';
+    const suffix = after ? (after.startsWith('\n\n') ? '' : '\n\n') : '\n';
+    cardFrom = node.from + prefix.length;
+    insert = `${prefix}${card}${suffix}`; selection = cardFrom + card.length + 1;
+  }
+  if (promoting) requestNextCardPreview(view, cardFrom, view.state.sliceDoc(url.from, url.to));
+  view.dispatch({ changes: { from: node.from, to: node.to, insert }, selection: { anchor: selection }, scrollIntoView: true }); view.focus(); return true;
 }
 
 function isCodePosition(state: EditorState, position: number): boolean {
@@ -527,7 +607,8 @@ function isCodePosition(state: EditorState, position: number): boolean {
 /** Return one replacement for a single safe URL paste, or let CM paste normally. */
 export function composedLinkPaste(state: EditorState, clipboard: string): { from: number; to: number; insert: string } | null {
   if (clipboard.includes('\n') || clipboard.includes('\r') || state.selection.ranges.length !== 1) return null;
-  const safe = normalizeExternalUrl(clipboard.trim());
+  const rawUrl = clipboard.trim();
+  const safe = normalizeExternalUrl(rawUrl);
   if (!safe) return null;
   const selection = state.selection.main;
   if (isCodePosition(state, selection.from) || isCodePosition(state, selection.to)) return null;
@@ -559,8 +640,9 @@ export function composedLinkPaste(state: EditorState, clipboard: string): { from
   }
   const line = state.doc.lineAt(selection.from);
   if (line.text.trim() !== '') return null;
-  const label = new URL(safe).host.replace(/\[/g, '\\[').replace(/\]/g, '\\]');
-  return { from: line.from, to: line.to, insert: `[${label}](${href} "jin-card")` };
+  // A pasted destination is prose first. Writers can promote this exact
+  // occurrence through its contextual menu after seeing it in the note.
+  return { from: line.from, to: line.to, insert: rawUrl };
 }
 
 /** Insert a small, useful GFM table and place the selection in its first header. */
@@ -1022,6 +1104,90 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   const typewriterCompartment = new Compartment();
   let queueImportedImages: (files: File[], position: number) => void = () => {};
 
+  const updateImageLayout = (from: number, changes: { size?: 'small' | 'medium' | 'large'; align?: 'left' | 'right' | 'block' }): boolean => {
+    const line = view.state.doc.lineAt(from);
+    const image = parseManagedImageSource(line.text);
+    if (!image) return false;
+    const insert = formatManagedImageSource(image, { size: changes.size ?? image.size, align: changes.align ?? image.align });
+    view.dispatch({ changes: { from: line.from, to: line.to, insert }, scrollIntoView: true });
+    const controlSelector = changes.size
+      ? `[data-cm-image-control="size"][data-image-size="${changes.size}"]`
+      : `[data-cm-image-control="align"][data-image-align="${changes.align}"]`;
+    queueMicrotask(() => {
+      const widget = view.dom.querySelector<HTMLElement>(`.cm-managed-image-placeholder[data-cm-image-focus="${line.from}"]`);
+      const control = widget?.querySelector<HTMLButtonElement>(controlSelector);
+      const disclosure = control?.closest<HTMLDetailsElement>('.cm-managed-image-controls');
+      if (disclosure) disclosure.open = true;
+      control?.focus();
+    });
+    return true;
+  };
+
+  const continueBelowImage = (from: number): boolean => {
+    const line = view.state.doc.lineAt(from);
+    if (!parseManagedImageSource(line.text)) return false;
+    const insert = line.to === view.state.doc.length ? '\n\n' : '\n';
+    view.dispatch({ changes: { from: line.to, to: line.to, insert }, selection: { anchor: line.to + insert.length }, scrollIntoView: true });
+    view.focus();
+    return true;
+  };
+
+  const editImageSource = (from: number): boolean => {
+    const line = view.state.doc.lineAt(from);
+    if (!parseManagedImageSource(line.text)) return false;
+    view.dispatch({ selection: { anchor: line.from }, effects: revealManagedImageSource.of(line.from), scrollIntoView: true });
+    view.focus();
+    return true;
+  };
+
+  const handleImageControl = (target: EventTarget | null): boolean => {
+    const control = target instanceof Element ? target.closest<HTMLButtonElement>('[data-cm-image-control]') : null;
+    const widget = control?.closest<HTMLElement>('.cm-managed-image-placeholder[data-cm-image-focus]');
+    if (!control || !widget) return false;
+    const from = Number(widget.dataset.cmImageFocus);
+    if (!Number.isFinite(from)) return false;
+    if (control.dataset.cmImageControl === 'size') return updateImageLayout(from, { size: control.dataset.imageSize as 'small' | 'medium' | 'large' });
+    if (control.dataset.cmImageControl === 'align') return updateImageLayout(from, { align: control.dataset.imageAlign as 'left' | 'right' | 'block' });
+    if (control.dataset.cmImageControl === 'below') return continueBelowImage(from);
+    return editImageSource(from);
+  };
+  const handleEmbedControl = (target: EventTarget | null): boolean => {
+    const control = target instanceof Element ? target.closest<HTMLButtonElement>('[data-cm-embed-control]') : null;
+    const wrap = control?.closest<HTMLElement>('.cm-source-embed-widget[data-cm-embed-focus]');
+    if (!control || !wrap) return false;
+    const from = Number(wrap.dataset.cmEmbedFocus);
+    if (!Number.isFinite(from)) return false;
+    const line = view.state.doc.lineAt(from);
+    const source = parseEmbedSource(line.text, typeof window === 'undefined' ? '' : window.location.origin);
+    if (!source) return false;
+    const size = control.dataset.cmEmbedControl === 'size' ? control.dataset.embedSize as 'small' | 'medium' | 'large' : source.presentation.size;
+    const align = control.dataset.cmEmbedControl === 'align' ? control.dataset.embedAlign as 'left' | 'right' | 'block' : source.presentation.align;
+    const insert = formatEmbedSource(source, { size, align });
+    view.dispatch({ changes: { from: line.from, to: line.to, insert }, scrollIntoView: true });
+    return true;
+  };
+  const updateEmbedTitle = (from: number, title: string): boolean => {
+    const line = view.state.doc.lineAt(from);
+    const source = parseEmbedSource(line.text, typeof window === 'undefined' ? '' : window.location.origin);
+    if (!source || !title.trim()) return false;
+    const insert = formatEmbedSource(source, { size: source.presentation.size, align: source.presentation.align }, { label: title.trim(), customTitle: true, preserveLayout: true });
+    view.dispatch({ changes: { from: line.from, to: line.to, insert }, scrollIntoView: true, annotations: isolateHistory.of('full') });
+    return true;
+  };
+  const editEmbedSource = (target: EventTarget | null): boolean => {
+    const edit = target instanceof Element ? target.closest<HTMLElement>('[data-cm-embed-edit]') : null;
+    if (!edit) return false;
+    const from = Number(edit.dataset.cmEmbedEdit);
+    if (!Number.isFinite(from) || !parseEmbedSource(view.state.doc.lineAt(from).text, typeof window === 'undefined' ? '' : window.location.origin)) return false;
+    view.dispatch({ selection: { anchor: from }, effects: revealSourceEmbedSource.of(from), scrollIntoView: true });
+    view.focus();
+    return true;
+  };
+  const toggleInlineLinkCard = (from: number): boolean => {
+    if (readOnly) return false;
+    return toggleLinkCard(view, from);
+  };
+
   // ── Jin note keymaps (must precede defaultKeymap so jin keys win) ─────────
   const jinNoteKeys = [
     // Tab / Shift-Tab: indent / outdent (consumes Tab → focus stays in editor)
@@ -1083,9 +1249,10 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         // Syntax highlighting (compartmented)
         highlightCompartment.of(syntaxHighlighting(jinHighlightStyle)),
         // Live-preview: hide/reveal markdown markers on inactive lines (default-on)
-        livePreviewCompartment.of(jinLivePreview()),
+        livePreviewCompartment.of(jinLivePreview(!readOnly)),
         jinTablePreview(),
-        jinManagedImagePreview(),
+        jinManagedImagePreview(!readOnly),
+        jinSourceEmbedPreview(!readOnly),
         // Fenced-code background: tint code-block lines so code stands out from prose
         jinCodeBlockBackground(),
         // Task-checkbox click handler: toggle [ ]/[x] on .cm-task-glyph mousedown
@@ -1180,6 +1347,21 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
             return true;
           },
           mousedown: (event, view) => {
+            if ((event.target as HTMLElement).closest?.('[data-cm-image-control]')) {
+              event.preventDefault();
+              return true;
+            }
+            if ((event.target as HTMLElement).closest?.('[data-cm-inline-link-control]')) {
+              event.preventDefault();
+              return true;
+            }
+            // Card-menu rows are completed by the click handler below. Moving
+            // selection on their press would remove the card before click.
+            if ((event.target as HTMLElement).closest?.('.cm-note-content-controls__actions [data-cm-link-focus]')) {
+              event.preventDefault();
+              return true;
+            }
+            if ((event.target as HTMLElement).closest?.('.cm-managed-image-controls')) return false;
             const linkOpen = (event.target as HTMLElement).closest<HTMLElement>('[data-cm-link-open]');
             if (linkOpen) {
               event.preventDefault();
@@ -1191,7 +1373,8 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
             if (linkEdit) {
               event.preventDefault();
               const from = Number(linkEdit.dataset.cmLinkFocus);
-              if (Number.isFinite(from)) view.dispatch({ selection: { anchor: from + 1 }, scrollIntoView: true });
+              const source = Number.isFinite(from) ? linkSourceRange(view.state, from) : null;
+              if (source) view.dispatch({ selection: { anchor: source.from, head: source.to }, scrollIntoView: true });
               view.focus();
               return true;
             }
@@ -1212,7 +1395,44 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
             view.focus();
             return true;
           },
+          click: (event, view) => {
+            const target = event.target as HTMLElement;
+            if (editEmbedSource(target)) { event.preventDefault(); return true; }
+            const inlineCard = target.closest<HTMLElement>('[data-cm-inline-link-control="card"]');
+            if (inlineCard) {
+              event.preventDefault();
+              return toggleInlineLinkCard(Number(inlineCard.dataset.cmLinkFocus));
+            }
+            const linkOpen = target.closest<HTMLElement>('[data-cm-link-open]');
+            if (linkOpen) {
+              event.preventDefault();
+              const current = linkAtPosition(view.state, Number(linkOpen.dataset.cmLinkFocus ?? '0') + 1);
+              confirmExternalLink(current ?? linkOpen.dataset.cmLinkOpen ?? '', linkOpen);
+              return true;
+            }
+            const linkEdit = target.closest<HTMLElement>('[data-cm-link-focus]:not([data-cm-link-open])');
+            if (linkEdit) {
+              event.preventDefault();
+              const from = Number(linkEdit.dataset.cmLinkFocus);
+              const source = Number.isFinite(from) ? linkSourceRange(view.state, from) : null;
+              if (source) view.dispatch({ selection: { anchor: source.from, head: source.to }, scrollIntoView: true });
+              view.focus();
+              return true;
+            }
+            if (handleEmbedControl(event.target)) { event.preventDefault(); return true; }
+            if (!handleImageControl(event.target)) return false;
+            event.preventDefault();
+            return true;
+          },
           keydown: (event, view) => {
+            if ((event.key === 'Enter' || event.key === ' ') && editEmbedSource(event.target)) {
+              event.preventDefault(); return true;
+            }
+            if ((event.key === 'Enter' || event.key === ' ') && handleImageControl(event.target)) {
+              event.preventDefault();
+              return true;
+            }
+            if ((event.target as HTMLElement).closest?.('.cm-managed-image-controls')) return false;
             const linkOpen = (event.target as HTMLElement).closest<HTMLElement>('[data-cm-link-open]');
             if ((event.key === 'Enter' || event.key === ' ') && linkOpen) {
               event.preventDefault();
@@ -1224,7 +1444,8 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
             if ((event.key === 'Enter' || event.key === ' ') && linkEdit) {
               event.preventDefault();
               const from = Number(linkEdit.dataset.cmLinkFocus);
-              if (Number.isFinite(from)) view.dispatch({ selection: { anchor: from + 1 }, scrollIntoView: true });
+              const source = Number.isFinite(from) ? linkSourceRange(view.state, from) : null;
+              if (source) view.dispatch({ selection: { anchor: source.from, head: source.to }, scrollIntoView: true });
               view.focus();
               return true;
             }
@@ -1246,6 +1467,13 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
       ],
     }),
   });
+
+  const handleEmbedTitle = (event: Event): void => {
+    const detail = (event as CustomEvent<{ from?: unknown; title?: unknown }>).detail;
+    if (!detail || typeof detail.from !== 'number' || typeof detail.title !== 'string') return;
+    updateEmbedTitle(detail.from, detail.title);
+  };
+  view.dom.addEventListener('jin-embed-title', handleEmbedTitle);
 
   queueImportedImages = (files, position) => {
     const pending = { anchor: Math.min(position, view.state.doc.length) };
@@ -1271,8 +1499,9 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         });
         if (!inserts.length || destroyed) return;
         const from = Math.min(pending.anchor, view.state.doc.length);
-        const insert = inserts.join('\n');
-        view.dispatch({ changes: { from, to: from, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, annotations: Transaction.userEvent.of('input.paste') });
+        const insertion = managedImageInsertion(view.state.doc.toString(), from, from, inserts);
+        if (!insertion) return;
+        view.dispatch({ changes: { from, to: from, insert: insertion.insert }, selection: { anchor: insertion.caret }, scrollIntoView: true, annotations: Transaction.userEvent.of('input.paste') });
       } finally {
         const index = pendingImageInsertions.indexOf(pending);
         if (index >= 0) pendingImageInsertions.splice(index, 1);
@@ -1308,7 +1537,8 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
           image.src = cached;
           image.alt = widget.dataset.jinAssetLabel || 'Managed image';
           image.addEventListener('load', () => view.requestMeasure(), { once: true });
-          widget.replaceChildren(image);
+          widget.querySelector('.cm-managed-image')?.remove();
+          widget.prepend(image);
           continue;
         }
         if (liveImagePending.has(hash) || liveImageFailed.has(hash)) continue;
@@ -1676,6 +1906,18 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
       view.focus();
     },
 
+    insertManagedImages(markdown: string[]): void {
+      const selection = view.state.selection.main;
+      const insertion = managedImageInsertion(view.state.doc.toString(), selection.from, selection.to, markdown);
+      if (!insertion) return;
+      view.dispatch({
+        changes: { from: selection.from, to: selection.to, insert: insertion.insert },
+        selection: { anchor: insertion.caret },
+        scrollIntoView: true,
+      });
+      view.focus();
+    },
+
     focus(): void {
       view.focus();
     },
@@ -1714,6 +1956,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         debounceTimer = null;
       }
       view.destroy();
+      view.dom.removeEventListener('jin-embed-title', handleEmbedTitle);
       for (const url of liveImageUrls.values()) URL.revokeObjectURL(url);
       liveImageUrls.clear();
       liveImagePending.clear();

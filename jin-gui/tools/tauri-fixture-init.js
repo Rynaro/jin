@@ -788,6 +788,21 @@
           ? Promise.reject({ code: 1, kind: 'other', message: 'Fixture browser opening failed.', retriable: false })
           : Promise.resolve();
       }
+      if (cmd === 'resolve_note_link_preview') {
+        var previewUrl = String(options.url || '');
+        if (/maps\.app\.goo\.gl/i.test(previewUrl)) {
+          return Promise.resolve({
+            title: 'Google Maps location', imageDataUrl: null,
+            resolvedUrl: 'https://www.google.com/maps/place/SAKA+Museum/@-8.7895889,115.1431983,17z'
+          });
+        }
+        if (!/^https?:\/\//i.test(previewUrl)) return Promise.reject(new Error('Fixture preview URL must be public HTTP(S)'));
+        return Promise.resolve({
+          title: /claude\.com/i.test(previewUrl) ? 'Claude pricing' : 'Example link',
+          imageDataUrl: 'data:image/png;base64,' + btoa(String.fromCharCode.apply(null, FIXTURE_IMAGE_BYTES)),
+          resolvedUrl: previewUrl
+        });
+      }
       if (cmd === 'get_launch_state') {
         return Promise.resolve(fixtureStorageGet('jin.fixture.rootUnavailable') === 'true'
           ? { mode: 'root_unavailable', root: '/Users/fixture/Missing', reason: 'Your previously selected Jin folder is unavailable.', env_locked: false }

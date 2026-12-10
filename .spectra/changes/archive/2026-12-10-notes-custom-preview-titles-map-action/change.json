@@ -1,0 +1,43 @@
+{
+  "esl_version": "1.1",
+  "change_id": "notes-custom-preview-titles-map-action",
+  "status": "archived",
+  "tier": "full",
+  "maker": "Vivi",
+  "checker": "VIGIL",
+  "acceptance_checks": [
+    {
+      "id": "title",
+      "given": "Two preview occurrences using the same URL",
+      "when": "Rename one from its editing controls",
+      "then": "The custom title is saved for that occurrence and its original destination and other occurrence survive",
+      "verify_method": "Editor persistence and interaction tests"
+    },
+    {
+      "id": "modes",
+      "given": "A saved custom title",
+      "when": "Resolve or reload the map and switch to read-only rendering",
+      "then": "The saved title remains visible and read-only content has no rename controls",
+      "verify_method": "Hydration, editor and Markdown rendering tests"
+    },
+    {
+      "id": "keyboard",
+      "given": "The title editor is open",
+      "when": "Cancel or confirm from the keyboard",
+      "then": "Cancel leaves source untouched and a confirmed change can be undone",
+      "verify_method": "Notes editing and keyboard checks"
+    },
+    {
+      "id": "map",
+      "given": "A direct or short Google Maps preview",
+      "when": "Inspect the localized action then load and reload",
+      "then": "The focusable glyph-and-label control renders at narrow and wide widths and requests one frame at a time",
+      "verify_method": "Browser smoke, stylelint and focused tests"
+    }
+  ],
+  "spec_ref": ".spectra/changes/notes-custom-preview-titles-map-action/spec.md",
+  "created_at": "2026-12-10",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-notes-custom-preview-titles-map-action",
+  "has_code": true
+}

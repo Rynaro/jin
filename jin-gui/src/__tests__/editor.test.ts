@@ -33,6 +33,7 @@ import {
   jinHighlightStyle,
   NOTE_CODE_LANGUAGES,
   LanguageDescription,
+  managedImageInsertion,
   type EditorHandle,
 } from '../lib/notes/editor';
 import { EditorView } from '@codemirror/view';
@@ -40,6 +41,7 @@ import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { indentMore, indentLess, undo } from '@codemirror/commands';
 import { tags as lezerTags } from '@lezer/highlight';
 import { resolveImageAttachment } from '../invoke';
+import { formatManagedImageSource, parseManagedImageSource } from '../lib/notes/imageLayout';
 
 vi.mock('../invoke', () => ({ resolveImageAttachment: vi.fn() }));
 
@@ -469,14 +471,16 @@ describe('G-EDITOR-IMAGE-TRANSFER — clipboard and drop persist references asyn
     await vi.waitFor(() => expect(onImportImage).toHaveBeenCalledTimes(2));
 
     view.dispatch({ changes: { from: 1, to: 1, insert: 'typed' }, selection: { anchor: 6 } });
-    resolveImports(['![first](jin-asset://sha256/first)', '![second](jin-asset://sha256/second)']);
-    await vi.waitFor(() => expect(handle.getDoc()).toContain('jin-asset://sha256/second'));
-    expect(handle.getDoc()).toBe('atyped![first](jin-asset://sha256/first)\n![second](jin-asset://sha256/second)b');
+    const firstHash = '1'.repeat(64); const secondHash = '2'.repeat(64);
+    resolveImports([`![first](jin-asset://sha256/${firstHash})`, `![second](jin-asset://sha256/${secondHash})`]);
+    await vi.waitFor(() => expect(handle.getDoc()).toContain(`jin-asset://sha256/${secondHash}`));
+    expect(handle.getDoc()).toBe(`atyped\n\n![first](jin-asset://sha256/${firstHash})\n\n![second](jin-asset://sha256/${secondHash})\n\nb`);
     handle.destroy();
   });
 
   it('handles a dropped image through the same managed import path', async () => {
-    const onImportImage = vi.fn(async () => '![drop](jin-asset://sha256/drop)');
+    const hash = '3'.repeat(64);
+    const onImportImage = vi.fn(async () => `![drop](jin-asset://sha256/${hash})`);
     const container = makeContainer();
     const handle = mountEditor(container, { doc: 'before after', onSave: async () => {}, onImportImage });
     const view = handle.getView();
@@ -484,10 +488,17 @@ describe('G-EDITOR-IMAGE-TRANSFER — clipboard and drop persist references asyn
     const event = transferEvent('drop', [imageFile('drop.png')]);
     view.contentDOM.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
-    await vi.waitFor(() => expect(handle.getDoc()).toContain('jin-asset://sha256/drop'));
+    await vi.waitFor(() => expect(handle.getDoc()).toContain(`jin-asset://sha256/${hash}`));
     expect(onImportImage).toHaveBeenCalledWith('drop.png', [1, 2, 3]);
-    expect(handle.getDoc()).toBe('before ![drop](jin-asset://sha256/drop)after');
+    expect(handle.getDoc()).toBe(`before \n\n![drop](jin-asset://sha256/${hash})\n\nafter`);
     handle.destroy();
+  });
+
+  it('normalizes a managed image into its own block and leaves a prose caret after it', () => {
+    const hash = '4'.repeat(64);
+    const source = `![map](jin-asset://sha256/${hash})`;
+    const insertion = managedImageInsertion('beforeafter', 6, 6, [source]);
+    expect(insertion).toEqual({ insert: `\n\n${source}\n\n`, caret: 6 + 2 + source.length + 2 });
   });
 
   it('reports a rejected clipboard import without replacing document content', async () => {
@@ -1373,6 +1384,15 @@ describe('managed attachment insertion and conflict save pause', () => {
     handle.destroy();
   });
 
+  it('does not render mutation controls in a read-only managed-image editor', () => {
+    const hash = '5'.repeat(64);
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: `![map](jin-asset://sha256/${hash})`, onSave: async () => {}, readOnly: true });
+    expect(container.querySelector('.cm-managed-image-placeholder')).not.toBeNull();
+    expect(container.querySelector('.cm-managed-image-controls')).toBeNull();
+    handle.destroy();
+  });
+
   it('setAutosavePaused cancels a pending save without changing the draft, then a later change saves after resume', async () => {
     vi.useFakeTimers();
     const onSave = vi.fn<(doc: string) => Promise<void>>().mockResolvedValue(undefined);
@@ -1661,6 +1681,106 @@ describe('notes rich block previews — mounted EditorView regressions', () => {
     handle.destroy();
   });
 
+  it('keeps image-only layout controls reachable after insertion and continues below in one undoable edit', async () => {
+    const hash = 'e'.repeat(64);
+    const source = `![Only image](jin-asset://sha256/${hash})`;
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '', onSave: async () => {} });
+    handle.insertText(source);
+    await Promise.resolve();
+
+    expect(container.querySelector('.cm-managed-image-placeholder')).not.toBeNull();
+    const layout = container.querySelector<HTMLDetailsElement>('.cm-managed-image-controls')!;
+    layout.open = true;
+    layout.querySelector<HTMLButtonElement>('[data-cm-image-control="below"]')!.click();
+    expect(handle.getDoc()).toBe(`${source}\n\n`);
+    expect(handle.getView().state.selection.main.head).toBe(handle.getDoc().length);
+    handle.destroy();
+  });
+
+  it('uses compact grouped layout controls with visible settings icon and localized labels', () => {
+    const hash = '6'.repeat(64);
+    const priorLanguage = document.documentElement.lang;
+    document.documentElement.lang = 'pt-BR';
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: `![imagem](jin-asset://sha256/${hash})`, onSave: async () => {} });
+    const controls = container.querySelector<HTMLElement>('.cm-managed-image-controls')!;
+    expect(controls.querySelector('summary svg')).not.toBeNull();
+    expect(controls.querySelector('.cm-managed-image-controls__group--size')?.textContent).toBe('PMG');
+    expect(controls.querySelectorAll('.cm-managed-image-controls__group--placement .cm-image-layout__wrap-glyph')).toHaveLength(3);
+    expect(controls.querySelector('.cm-managed-image-controls__group--actions')?.textContent).toContain('Continuar abaixo');
+    expect(controls.querySelector('.cm-managed-image-controls__group--actions')?.textContent).toContain('Editar Markdown');
+    handle.destroy();
+    document.documentElement.lang = priorLanguage;
+  });
+
+  it('reveals editable Markdown when Image layout requests source for an image-only note', async () => {
+    const hash = '9'.repeat(64);
+    const source = `![Only image](jin-asset://sha256/${hash})`;
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: source, onSave: async () => {} });
+    const layout = container.querySelector<HTMLDetailsElement>('.cm-managed-image-controls')!;
+    layout.open = true;
+    layout.querySelector<HTMLButtonElement>('[data-cm-image-control="source"]')!.click();
+    await Promise.resolve();
+    expect(container.querySelector('.cm-managed-image-placeholder')).toBeNull();
+    expect(container.querySelector('.cm-content')?.textContent).toContain(source);
+    handle.destroy();
+  });
+
+  it('updates image layout without moving a prose caret after the image', async () => {
+    const hash = 'f'.repeat(64);
+    const source = `![Map](jin-asset://sha256/${hash} "Field map")`;
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: `${source}\n\nprose`, onSave: async () => {} });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    await Promise.resolve();
+    const layout = container.querySelector<HTMLDetailsElement>('.cm-managed-image-controls')!;
+    layout.open = true;
+    layout.querySelector<HTMLButtonElement>('[data-image-size="small"]')!.click();
+    expect(handle.getDoc()).toContain('"Field map | jin-image:size=small;align=block"');
+    expect(view.state.sliceDoc(view.state.selection.main.head - 5, view.state.selection.main.head)).toBe('prose');
+    handle.destroy();
+  });
+
+  it('updates and restores focus within the selected occurrence of repeated managed images', async () => {
+    const hash = '7'.repeat(64);
+    const first = `![First](jin-asset://sha256/${hash})`;
+    const second = `![Second](jin-asset://sha256/${hash})`;
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: `${first}\n\n${second}\n\nprose`, onSave: async () => {} });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    await Promise.resolve();
+    const widgets = Array.from(container.querySelectorAll<HTMLElement>('.cm-managed-image-placeholder'));
+    const secondWidget = widgets[1];
+    const layout = secondWidget.querySelector<HTMLDetailsElement>('.cm-managed-image-controls')!;
+    layout.open = true;
+    layout.querySelector<HTMLButtonElement>('[data-image-size="medium"]')!.click();
+    await Promise.resolve();
+    expect(handle.getDoc()).toContain(first);
+    expect(handle.getDoc()).toContain(`![Second](jin-asset://sha256/${hash} "jin-image:size=medium;align=block")`);
+    expect(document.activeElement?.getAttribute('data-image-size')).toBe('medium');
+    expect(document.activeElement?.closest('.cm-managed-image-placeholder')?.getAttribute('data-cm-image-focus')).toBe(String(first.length + 2));
+    handle.destroy();
+  });
+
+  it('recognizes quoted and parenthesized Markdown titles', () => {
+    const hash = '0'.repeat(64);
+    for (const title of ['"A field map"', "'A field map'", '(A field map)']) {
+      const image = parseManagedImageSource(`  ![Map](jin-asset://sha256/${hash} ${title})`);
+      expect(image?.indent).toBe('  ');
+      expect(image?.authoredTitle).toBe('A field map');
+    }
+  });
+
+  it('retains escaped authored title source when adding a layout directive', () => {
+    const hash = '8'.repeat(64);
+    const image = parseManagedImageSource(`![Map](jin-asset://sha256/${hash} "Map \\(A\\)")`)!;
+    expect(formatManagedImageSource(image, { size: 'small', align: 'left' })).toContain('"Map \\(A\\) | jin-image:size=small;align=left"');
+  });
+
   it('hydrates a verified local image, reuses it after cursor movement, and revokes it on destroy', async () => {
     const hash = 'b'.repeat(64);
     const source = `![Map](jin-asset://sha256/${hash})`;
@@ -1677,7 +1797,7 @@ describe('notes rich block previews — mounted EditorView regressions', () => {
     expect(handle.getDoc()).toContain(source);
     view.dispatch({ selection: { anchor: 3 } });
     await settleImages();
-    expect(view.dom.querySelector('.cm-managed-image')).toBeNull();
+    expect(view.dom.querySelector('.cm-managed-image')).not.toBeNull();
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     await settleImages();
     expect(view.dom.querySelector('.cm-managed-image')).not.toBeNull();
@@ -1771,6 +1891,23 @@ describe('notes rich block previews — mounted EditorView regressions', () => {
     handle.destroy();
   });
 
+  it('keeps a card menu mounted through press so its Edit Markdown click selects source', () => {
+    const container = makeContainer();
+    const doc = 'Before\n\n[Guide](https://example.com/guide "jin-card")';
+    const handle = mountEditor(container, { doc, onSave: async () => {} });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: 0 } });
+    const source = container.querySelector<HTMLButtonElement>('.cm-link-card-widget__source')!;
+    expect(source).not.toBeNull();
+    container.querySelector<HTMLDetailsElement>('.cm-link-card-widget__controls')!.open = true;
+    source.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(container.querySelector('.cm-link-card-widget')).not.toBeNull();
+    source.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to))
+      .toBe('[Guide](https://example.com/guide "jin-card")');
+    handle.destroy();
+  });
+
   it('removes its per-editor link dialog on destroy', () => {
     const handle = mountEditor(makeContainer(), { doc: '', onSave: async () => {} });
     const dialog = document.querySelector('.notes-link-composer');
@@ -1815,6 +1952,17 @@ describe('notes rich block previews — mounted EditorView regressions', () => {
     dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 
     expect(handle.getDoc()).toBe('[Visitor guide](https://example.com/visit)');
+    handle.destroy();
+  });
+
+  it('routes a bubbling SVG placement click to shared embed controls', () => {
+    const container = makeContainer();
+    const doc = '[https://youtu.be/dQw4w9WgXcQ](https://youtu.be/dQw4w9WgXcQ "jin-card")';
+    const handle = mountEditor(container, { doc, onSave: async () => {} });
+    const button = container.querySelector<HTMLButtonElement>('[data-cm-embed-control="align"][data-embed-align="left"]')!;
+    const glyph = button.querySelector('svg path')!;
+    glyph.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(handle.getDoc()).toContain('jin-embed:size=large;align=left');
     handle.destroy();
   });
 });
