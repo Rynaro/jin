@@ -1,0 +1,21 @@
+{
+  "esl_version": "1.1",
+  "change_id": "calendar-ui-magicite-lessons",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "idg",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "UI-SKILLS-01",
+      "given": "Five existing portable Jin skills and the merged Calendar and Today work",
+      "when": "The UI lessons are added",
+      "then": "The five stable identities pass schema, body digest and evidence checks, and matching local amendments use operator review.",
+      "verify_method": "Validate exact sources with installed Magicite and check corresponding local proposal responses."
+    }
+  ],
+  "spec_ref": ".spectra/changes/calendar-ui-magicite-lessons/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-calendar-ui-magicite-lessons",
+  "has_code": false
+}

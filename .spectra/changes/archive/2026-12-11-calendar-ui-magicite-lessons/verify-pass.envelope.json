@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "idg"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: Five existing portable skills capture the UI lessons from PR #94 and retain valid admission metadata.",
+  "context_delta": {
+    "evidence": [
+      "All 27 portable files pass the installed Magicite engram/1.0 admission parser. Five updated skills pass strict lint and retain their IDs and permissions.",
+      "All 11 added procedure steps match the local amendment proposals. Five proposals require operator review.",
+      "Independent comparison with the merged Calendar, Today and RSVP implementations confirms the described state and accessibility behavior."
+    ]
+  }
+}

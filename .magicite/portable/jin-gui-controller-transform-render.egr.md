@@ -2,7 +2,7 @@
 spec: engram/1.0
 name: jin-gui-controller-transform-render
 id: egr_392dbde4
-version: 1
+version: 2
 intent:
   does: Implement Jin GUI behavior with controllers orchestrating pure transforms and centralized render helpers
   use_when: changing desktop UI state flow, filtering, sorting, rendering, selection, or user interaction
@@ -34,13 +34,12 @@ routing:
   - keep controller transform render responsibilities separated
   negative:
   - modify canonical Markdown storage or index rebuild logic
-  body_digest: efae749c54d0997f1f59013ff2d3edc61f33cea5242255aee6e7dd6349e76baa
+  body_digest: 4afe33ac26694ef374b5636a08adcc8a0db48abdbe3fc72f889a12660f467e69
 origin:
   channel: authored
   verification_status: pending
   content_hashes:
-    body_sha256: efae749c54d0997f1f59013ff2d3edc61f33cea5242255aee6e7dd6349e76baa
-    content_sha256: cb2783aa14b4bc48cc8ce2193e22c85f9a71f73987efce2ebfd893f7dba4d409
+    body_sha256: 4afe33ac26694ef374b5636a08adcc8a0db48abdbe3fc72f889a12660f467e69
   journal:
   - version: 1
     timestamp: '2026-08-18T00:00:00Z'
@@ -83,6 +82,8 @@ legacy:
 4. Let the controller own async invokes, event wiring, optimistic state, race handling, and error presentation—not business invariants.
 5. Preserve single-source interaction state such as task selection and hydrate details through authoritative detail calls where list DTOs are intentionally partial.
 6. Test pure behavior headlessly and add controller wiring tests for events, async failures, and DOM state.
+7. Keep visibility state in the controller and transform boundary, while leaving calendar/source classification to the calendar projection. After rerender, reapply current filters and focus the first valid control rather than relying on stale DOM references.
+8. Show `Sending` immediately for an invitation response. Mark success only after an authoritative matching provider result, keep queue and error states distinct, and associate feedback with the originating invite after selection moves.
 
 ## Pitfalls
 - Embedding transform rules in event handlers makes them difficult to test and easy to duplicate.
