@@ -40,6 +40,7 @@ origin:
   verification_status: pending
   content_hashes:
     body_sha256: 4910322ee9b3fc16ef39e9edd02dd1f3a12d8bba54bf96ee09da0b0aaa38cd9f
+    content_sha256: 7d792db6061dd4d2594561f2d5eb8dec3770c4bae18f875d68f1782c9dc1e7c2
   journal:
   - version: 1
     timestamp: '2026-08-18T00:00:00Z'
