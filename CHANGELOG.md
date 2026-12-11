@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.2.0](https://github.com/Rynaro/jin/compare/v1.1.0...v1.2.0) (2026-12-11)
+
+
+### Features
+
+* **calendar:** cancel events and clarify event dialogs ([#78](https://github.com/Rynaro/jin/issues/78)) ([1b73705](https://github.com/Rynaro/jin/commit/1b7370522d6b6dbf09bdf563a9b96f3322469413))
+* **calendar:** personalize Calendar and Today and confirm invitation responses ([#94](https://github.com/Rynaro/jin/issues/94)) ([fe40485](https://github.com/Rynaro/jin/commit/fe4048580248e59ba62e9fc2369a4df21f463899))
+* **calendar:** refresh invitations automatically and add notification preferences ([#96](https://github.com/Rynaro/jin/issues/96)) ([5a28929](https://github.com/Rynaro/jin/commit/5a2892949e0650ae04792e7e76b7a9f8138a39b2))
+* **calendar:** simplify Google sign-in and fix calendar interactions ([#48](https://github.com/Rynaro/jin/issues/48)) ([031d839](https://github.com/Rynaro/jin/commit/031d8394a2caf282c8c5a98af07113c07b2ea0af))
+* **notes:** add image layout controls and compact link and map cards ([#92](https://github.com/Rynaro/jin/issues/92)) ([a91083c](https://github.com/Rynaro/jin/commit/a91083c17548dd3f736edc08b53e99aa3ff0a78b))
+* **notes:** add writing tools and streamline the editor footer ([#46](https://github.com/Rynaro/jin/issues/46)) ([21f88d2](https://github.com/Rynaro/jin/commit/21f88d20e189f98c4fc07e207f61716f76a9e4ae))
+* **notes:** manage notes and enrich Markdown editing ([#90](https://github.com/Rynaro/jin/issues/90)) ([885f7d1](https://github.com/Rynaro/jin/commit/885f7d1a1338f613e0c3d90aa7f5de3b12bfb511))
+* support portable vaults and per-device Google Calendar authorization ([#79](https://github.com/Rynaro/jin/issues/79)) ([16db2c0](https://github.com/Rynaro/jin/commit/16db2c0371dcc7797a980e36e16c651fdc45b8fe))
+* **tasks:** personalize boards and improve subtask management ([#51](https://github.com/Rynaro/jin/issues/51)) ([7a40d17](https://github.com/Rynaro/jin/commit/7a40d1764e05e899424a8421ac97e3e68cb83ef2))
+* **tasks:** refine list workflows and the task detail sidebar ([#52](https://github.com/Rynaro/jin/issues/52)) ([ad5202e](https://github.com/Rynaro/jin/commit/ad5202e05c15c7eae8a6bfe9d2dc94e9852dbc1e))
+
+
+### Bug Fixes
+
+* **deps:** address Dependabot alerts and schedule dependency maintenance ([#54](https://github.com/Rynaro/jin/issues/54)) ([df63e69](https://github.com/Rynaro/jin/commit/df63e69a3368ed717a280a3a70a3fb458be14bfc))
+
 ## [1.1.0](https://github.com/Rynaro/jin/compare/v1.0.1...v1.1.0) (2026-11-24)
 
 
