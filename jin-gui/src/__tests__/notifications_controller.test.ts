@@ -253,8 +253,9 @@ describe('NotificationsController', () => {
 
     const group = document.querySelector<HTMLElement>('[aria-label="Invitation response"]')!;
     expect(group.getAttribute('aria-busy')).toBe('true');
+    expect(group.closest<HTMLElement>('.invitation-response')?.dataset.responseState).toBe('sending');
     expect(Array.from(group.querySelectorAll<HTMLButtonElement>('button')).every((button) => button.disabled)).toBe(true);
-    expect(document.querySelector('[data-notifications-target="live"]')?.textContent).toBe('Working…');
+    expect(document.querySelector('[data-notifications-target="live"]')?.textContent).toBe('Sending your acceptance for Roadmap review to Google Calendar…');
 
     response.resolve(invitationFixture({
       status: 'action_pending',
@@ -265,8 +266,141 @@ describe('NotificationsController', () => {
     await settle();
 
     expect(document.querySelector('[data-notifications-target="live"]')?.textContent)
-      .toBe('Invitation allowed. Pending provider confirmation.');
-    expect(document.body.textContent).toContain('Queued: Accepted');
+      .toBe('Response is pending Google confirmation.');
+    expect(document.querySelector<HTMLElement>('[data-notifications-target="live"]')?.dataset.feedbackTone).toBe('pending');
+    expect(document.querySelector('[data-notifications-target="live"]')?.classList.contains('jin-action-feedback--arrived')).toBe(false);
+    expect(document.body.textContent).toContain('Response queued: Accepted. Awaiting Google confirmation.');
+  });
+
+  it('announces provider confirmation even when the active filter removes the responded invitation', async () => {
+    let confirmed = false;
+    const confirmedItem = invitationFixture({
+      status: 'acted', version: 5, requested_action: 'allow', action_state: 'succeeded',
+      provider_response_status: 'accepted',
+      capabilities: { ...invite.capabilities, can_respond: false },
+    });
+    mockInvoke.mockImplementation(async (command) => {
+      if (command === 'list_notification_items') return page(confirmed ? [] : [invite]);
+      if (command === 'notification_center_summary') {
+        return { visible_unread: confirmed ? 0 : 1, visible_total: confirmed ? 0 : 1, pending: 0, errors: 0, partial_error_count: 0 };
+      }
+      if (command === 'respond_calendar_invitation') {
+        confirmed = true;
+        return confirmedItem;
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    activateNotifications(app);
+    await settle();
+
+    document.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')!.click();
+    await settle();
+
+    expect(document.querySelector('[data-notifications-target="live"]')?.textContent).toBe('Google confirmed: Accepted for Roadmap review.');
+    expect(document.querySelector<HTMLElement>('[data-notifications-target="live"]')?.dataset.feedbackTone).toBe('success');
+    expect(document.querySelector('[data-notifications-target="live"]')?.classList.contains('jin-action-feedback--arrived')).toBe(true);
+    expect(document.querySelector('[data-notification-action="respond-allow"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('pending Google confirmation');
+  });
+
+  it('keeps an acknowledged RSVP static when Google confirms a different response', async () => {
+    let responded = false;
+    const mismatched = invitationFixture({
+      status: 'acted', version: 5, requested_action: 'allow', action_state: 'succeeded',
+      provider_response_status: 'declined', capabilities: { ...invite.capabilities, can_respond: false },
+    });
+    mockInvoke.mockImplementation(async (command) => {
+      if (command === 'list_notification_items') return page([responded ? mismatched : invite]);
+      if (command === 'notification_center_summary') return { visible_unread: 0, visible_total: 1, pending: 0, errors: 0, partial_error_count: 0 };
+      if (command === 'respond_calendar_invitation') {
+        responded = true;
+        return mismatched;
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    activateNotifications(app);
+    await settle();
+    document.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')!.click();
+    await settle();
+
+    const feedback = document.querySelector<HTMLElement>('[data-notifications-target="live"]')!;
+    expect(feedback.textContent).toBe('Google has not confirmed your response yet.');
+    expect(feedback.dataset.feedbackTone).toBe('error');
+    expect(feedback.classList.contains('jin-action-feedback--arrived')).toBe(false);
+  });
+
+  it('keeps a pre-enqueue RSVP failure visibly in the route, not only in an assistive announcement', async () => {
+    mockInvoke.mockImplementation(async (command) => {
+      if (command === 'list_notification_items') return page([invite]);
+      if (command === 'notification_center_summary') {
+        return { visible_unread: 1, visible_total: 1, pending: 0, errors: 0, partial_error_count: 0 };
+      }
+      if (command === 'respond_calendar_invitation') {
+        throw { code: 'delivery_unavailable', message: 'Google Calendar is unavailable. Try again.', retryable: true };
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    activateNotifications(app);
+    await settle();
+
+    document.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')!.click();
+    await settle();
+
+    const feedback = document.querySelector<HTMLElement>('[data-notifications-target="live"]')!;
+    expect(feedback.textContent).toBe('Action failed for Roadmap review: Google Calendar is unavailable. Try again.');
+    expect(feedback.dataset.feedbackTone).toBe('error');
+    expect(feedback.classList.contains('jin-action-feedback--arrived')).toBe(false);
+    expect(feedback.classList.contains('sr-only')).toBe(false);
+    expect(feedback.classList.contains('hidden')).toBe(false);
+  });
+
+  it('responds once to a sole entire-series scope without opening a scope chooser', async () => {
+    const master = invitationFixture({
+      recurrence: { type: 'series_master', master_google_event_id: 'master-1' },
+      capabilities: { ...invite.capabilities, recurrence_scopes: ['entire_series'] },
+    });
+    mockInvoke.mockImplementation(async (command, args) => {
+      if (command === 'list_notification_items') return page([master]);
+      if (command === 'notification_center_summary') return { visible_unread: 1, visible_total: 1, pending: 0, errors: 0, partial_error_count: 0 };
+      if (command === 'respond_calendar_invitation') {
+        expect(args).toMatchObject({ input: { recurrence_scope: 'entire_series', response: 'allow' } });
+        return master;
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    activateNotifications(app);
+    await settle();
+    document.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')!.click();
+    await settle();
+    expect(mockInvoke.mock.calls.filter(([command]) => command === 'respond_calendar_invitation')).toHaveLength(1);
+    expect(document.querySelector('[data-notifications-target="scopeDialog"]')?.hasAttribute('open')).toBe(false);
+  });
+
+  it('does not steal a newer selection when an earlier RSVP completes', async () => {
+    const later = taskReminderFixture({ id: 'notification-task-later', title: 'Later reminder' });
+    const response = deferred<NotificationItemDto>();
+    let current = [invite, later];
+    mockInvoke.mockImplementation(async (command) => {
+      if (command === 'list_notification_items') return page(current);
+      if (command === 'notification_center_summary') {
+        return { visible_unread: 2, visible_total: 2, pending: 0, errors: 0, partial_error_count: 0 };
+      }
+      if (command === 'respond_calendar_invitation') return response.promise;
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    activateNotifications(app);
+    await settle();
+    document.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')!.click();
+    await Promise.resolve();
+
+    document.querySelector<HTMLButtonElement>(`[data-notification-select="${later.id}"]`)!.click();
+    const confirmed = invitationFixture({ status: 'acted', version: 5, action_state: 'succeeded', requested_action: 'allow', provider_response_status: 'accepted' });
+    current = [confirmed, later];
+    response.resolve(confirmed);
+    await settle();
+
+    expect(document.querySelector('[data-notification-detail-heading]')?.textContent).toBe('Later reminder');
+    expect(document.querySelector('[data-notifications-target="live"]')?.textContent).toBe('Google confirmed: Accepted for Roadmap review.');
   });
 
   it('completion announces one task change after the task is marked done', async () => {
@@ -304,7 +438,7 @@ describe('NotificationsController', () => {
     expect(mockInvoke.mock.calls.filter(([command]) => command === 'complete_notification_task')).toHaveLength(1);
     expect(changed).toHaveBeenCalledOnce();
     expect(document.querySelector<HTMLButtonElement>('[data-notification-action="complete-task"]')?.disabled).toBe(true);
-    expect(document.querySelector('[data-notifications-target="live"]')?.textContent).toContain('Task marked done.');
+    expect(document.querySelector('[data-notifications-target="live"]')?.textContent).toContain('Marked “Send launch notes” done.');
     expect(document.querySelector('[data-notifications-target="live"]')?.textContent).not.toContain('Next:');
   });
 
@@ -360,7 +494,7 @@ describe('NotificationsController', () => {
 
     expect(document.querySelectorAll('[data-notification-select]')).toHaveLength(0);
     expect(document.querySelector('[data-notifications-target="live"]')?.textContent)
-      .toBe('Action failed: Review the latest state.');
+      .toBe('Action failed for Roadmap review: Review the latest state.');
   });
 
   it('offers deferred and history views and requests their exact filters', async () => {
@@ -533,7 +667,7 @@ describe('NotificationsController', () => {
     document.querySelector<HTMLButtonElement>('[data-notification-action="retry-rsvp"]')!.click();
     await settle();
     expect(mockInvoke.mock.calls.filter(([command]) => command === 'retry_calendar_invitation')).toHaveLength(1);
-    expect(document.body.textContent).toContain('Queued: Declined');
+    expect(document.body.textContent).toContain('Response queued: Declined. Awaiting Google confirmation.');
   });
   it('keeps RSVP on the invitation ledger rather than EventDraft (AC-CALX-057)', async () => {
     const { readFileSync } = await import('node:fs');

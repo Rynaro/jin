@@ -54,6 +54,11 @@ export function sourceBadgeIcon(source: string): string {
   }
 }
 
+/** Google working locations are status events, not appointments. */
+export function isGoogleWorkingLocation(event: Pick<EventDto, 'source' | 'event_type'>): boolean {
+  return event.source.toLowerCase() === 'google' && event.event_type === 'workingLocation';
+}
+
 // ── Time / date formatters ────────────────────────────────────────────────────
 
 /**

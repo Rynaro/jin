@@ -1,0 +1,26 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: Working locations are excluded from Today and distinct in Calendar. Checked the localized Agenda, keyboard preview, and migration coverage.",
+  "context_delta": {
+    "evidence": [
+      ".artifacts/playwright-mcp/working-location-agenda-en-final.png",
+      ".artifacts/playwright-mcp/working-location-preview-enter-en-final.png",
+      ".artifacts/playwright-mcp/working-location-day-pt-760.png",
+      ".artifacts/storage/working-location-scoped-upgrade.log",
+      ".artifacts/storage/working-location-singleton-upgrade.log",
+      ".artifacts/storage/working-location-final-workspace.log",
+      ".artifacts/storage/working-location-final-gui.log",
+      ".artifacts/storage/working-location-final-clippy.log",
+      ".artifacts/storage/working-location-native-build.log"
+    ],
+    "fresh_context": false,
+    "transcript_access": "inherited"
+  }
+}

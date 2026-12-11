@@ -296,10 +296,10 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
                   start_value_type, end_value_type, is_all_day,
                   start_tzid, end_tzid, floating,
                   recurrence, recurring_event_id, original_start, master_id,
-                  recurrence_unexpanded, ical_uid, sequence, status,
+                  recurrence_unexpanded, ical_uid, sequence, status, event_type,
                   created, updated, source, authority, calendar_id,
                   derived_from, file_path, start_utc)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28)",
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29)",
                 params![
                     fm.id,
                     fm.title,
@@ -321,6 +321,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
                     fm.ical_uid,
                     fm.sequence,
                     fm.status.to_string(),
+                    fm.event_type,
                     fm.created.to_rfc3339(),
                     fm.updated.to_rfc3339(),
                     fm.source.to_string(),

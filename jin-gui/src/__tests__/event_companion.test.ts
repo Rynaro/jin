@@ -440,6 +440,20 @@ describe('EventCompanion', () => {
     expect(window.location.hash).toBe('');
   });
 
+  it('forwards personal schedule visibility actions from the preview', () => {
+    const onHideEvent = vi.fn();
+    const onHideCalendar = vi.fn();
+    const companion = createCompanion({ workspace, field, onHideEvent, onHideCalendar });
+    companion.setContentBox(1100);
+    companion.openPreview(detailFixture());
+
+    workspace.querySelector<HTMLButtonElement>('.event-preview__hide-event')!.click();
+    workspace.querySelector<HTMLButtonElement>('.event-preview__hide-calendar')!.click();
+
+    expect(onHideEvent).toHaveBeenCalledWith(expect.objectContaining({ event: expect.objectContaining({ id: 'evt-1' }) }));
+    expect(onHideCalendar).toHaveBeenCalledWith(expect.objectContaining({ event: expect.objectContaining({ id: 'evt-1' }) }));
+  });
+
   it('direct Start and End controls remain visible while optional rows collapse', () => {
     const companion = createCompanion();
     companion.setContentBox(1100);

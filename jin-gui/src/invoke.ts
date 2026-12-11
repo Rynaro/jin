@@ -73,10 +73,26 @@ import type {
   FirstRunStateDto,
   LaunchStateDto,
 } from './types/dto';
+import type { TodayVisibilityExclusions } from './lib/calendar/visibility';
 
 /** Generate a bridge-safe idempotency key at the user-action boundary. */
 export function newOperationId(prefix: string): string {
-  return `${prefix}-${crypto.randomUUID()}`;
+  // WKWebView versions used by older macOS releases expose getRandomValues
+  // before randomUUID. Keep every user action idempotent there as well.
+  const webCrypto = globalThis.crypto;
+  if (typeof webCrypto?.randomUUID === 'function') return `${prefix}-${webCrypto.randomUUID()}`;
+  const bytes = new Uint8Array(16);
+  if (typeof webCrypto?.getRandomValues === 'function') {
+    webCrypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${prefix}-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  // Do not manufacture a weak idempotency key. The controller catches this
+  // and gives the person an actionable failure instead of a duplicate-prone
+  // request or a silent click.
+  throw new Error('Secure operation identifiers are unavailable in this WebView.');
 }
 
 // ── Agenda ─────────────────────────────────────────────────────────────────────
@@ -87,8 +103,11 @@ export function todayAgenda(date?: string): Promise<AgendaDto> {
 }
 
 /** today_projection(date?: string) -> backend-authoritative connected Today data. */
-export function todayProjection(date?: string): Promise<TodayProjectionDto> {
-  return invoke<TodayProjectionDto>('today_projection', { date });
+export function todayProjection(
+  date?: string,
+  visibility?: TodayVisibilityExclusions,
+): Promise<TodayProjectionDto> {
+  return invoke<TodayProjectionDto>('today_projection', visibility ? { date, visibility } : { date });
 }
 
 // ── Notes ──────────────────────────────────────────────────────────────────────

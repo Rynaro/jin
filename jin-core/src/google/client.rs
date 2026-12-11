@@ -484,6 +484,23 @@ impl<'a, H: HttpClient> CalendarClient<'a, H> {
         Ok(parse_list_response(resp))
     }
 
+    /// Read only working-location resources without expanding recurring
+    /// series.  This is used once to classify legacy mirrors whose unchanged
+    /// records are absent from the incremental stream.
+    pub fn list_working_locations(&self, page_token: Option<&str>) -> crate::Result<ListResponse> {
+        let encoded_cal = url_encode(self.calendar_id);
+        let mut url = format!(
+            "{CALENDAR_API_BASE}/calendars/{encoded_cal}/events\
+             ?singleEvents=false&showDeleted=false&eventTypes=workingLocation\
+             &fields=nextPageToken%2Citems%28id%2Cstatus%2CeventType%2Csummary%2CworkingLocationProperties%2CrecurringEventId%2CoriginalStartTime%29"
+        );
+        if let Some(pt) = page_token {
+            url.push_str(&format!("&pageToken={}", url_encode(pt)));
+        }
+        let resp = self.http.get(&url, self.access_token)?;
+        Ok(parse_list_response(resp))
+    }
+
     /// INCREMENTAL: list changes since `sync_token`.
     ///
     /// Returns `full_sync_required = true` on HTTP 410 GONE.

@@ -87,6 +87,7 @@ fn base_event_fm(id: &str, title: &str, source: EventSource) -> EventFrontmatter
         updated: now,
         transparency: None,
         visibility: None,
+        event_type: None,
         organizer: None,
         attendees: None,
         attendees_omitted: None,

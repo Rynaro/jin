@@ -79,6 +79,9 @@ pub fn run_sync<H: HttpClient>(
     if needs_bootstrap {
         // BOOTSTRAP: full paginated list
         run_bootstrap(root, cfg, &mut conn, &mut result, tokens, http, calendar_id)?;
+        // Bootstrap already received typed resources, so the next legacy sync
+        // must not perform an unnecessary full working-location scan.
+        state::mark_legacy_working_location_backfill_completed(&conn, calendar_id)?;
     } else {
         // INCREMENTAL: list with syncToken
         let sync_token = current_token.unwrap();
@@ -113,7 +116,19 @@ pub fn run_sync<H: HttpClient>(
             seed_mirror_stubs(&mut conn, &mirror_snapshot)?;
             run_bootstrap(root, cfg, &mut conn, &mut result, tokens, http, calendar_id)?;
             delete_stale_mirror_files(root, &conn, &mirror_snapshot)?;
+            state::mark_legacy_working_location_backfill_completed(&conn, calendar_id)?;
         }
+    }
+
+    if !needs_bootstrap && !state::legacy_working_location_backfill_completed(&conn, calendar_id)? {
+        reconcile_legacy_working_locations(
+            root,
+            &mut conn,
+            &mut result,
+            tokens,
+            http,
+            calendar_id,
+        )?;
     }
 
     // ── 3. PUSH (outbox drain) ────────────────────────────────────────────────
@@ -235,6 +250,82 @@ fn run_incremental<H: HttpClient>(
     }
 
     Ok(false)
+}
+
+/// One read-only pass for pre-eventType legacy mirrors.  We fetch every page
+/// before changing canonical files, never touch the normal sync cursor, and
+/// only annotate clean Google-origin files already bound in the old map.
+#[allow(clippy::too_many_arguments)]
+fn reconcile_legacy_working_locations<H: HttpClient>(
+    root: &Path,
+    conn: &mut rusqlite::Connection,
+    result: &mut SyncResult,
+    tokens: &TokenSet,
+    http: &H,
+    calendar_id: &str,
+) -> crate::Result<()> {
+    let client = CalendarClient {
+        http,
+        calendar_id,
+        access_token: &tokens.access_token,
+    };
+    let mut page_token = None;
+    let mut items = Vec::new();
+    loop {
+        let list = client.list_working_locations(page_token.as_deref())?;
+        if !(200..300).contains(&list.status) {
+            return Err(JinError::Offline(format!(
+                "Google working-location reconciliation failed with HTTP {}",
+                list.status
+            )));
+        }
+        items.extend(list.items);
+        page_token = list.next_page_token;
+        if page_token.is_none() {
+            break;
+        }
+    }
+
+    let mut deferred = false;
+    for item in items {
+        let Some(remote_id) = item.get("id").and_then(|value| value.as_str()) else {
+            continue;
+        };
+        if item.get("eventType").and_then(|value| value.as_str()) != Some("workingLocation")
+            || item.get("status").and_then(|value| value.as_str()) == Some("cancelled")
+        {
+            continue;
+        }
+        let Some(entry) = state::get_entry_by_google_id(conn, remote_id)? else {
+            continue;
+        };
+        if entry.dirty {
+            deferred = true;
+            continue;
+        }
+        let path = root.join("events").join(format!("{}.md", entry.jin_id));
+        if !path.exists() {
+            continue;
+        }
+        let mut event = fs::read_event(&path)?;
+        if event.frontmatter.source != EventSource::Google
+            || event.frontmatter.calendar_id != calendar_id
+            || event.frontmatter.event_type.as_deref() == Some("workingLocation")
+        {
+            continue;
+        }
+        event.frontmatter.event_type = Some("workingLocation".to_string());
+        if event.frontmatter.title.trim().is_empty() {
+            event.frontmatter.title = crate::google::mapping::working_location_label(&item)
+                .unwrap_or_else(|| "Working location".to_string());
+        }
+        fs::write_event(&root.join("events"), &event)?;
+        result.pulled += 1;
+    }
+    if !deferred {
+        state::mark_legacy_working_location_backfill_completed(conn, calendar_id)?;
+    }
+    Ok(())
 }
 
 // ── 410 reconciling helpers ───────────────────────────────────────────────────
@@ -943,6 +1034,164 @@ mod tests {
         }
     }
 
+    #[test]
+    fn legacy_working_location_scan_retries_without_clobbering_canonical_content() {
+        let (_tmp, root) = make_root();
+        let cfg = Config::load(&root).unwrap();
+        let mut conn = open_sync_db(&cfg.sync_dir()).unwrap();
+        let id = "01JLEGACYWORKINGLOCATION0000";
+        let mut legacy = google_event("legacy-home", "Home", "etag-home");
+        let fm = google_to_jin(&legacy, id, "primary").unwrap();
+        fs::write_event(
+            &root.join("events"),
+            &crate::model::Event {
+                frontmatter: fm,
+                body: "keep me".to_string(),
+            },
+        )
+        .unwrap();
+        state::upsert_entry(
+            &conn,
+            &EventSyncEntry {
+                jin_id: id.to_string(),
+                google_event_id: Some("legacy-home".to_string()),
+                ical_uid: Some("legacy-home@google.com".to_string()),
+                etag: Some("etag-home".to_string()),
+                google_updated: None,
+                dirty: false,
+                last_synced_at: Some("old".to_string()),
+            },
+        )
+        .unwrap();
+        // Explicitly model a pre-upgrade cursor: the marker is absent.
+        set_sync_token(&conn, "primary", "old-cursor").unwrap();
+        conn.execute(
+            "DELETE FROM legacy_working_location_backfill_v1 WHERE calendar_id='primary'",
+            [],
+        )
+        .unwrap();
+        legacy["eventType"] = serde_json::json!("workingLocation");
+        legacy["workingLocationProperties"] = serde_json::json!({"type":"homeOffice"});
+        let mut result = SyncResult::default();
+        let failed = MockHttpClient::new(vec![
+            HttpResponse {
+                status: 200,
+                body: serde_json::json!({"items": [], "nextPageToken":"p2"}),
+                etag: None,
+            },
+            HttpResponse {
+                status: 500,
+                body: serde_json::json!({}),
+                etag: None,
+            },
+        ]);
+        assert!(reconcile_legacy_working_locations(
+            &root,
+            &mut conn,
+            &mut result,
+            &make_token(),
+            &failed,
+            "primary"
+        )
+        .is_err());
+        assert!(
+            fs::read_event(&root.join("events").join(format!("{id}.md")))
+                .unwrap()
+                .frontmatter
+                .event_type
+                .is_none()
+        );
+        assert!(!state::legacy_working_location_backfill_completed(&conn, "primary").unwrap());
+        let retry = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[legacy]}),
+            etag: None,
+        }]);
+        reconcile_legacy_working_locations(
+            &root,
+            &mut conn,
+            &mut result,
+            &make_token(),
+            &retry,
+            "primary",
+        )
+        .unwrap();
+        let event = fs::read_event(&root.join("events").join(format!("{id}.md"))).unwrap();
+        assert_eq!(
+            event.frontmatter.event_type.as_deref(),
+            Some("workingLocation")
+        );
+        assert_eq!(event.frontmatter.title, "Home");
+        assert_eq!(event.body, "keep me");
+        assert!(state::legacy_working_location_backfill_completed(&conn, "primary").unwrap());
+        drop(conn);
+        // Completion suppresses a second filtered scan; this cassette has
+        // only the ordinary incremental response.
+        let mut tokens = make_token();
+        let normal = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [], "nextSyncToken":"after-retry"}),
+            etag: None,
+        }]);
+        run_sync(&root, &cfg, &mut tokens, &normal).unwrap();
+    }
+
+    #[test]
+    fn legacy_working_location_scan_defers_dirty_mirror() {
+        let (_tmp, root) = make_root();
+        let cfg = Config::load(&root).unwrap();
+        let mut conn = open_sync_db(&cfg.sync_dir()).unwrap();
+        let id = "01JDIRTYWORKINGLOCATION00000";
+        let fm = google_to_jin(&google_event("dirty-home", "Home", "etag"), id, "primary").unwrap();
+        fs::write_event(
+            &root.join("events"),
+            &crate::model::Event {
+                frontmatter: fm,
+                body: "local edit".to_string(),
+            },
+        )
+        .unwrap();
+        state::upsert_entry(
+            &conn,
+            &EventSyncEntry {
+                jin_id: id.to_string(),
+                google_event_id: Some("dirty-home".to_string()),
+                ical_uid: None,
+                etag: Some("etag".to_string()),
+                google_updated: None,
+                dirty: true,
+                last_synced_at: Some("old".to_string()),
+            },
+        )
+        .unwrap();
+        set_sync_token(&conn, "primary", "old-cursor").unwrap();
+        conn.execute(
+            "DELETE FROM legacy_working_location_backfill_v1 WHERE calendar_id='primary'",
+            [],
+        )
+        .unwrap();
+        let mut typed = google_event("dirty-home", "Home", "etag");
+        typed["eventType"] = serde_json::json!("workingLocation");
+        let http = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[typed]}),
+            etag: None,
+        }]);
+        reconcile_legacy_working_locations(
+            &root,
+            &mut conn,
+            &mut SyncResult::default(),
+            &make_token(),
+            &http,
+            "primary",
+        )
+        .unwrap();
+        let event = fs::read_event(&root.join("events").join(format!("{id}.md"))).unwrap();
+        assert!(event.frontmatter.event_type.is_none());
+        assert_eq!(event.body, "local edit");
+        assert!(!state::legacy_working_location_backfill_completed(&conn, "primary").unwrap());
+    }
+
     // ── BOOTSTRAP full-sync with pagination ───────────────────────────────────
 
     #[test]
@@ -1138,6 +1387,7 @@ mod tests {
                 updated: now,
                 transparency: None,
                 visibility: None,
+                event_type: None,
                 organizer: None,
                 attendees: None,
                 attendees_omitted: None,
@@ -1243,6 +1493,7 @@ mod tests {
                 updated: now,
                 transparency: None,
                 visibility: None,
+                event_type: None,
                 organizer: None,
                 attendees: None,
                 attendees_omitted: None,
@@ -1467,6 +1718,7 @@ mod tests {
                     updated: now,
                     transparency: None,
                     visibility: None,
+                    event_type: None,
                     organizer: None,
                     attendees: None,
                     attendees_omitted: None,
@@ -1532,6 +1784,7 @@ mod tests {
                     updated: now,
                     transparency: None,
                     visibility: None,
+                    event_type: None,
                     organizer: None,
                     attendees: None,
                     attendees_omitted: None,
@@ -1738,6 +1991,7 @@ mod tests {
                 updated: now,
                 transparency: None,
                 visibility: None,
+                event_type: None,
                 organizer: None,
                 attendees: None,
                 attendees_omitted: None,
@@ -2120,6 +2374,7 @@ mod tests {
                 updated: now,
                 transparency: None,
                 visibility: None,
+                event_type: None,
                 organizer: None,
                 attendees: None,
                 attendees_omitted: None,
@@ -2307,6 +2562,7 @@ mod tests {
                 updated: now,
                 transparency: None,
                 visibility: None,
+                event_type: None,
                 organizer: None,
                 attendees: None,
                 attendees_omitted: None,
@@ -2510,6 +2766,7 @@ mod tests {
                     updated: now,
                     transparency: None,
                     visibility: None,
+                    event_type: None,
                     organizer: None,
                     attendees: None,
                     attendees_omitted: None,
@@ -2562,6 +2819,7 @@ mod tests {
                     updated: now,
                     transparency: None,
                     visibility: None,
+                    event_type: None,
                     organizer: None,
                     attendees: None,
                     attendees_omitted: None,

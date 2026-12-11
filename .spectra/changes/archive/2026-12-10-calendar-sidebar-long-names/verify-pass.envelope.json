@@ -1,0 +1,24 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "atlas"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: readable calendar names and account aliases in the Calendar sidebar",
+  "context_delta": {
+    "evidence": [
+      "Real calendar filter at 1280×800, full and cropped screenshots recorded. Duplicate calendar names were separately accessible by Trabalho and Pessoal; controls stayed in bounds. Row click toggled the intended checkbox and keyboard focus reached it.",
+      "390×800 drawer at 1.6×: primary line 24px / 32px, a two-line name and 19.2px account fit their 101.6px-high row with no horizontal page overflow. Chromium console had no warnings or errors.",
+      "2,460 GUI tests and 12 projection tests passed; production build, CSS lint and git diff --check passed."
+    ],
+    "fresh_context": false,
+    "screenshots": [
+      ".artifacts/playwright-mcp/calendar-list-cozy-rail-1280.png",
+      ".artifacts/playwright-mcp/calendar-list-cozy-drawer-390-real-16x.png"
+    ],
+    "transcript_access": "inherited"
+  }
+}

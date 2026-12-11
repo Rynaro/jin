@@ -152,6 +152,7 @@ fn seam_conflict_auto_resolved_google_wins_sovereignty_preserved() {
             updated: now,
             transparency: None,
             visibility: None,
+            event_type: None,
             organizer: None,
             attendees: None,
             attendees_omitted: None,
@@ -188,6 +189,8 @@ fn seam_conflict_auto_resolved_google_wins_sovereignty_preserved() {
     )
     .unwrap();
     jin_core::sync::state::set_sync_token(&conn, "primary", "tok_pre_conflict").unwrap();
+    jin_core::sync::state::mark_legacy_working_location_backfill_completed(&conn, "primary")
+        .unwrap();
     drop(conn);
 
     // Incremental pull: same event, DIFFERENT etag and newer `updated` on Google.

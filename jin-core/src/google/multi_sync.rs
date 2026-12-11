@@ -185,6 +185,11 @@ pub fn pull_destination<H: HttpClient>(
     };
 
     let mut token = state::get_scoped_sync_token(conn, &destination)?;
+    // A destination with an existing cursor may contain unchanged legacy
+    // working-location mirrors.  Fresh bootstraps receive eventType directly
+    // and therefore do not need the extra full-resource scan.
+    let needs_working_location_backfill =
+        token.is_some() && !state::working_location_backfill_completed(conn, &destination)?;
     let mut bootstrap = token.is_none();
     let mut page_token: Option<String> = None;
     loop {
@@ -466,6 +471,23 @@ pub fn pull_destination<H: HttpClient>(
                     })
                 && canonical_clean == Some(true)
             {
+                if needs_event_type_backfill(
+                    root,
+                    conn,
+                    &destination,
+                    &jin_id,
+                    &key,
+                    &current_path,
+                    &item,
+                )? {
+                    let revision = enrich_working_location_type(&current_path, &item)?;
+                    crate::google::route_ownership::stamp_clean_if_current(
+                        &root.join("events"),
+                        &jin_id,
+                        &revision,
+                    )?;
+                    result.pulled += 1;
+                }
                 continue;
             }
             let mut frontmatter = google_to_jin(&item, &jin_id, &target.calendar_id)?;
@@ -540,6 +562,27 @@ pub fn pull_destination<H: HttpClient>(
         break;
     }
 
+    if bootstrap {
+        // A successful bootstrap already saw typed event resources.  Record
+        // that fact so its first incremental pull does not add a redundant
+        // full working-location scan.
+        state::mark_working_location_backfill_completed(conn, &destination)?;
+    }
+
+    if needs_working_location_backfill && !bootstrap {
+        reconcile_legacy_working_locations(
+            root,
+            conn,
+            target,
+            auth_generation,
+            route_generation,
+            &destination,
+            &client,
+            &config.google_registry,
+            &mut result,
+        )?;
+    }
+
     if destination_has_google_recurring_master(root, conn, &destination)? {
         pull_occurrence_snapshot(
             root,
@@ -555,6 +598,125 @@ pub fn pull_destination<H: HttpClient>(
         )?;
     }
     Ok(result)
+}
+
+/// Upgrade only already-imported, clean Google mirrors that the normal
+/// incremental stream cannot see because their etag has not changed.  Google
+/// returns the unexpanded master/standalone resources here; the regular,
+/// bounded occurrence snapshot below then refreshes active materializations.
+#[allow(clippy::too_many_arguments)]
+fn reconcile_legacy_working_locations<H: HttpClient>(
+    root: &Path,
+    conn: &Connection,
+    target: &EventSyncTarget,
+    auth_generation: u64,
+    route_generation: u64,
+    destination: &SyncDestination,
+    client: &CalendarClient<'_, H>,
+    registry: &crate::google::account::GoogleRegistry,
+    result: &mut DestinationSyncResult,
+) -> crate::Result<()> {
+    let mut page_token = None;
+    let mut deferred = false;
+    let mut remote_items = Vec::new();
+    loop {
+        let response = {
+            let _request_guard = crate::ops::sync::acquire_provider_request_guard(
+                root,
+                target,
+                auth_generation,
+                route_generation,
+                false,
+            )?;
+            client.list_working_locations(page_token.as_deref())?
+        };
+        if matches!(response.status, 401 | 403) {
+            return Err(crate::JinError::Auth(
+                "Google credentials or calendar authorization were revoked".to_string(),
+            ));
+        }
+        if !(200..300).contains(&response.status) {
+            return Err(crate::JinError::Offline(format!(
+                "Google working-location reconciliation failed with HTTP {}",
+                response.status
+            )));
+        }
+        remote_items.extend(response.items);
+        page_token = response.next_page_token;
+        if page_token.is_none() {
+            break;
+        }
+    }
+
+    // Do not mutate a single canonical file until every page was fetched.
+    // A transient page-two error thus leaves the legacy projection untouched
+    // and retryable rather than creating a partial invisible upgrade.
+    for item in remote_items {
+        let Some(remote_id) = item.get("id").and_then(|value| value.as_str()) else {
+            continue;
+        };
+        if item.get("eventType").and_then(|value| value.as_str()) != Some("workingLocation")
+            || item.get("status").and_then(|value| value.as_str()) == Some("cancelled")
+        {
+            continue;
+        }
+        let key = recurrence_key(&item);
+        let Some(entry) = state::get_scoped_entry_by_remote_id(conn, destination, remote_id, &key)?
+        else {
+            // This narrow migration never creates new identities.  Normal
+            // sync remains authoritative for unknown resources.
+            continue;
+        };
+        let path = root.join("events").join(fs::event_filename(&entry.jin_id));
+        if !path.exists() {
+            continue;
+        }
+        if crate::google::route_ownership::read(&root.join("events"), &entry.jin_id)?.is_some() {
+            crate::google::route_ownership::validate_local(
+                &root.join("events"),
+                &entry.jin_id,
+                target,
+                registry,
+            )?;
+        }
+        if state::has_active_outbox_for_event(conn, destination, &entry.jin_id, &key)?
+            || (crate::Config::is_portable_workspace(root)
+                && crate::google::route_ownership::is_clean(&root.join("events"), &entry.jin_id)?
+                    != Some(true))
+        {
+            // Do not overwrite a pending/local edit.  Keep the marker
+            // absent so the eventual clean mirror is upgraded on retry.
+            deferred = true;
+            continue;
+        }
+        let current = fs::read_event(&path)?;
+        if current.frontmatter.source != crate::model::event::EventSource::Google
+            || current.frontmatter.event_type.as_deref() == Some("workingLocation")
+        {
+            continue;
+        }
+        let mut projected = current;
+        projected.frontmatter.event_type = Some("workingLocation".to_string());
+        if projected.frontmatter.title.trim().is_empty() {
+            projected.frontmatter.title = crate::google::mapping::working_location_label(&item)
+                .unwrap_or_else(|| "Working location".to_string());
+        }
+        let projected_revision = format!(
+            "sha256:{:x}",
+            Sha256::digest(fs::render_event_bytes(&projected)?)
+        );
+        fs::write_event(&root.join("events"), &projected)?;
+        crate::google::route_ownership::stamp_clean_if_current(
+            &root.join("events"),
+            &entry.jin_id,
+            &projected_revision,
+        )?;
+        result.pulled += 1;
+    }
+    if !deferred {
+        state::mark_working_location_backfill_completed(conn, destination)?;
+    }
+    Ok(())
 }
 
 fn destination_has_google_recurring_master(
@@ -737,6 +899,15 @@ fn ingest_occurrence(
     {
         let current = fs::read_event(&path)?;
         if current.frontmatter.master_id.as_deref() == Some(master.jin_id.as_str()) {
+            if needs_event_type_backfill(root, conn, destination, &jin_id, &key, &path, &item)? {
+                let revision = enrich_working_location_type(&path, &item)?;
+                crate::google::route_ownership::stamp_clean_if_current(
+                    &root.join("events"),
+                    &jin_id,
+                    &revision,
+                )?;
+                result.pulled += 1;
+            }
             return Ok(());
         }
     }
@@ -815,6 +986,54 @@ fn ingest_occurrence(
     )?;
     result.pulled += 1;
     Ok(())
+}
+
+/// Whether an otherwise unchanged provider item may safely bypass the normal
+/// same-etag skip solely to add its Google working-location classification.
+/// This must remain narrower than ordinary pull conflict handling.
+fn needs_event_type_backfill(
+    root: &Path,
+    conn: &Connection,
+    destination: &SyncDestination,
+    jin_id: &str,
+    recurrence_key: &str,
+    path: &Path,
+    item: &serde_json::Value,
+) -> crate::Result<bool> {
+    if item.get("eventType").and_then(|value| value.as_str()) != Some("workingLocation") {
+        return Ok(false);
+    }
+    let events_dir = path.parent().unwrap_or(path);
+    let clean = crate::google::route_ownership::is_clean(events_dir, jin_id)?;
+    if state::has_active_outbox_for_event(conn, destination, jin_id, recurrence_key)?
+        || clean == Some(false)
+        || (crate::Config::is_portable_workspace(root) && clean != Some(true))
+    {
+        return Ok(false);
+    }
+    let event = fs::read_event(path)?;
+    Ok(
+        event.frontmatter.source == crate::model::event::EventSource::Google
+            && event.frontmatter.event_type.as_deref() != Some("workingLocation"),
+    )
+}
+
+/// Keep same-etag classification upgrades deliberately narrow: provider type
+/// (and only an empty-title fallback) may change, never canonical timing,
+/// recurrence, body, or other remote fields.
+fn enrich_working_location_type(path: &Path, item: &serde_json::Value) -> crate::Result<String> {
+    let mut event = fs::read_event(path)?;
+    event.frontmatter.event_type = Some("workingLocation".to_string());
+    if event.frontmatter.title.trim().is_empty() {
+        event.frontmatter.title = crate::google::mapping::working_location_label(item)
+            .unwrap_or_else(|| "Working location".to_string());
+    }
+    let revision = format!(
+        "sha256:{:x}",
+        Sha256::digest(fs::render_event_bytes(&event)?)
+    );
+    fs::write_event(path.parent().unwrap_or(path), &event)?;
+    Ok(revision)
 }
 
 fn reconcile_occurrence_snapshot(
@@ -898,6 +1117,59 @@ pub fn drain_destination_event<H: HttpClient>(
     http: &H,
     event_id: Option<&str>,
 ) -> crate::Result<u32> {
+    drain_destination_selected(
+        root,
+        conn,
+        target,
+        auth_generation,
+        route_generation,
+        tokens,
+        http,
+        event_id,
+        None,
+    )
+}
+
+/// Deliver exactly one RSVP operation.  This is the user-facing fast path:
+/// selecting an invitation response must never publish an unrelated edit that
+/// happens to target the same canonical event.
+#[allow(clippy::too_many_arguments)]
+pub fn drain_invitation_response_operation<H: HttpClient>(
+    root: &Path,
+    conn: &Connection,
+    target: &EventSyncTarget,
+    auth_generation: u64,
+    route_generation: u64,
+    tokens: &TokenSet,
+    http: &H,
+    event_id: &str,
+    operation_id: &str,
+) -> crate::Result<u32> {
+    drain_destination_selected(
+        root,
+        conn,
+        target,
+        auth_generation,
+        route_generation,
+        tokens,
+        http,
+        Some(event_id),
+        Some(operation_id),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drain_destination_selected<H: HttpClient>(
+    root: &Path,
+    conn: &Connection,
+    target: &EventSyncTarget,
+    auth_generation: u64,
+    route_generation: u64,
+    tokens: &TokenSet,
+    http: &H,
+    event_id: Option<&str>,
+    operation_id: Option<&str>,
+) -> crate::Result<u32> {
     let destination = SyncDestination::google(
         target.account_id.as_str().to_string(),
         target.calendar_id.clone(),
@@ -909,7 +1181,22 @@ pub fn drain_destination_event<H: HttpClient>(
     };
     let mut pushed = 0;
     for listed_operation in state::list_route_outbox_for_drain(conn, &destination)? {
+        if let Some(selected_operation_id) = operation_id {
+            if listed_operation.operation_id != selected_operation_id {
+                continue;
+            }
+            if listed_operation.operation != OutboxOperationKind::RespondInvitation {
+                return Err(crate::JinError::InvalidInput(
+                    "selected calendar action is not an invitation response".to_string(),
+                ));
+            }
+        }
         if event_id.is_some_and(|id| listed_operation.jin_id != id) {
+            if operation_id.is_some() {
+                return Err(crate::JinError::InvalidInput(
+                    "selected invitation response does not match its canonical event".to_string(),
+                ));
+            }
             continue;
         }
         let operation = listed_operation;

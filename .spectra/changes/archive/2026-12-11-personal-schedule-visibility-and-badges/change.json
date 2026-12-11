@@ -1,0 +1,105 @@
+{
+  "esl_version": "1.1",
+  "change_id": "personal-schedule-visibility-and-badges",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "AC-VIS-01",
+      "given": "a visible event is opened from Today or Calendar",
+      "when": "the person chooses `Hide this event`",
+      "then": "Jin SHALL persist that exact Jin event ID locally, remove it from Today and every Calendar browsing view, and SHALL NOT mutate the canonical event or send a provider write",
+      "verify_method": "shared preview/controller tests and a bridge spy that observes no event mutation or sync write"
+    },
+    {
+      "id": "AC-VIS-02",
+      "given": "a routed calendar event is opened",
+      "when": "the person chooses `Hide this calendar`",
+      "then": "Jin SHALL persist the structured calendar membership locally and exclude every event in that calendar from Today and Calendar while provider synchronization remains enabled",
+      "verify_method": "paired multi-account fixtures with identical calendar names and distinct account/calendar IDs"
+    },
+    {
+      "id": "AC-VIS-03",
+      "given": "an event ID is hidden but its calendar is visible",
+      "when": "Today builds a projection for a date containing that event",
+      "then": "the event SHALL be absent from all-day/timed agenda buckets, displayed event counts, active focus, next-event focus, and Connected work derived from that event",
+      "verify_method": "core projection regression with an active hidden event, a later hidden event, and linked task/note relationships"
+    },
+    {
+      "id": "AC-VIS-04",
+      "given": "a calendar is hidden",
+      "when": "Today builds a projection containing events from that calendar and another visible calendar",
+      "then": "only the visible calendar's events SHALL contribute to agenda, active/next focus, counts, and relationship context",
+      "verify_method": "core/Tauri contract test using exact provider/account/calendar identity"
+    },
+    {
+      "id": "AC-VIS-05",
+      "given": "no visibility filter is supplied by a legacy CLI, API, or Tauri test caller",
+      "when": "Today is projected",
+      "then": "all otherwise eligible events SHALL retain their existing behavior",
+      "verify_method": "existing Today suites plus explicit empty/missing-filter parity"
+    },
+    {
+      "id": "AC-VIS-06",
+      "given": "a hidden event falls outside the currently loaded Calendar range or its provider calendar is temporarily unavailable",
+      "when": "Calendar's visibility manager is opened",
+      "then": "the hidden item SHALL remain listed using stored display metadata and offer a Show action",
+      "verify_method": "preference unit test and controller test with no matching event in memory"
+    },
+    {
+      "id": "AC-VIS-07",
+      "given": "an event or calendar is hidden",
+      "when": "the person chooses Show from the visibility manager",
+      "then": "Jin SHALL remove only that exclusion, refresh Today and Calendar, and preserve every independent exclusion",
+      "verify_method": "cross-controller restoration test covering a hidden calendar plus an individually hidden event"
+    },
+    {
+      "id": "AC-VIS-08",
+      "given": "a newly discovered event or calendar has no explicit stored exclusion",
+      "when": "either route renders it",
+      "then": "it SHALL be visible by default",
+      "verify_method": "default-visible preference tests for new and unknown identities"
+    },
+    {
+      "id": "AC-VIS-09",
+      "given": "visibility preference storage is missing, malformed, or contains unknown fields",
+      "when": "the preference is loaded",
+      "then": "Jin SHALL ignore invalid entries, preserve valid entries, and fail open for unrecognized events and calendars",
+      "verify_method": "versioned parser tests with corrupt JSON and mixed valid/invalid entries"
+    },
+    {
+      "id": "AC-VIS-10",
+      "given": "the same calendar label exists in two Google accounts",
+      "when": "one calendar is hidden",
+      "then": "the other account's calendar SHALL remain visible",
+      "verify_method": "exact-key regression using encoded account and calendar IDs"
+    },
+    {
+      "id": "AC-VIS-11",
+      "given": "Today renders ordinary Google and Jin appointments",
+      "when": "metadata is displayed",
+      "then": "the generic `Event` label SHALL be absent and calendar membership plus recurring state SHALL use quiet semantic styling with title and time as the dominant information",
+      "verify_method": "DOM assertions and visual comparison at 390, 760, and 1280 pixels"
+    },
+    {
+      "id": "AC-VIS-12",
+      "given": "an ordinary appointment, a task time block, an overlapping appointment, and a working location",
+      "when": "Today and Calendar apply the revised metadata presentation",
+      "then": "Today SHALL omit the generic `Event` label while retaining task-block and overlap cues, and the working location SHALL remain absent from Today and distinct in Calendar",
+      "verify_method": "paired ordinary, task-block, overlap, and working-location cross-view fixtures"
+    },
+    {
+      "id": "AC-VIS-13",
+      "given": "large text, dark mode, forced colors, reduced transparency, or reduced motion",
+      "when": "schedule metadata and visibility controls render",
+      "then": "labels and controls SHALL remain readable, keyboard operable, focus visible, and free of horizontal page overflow",
+      "verify_method": "browser accessibility/geometry pass with console inspection"
+    }
+  ],
+  "spec_ref": ".spectra/changes/personal-schedule-visibility-and-badges/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-personal-schedule-visibility-and-badges",
+  "has_code": true
+}

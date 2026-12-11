@@ -1,0 +1,111 @@
+eidolon: ramza
+kind: spec
+version: 1.0.0
+created_at: 2026-12-10
+change_id: google-working-location-calendar-context
+esl_tier: full
+maker: vivi
+checker: vigil
+spec_ref: .spectra/changes/google-working-location-calendar-context/spec.md
+intent_class: CHANGE
+intent: >-
+  Preserve Google working-location status identity, exclude typed locations from
+  every Today projection outcome, distinguish them across Calendar views, and
+  reconcile existing scoped mirrors safely during normal sync.
+decisions:
+  discriminator: 'Google source plus exact eventType workingLocation'
+  today_policy: 'exclude before agenda, count, active-event, and next-event construction'
+  calendar_policy: 'retain with location title first and localized working-location status'
+  legacy_policy: 'scoped restart-safe provider reconciliation on next normal sync'
+  title_fallback: 'workingLocationProperties home, office label, or custom label'
+acceptance_checks:
+  - id: AC-WLOC-01
+    given: Google returns an event whose eventType is workingLocation
+    when: the resource is mapped into Jin
+    then: the canonical event SHALL retain the exact workingLocation discriminator through index rebuild and EventDto projection
+    verify_method: focused Google mapping, index rebuild, and cross-language DTO parity tests
+  - id: AC-WLOC-02
+    given: a typed working location has an empty summary and valid workingLocationProperties
+    when: the resource is mapped into Jin
+    then: its display title SHALL resolve to Home, the office label, or the custom label represented by those properties
+    verify_method: mapping fixtures for homeOffice, officeLocation, and customLocation
+  - id: AC-WLOC-03
+    given: an ordinary Jin or Google event is titled Home
+    when: Today and Calendar classify the event
+    then: the event SHALL retain ordinary appointment behavior
+    verify_method: paired ordinary-Home and typed-working-location regression fixtures
+  - id: AC-WLOC-04
+    given: all-day, timed, or recurring Google working locations overlap the selected date
+    when: Today builds its projection
+    then: no working location SHALL appear in its agenda rows or displayed event count
+    verify_method: core Today projection test covering all-day and timed typed records
+  - id: AC-WLOC-05
+    given: a typed working location overlaps the current time or begins later today
+    when: Today selects active and next events
+    then: the working location SHALL be absent from both focus outcomes
+    verify_method: core Today active-event and next-event assertions
+  - id: AC-WLOC-06
+    given: a typed working location is present in a Calendar month cell
+    when: the month view renders the chip at narrow and normal cell widths
+    then: the place title SHALL remain the primary visible text with a distinct location-status cue
+    verify_method: month-view DOM and browser geometry assertions in English and Portuguese
+  - id: AC-WLOC-07
+    given: a typed working location appears in Calendar week or day data
+    when: timed or all-day rows render
+    then: the row SHALL expose localized working-location status while retaining the place title and calendar color identity
+    verify_method: focused time-grid renderer tests for timed and all-day records
+  - id: AC-WLOC-08
+    given: a typed working location is opened from Calendar
+    when: the shared event preview renders
+    then: the preview SHALL identify it as a localized working location while retaining its title, date span, and calendar source
+    verify_method: shared event preview test in en-US and pt-BR
+  - id: AC-WLOC-09
+    given: a scoped Google destination contains legacy bound mirrors without an event type
+    when: its next successful normal sync reconciles working locations
+    then: eligible mirrors SHALL gain the typed discriminator even when their remote etag is unchanged
+    verify_method: scripted multi-account HTTP test covering standalone and recurring working locations
+  - id: AC-WLOC-10
+    given: a legacy reconciliation page fails or the process restarts before completion
+    when: the next scoped normal sync runs
+    then: reconciliation SHALL retry from an incomplete state without advancing its completion marker
+    verify_method: paginated failure and restart test against operational sync state
+  - id: AC-WLOC-11
+    given: a bound mirror has local edits or active outbox work
+    when: legacy working-location reconciliation encounters it
+    then: the mirror SHALL retain its canonical bytes and pending operation state
+    verify_method: dirty-mirror and active-outbox scripted sync regressions
+  - id: AC-WLOC-12
+    given: reconciliation upgrades a clean legacy mirror
+    when: the scoped sync completes
+    then: its Jin identity, Google binding, normal sync cursor, recurrence identity, and calendar route SHALL remain stable
+    verify_method: before-and-after scoped state assertions for a recurring working location
+  - id: AC-WLOC-13
+    given: Google returns a default event or another provider event type
+    when: the revised mapping, Today projection, and Calendar renderers process it
+    then: its existing behavior SHALL remain unchanged
+    verify_method: regression fixtures for default, focusTime, and outOfOffice records
+declared_scope:
+  - .spectra/changes/google-working-location-calendar-context/**
+  - jin-core/src/model/event.rs
+  - jin-core/src/dto/event.rs
+  - jin-core/src/google/**
+  - jin-core/src/index/**
+  - jin-core/src/sync/state.rs
+  - jin-core/src/ops/agenda.rs
+  - jin-core/src/ops/events.rs
+  - jin-core/src/ops/event_mutation.rs
+  - jin-core/tests/**
+  - jin/tests/**
+  - jin-gui/src/types/dto.ts
+  - jin-gui/src/controllers/calendar_view_controller.ts
+  - jin-gui/src/lib/calendar/**
+  - jin-gui/src/lib/events/**
+  - jin-gui/src/styles/calendar.css
+  - jin-gui/src/styles/events.css
+  - jin-gui/src/__tests__/**
+  - jin-gui/tools/tauri-fixture-init.js
+out_of_scope:
+  - changing semantics for focusTime or outOfOffice status events
+  - inferring provider type from title, transparency, or duration
+  - provider mutation of working-location properties
+  - clearing ordinary per-destination sync cursors

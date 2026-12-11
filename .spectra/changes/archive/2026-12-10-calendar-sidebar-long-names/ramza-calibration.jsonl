@@ -1,0 +1,5 @@
+{"rubric":"complexity","total":4,"dims":{"scope":1,"ambiguity":1,"dependencies":1,"risk":1},"verdict":"standard","at":"2026-12-10T21:29:34Z","label":"localized-calendar-filter"}
+{"rubric":"explore","total":64.5,"dims":{"alignment":6,"correctness":5,"maintainability":8,"performance":9,"simplicity":9,"risk":4,"innovation":2},"verdict":"weak","at":"2026-12-10T21:29:34Z","label":"truncate-tooltip"}
+{"rubric":"explore","total":78.5,"dims":{"alignment":8,"correctness":8,"maintainability":8,"performance":9,"simplicity":8,"risk":7,"innovation":4},"verdict":"solid","at":"2026-12-10T21:29:34Z","label":"combined-natural-wrap"}
+{"rubric":"explore","total":91,"dims":{"alignment":10,"correctness":9,"maintainability":9,"performance":9,"simplicity":9,"risk":9,"innovation":6},"verdict":"elite","at":"2026-12-10T21:29:35Z","label":"primary-secondary-wrap"}
+{"rubric":"confidence","total":93.75,"dims":{"pattern_match":95,"requirement_clarity":95,"decomposition_stability":90,"constraint_compliance":95},"verdict":"AUTO_PROCEED","at":"2026-12-10T21:31:43Z","label":"implementation-ready"}

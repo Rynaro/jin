@@ -1817,7 +1817,7 @@
           </div>
 
           <p
-            class="sr-only"
+            class="notifications-feedback jin-status-message jin-action-feedback hidden"
             data-notifications-target="live"
             role="status"
             aria-live="polite"
@@ -2602,7 +2602,7 @@
             <!-- Header: title + source badge + recurring flag -->
             <div class="today-event-row__header">
               <button type="button" class="today-event-row__title text-headline"></button>
-              <span class="today-event-row__type text-caption1"></span>
+              <span class="today-event-row__type text-caption1 hidden"></span>
 
               <span class="today-event-row__overlap hidden" role="status" aria-label="">
                 <i data-lucide="list" aria-hidden="true"></i>
@@ -2619,6 +2619,7 @@
                 role="img"
                 aria-label=""
               >
+                <span class="today-event-row__calendar-swatch" aria-hidden="true"></span>
                 <i class="today-event-row__source-icon" aria-hidden="true"></i>
                 <span class="today-event-row__source-label"></span>
               </span>

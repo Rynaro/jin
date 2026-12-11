@@ -11,10 +11,11 @@ import {
 } from '../calendar/colors';
 import {
   eventMessage,
+  eventMessageFormat,
   resolveEventLocale,
   type EventLocaleKey,
 } from './locale';
-import { formatEventDate, formatEventTime } from './transform';
+import { formatEventDate, formatEventTime, isGoogleWorkingLocation } from './transform';
 import type { EventOperationState } from './operation_state';
 import { eventRemovalLabels } from './removal';
 import { syncContextStatusCopy } from './status_copy';
@@ -27,6 +28,10 @@ export interface EventPreviewCallbacks {
   onJoin?: (href: string) => void;
   onCreatePrepNote?: () => void;
   onNavigate?: (kind: 'notes' | 'tasks' | 'events', id: string) => void;
+  /** Personal display preference only. It never changes the event provider. */
+  onHideEvent?: (event: EventDto) => void;
+  /** Personal display preference only. It never changes the event provider. */
+  onHideCalendar?: (event: EventDto) => void;
 }
 
 export interface EventPreviewContext {
@@ -139,6 +144,13 @@ export function renderEventPreview(
   title.textContent = event.title || eventMessage('eventTitle', locale);
   title.dataset.companionFocus = 'preview-title';
   header.appendChild(title);
+
+  if (isGoogleWorkingLocation(event)) {
+    const kind = document.createElement('span');
+    kind.className = 'event-preview__kind event-preview__kind--working-location jin-badge';
+    kind.textContent = eventMessage('workingLocation', locale);
+    header.appendChild(kind);
+  }
 
   const when = document.createElement('div');
   when.className = 'event-preview__when';
@@ -342,6 +354,29 @@ export function renderEventPreview(
     create.append(icon, label);
     create.addEventListener('click', callbacks.onCreatePrepNote);
     appendSecondaryAction(create);
+  }
+
+  if (callbacks.onHideEvent) {
+    const hideEvent = document.createElement('button');
+    hideEvent.type = 'button';
+    hideEvent.className = 'btn-secondary event-preview__hide-event';
+    hideEvent.textContent = eventMessage('hideThisEvent', locale);
+    hideEvent.dataset.companionFocus = 'preview-hide-event';
+    hideEvent.addEventListener('click', () => callbacks.onHideEvent?.(event));
+    appendSecondaryAction(hideEvent);
+  }
+
+  // Unscoped legacy Google mirrors have no calendar identity. Hiding that
+  // ambiguous source would make an unrelated calendar choice look precise.
+  if (callbacks.onHideCalendar && (event.source !== 'google' || event.sync_context?.provider === 'google')) {
+    const hideCalendar = document.createElement('button');
+    hideCalendar.type = 'button';
+    hideCalendar.className = 'btn-secondary event-preview__hide-calendar';
+    const calendarName = calendarMembershipIdentity(event, eventMessage('jinCalendarName', locale)).label;
+    hideCalendar.textContent = eventMessageFormat('hideCalendar', { calendar: calendarName }, locale);
+    hideCalendar.dataset.companionFocus = 'preview-hide-calendar';
+    hideCalendar.addEventListener('click', () => callbacks.onHideCalendar?.(event));
+    appendSecondaryAction(hideCalendar);
   }
 
   // 8. Concise sync status

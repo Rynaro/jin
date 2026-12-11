@@ -14,7 +14,7 @@ static APPLY_LOCK: Mutex<()> = Mutex::new(());
 /// wave3-tasks-v1: adds lists/sections/tags/task_tags tables + 4 new tasks columns (P2).
 /// wave3-tasks-v2: S6 — adds the `parent` column to `tasks` (subtasks).
 /// calendar-m1-v1: adds explicit flexible agenda placement to tasks.
-pub(crate) const SCHEMA_VERSION: &str = "capture-review-v2";
+pub(crate) const SCHEMA_VERSION: &str = "working-location-event-type-v1";
 
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS events (
     ical_uid              TEXT,
     sequence              INTEGER NOT NULL DEFAULT 0,
     status                TEXT NOT NULL,
+    event_type            TEXT,
     created               TEXT NOT NULL,
     updated               TEXT NOT NULL,
     source                TEXT NOT NULL,
@@ -300,6 +301,9 @@ pub fn apply(conn: &Connection) -> SqlResult<()> {
         }
         if !has_column(conn, "lists", "initial_column_id")? {
             conn.execute_batch("ALTER TABLE lists ADD COLUMN initial_column_id TEXT")?;
+        }
+        if !has_column(conn, "events", "event_type")? {
+            conn.execute_batch("ALTER TABLE events ADD COLUMN event_type TEXT")?;
         }
         for (table, column) in [
             ("notes", "capture_review_state"),

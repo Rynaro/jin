@@ -1,0 +1,135 @@
+{
+  "schema": "ramza/plan-state.v1",
+  "plan": "calendar-sidebar-long-names",
+  "created_at": "2026-12-10T21:29:19Z",
+  "tier": "full",
+  "phase": "DONE",
+  "phases_done": [
+    "RS",
+    "S",
+    "P",
+    "E",
+    "C",
+    "T",
+    "A",
+    "DONE"
+  ],
+  "rightsize": {
+    "score": 1,
+    "computed_tier": "trivial",
+    "inputs": {
+      "files_est": 3,
+      "new_dep": false,
+      "public_api": false,
+      "migration": false,
+      "security": false,
+      "novel": false,
+      "stakes": "low"
+    },
+    "override": {
+      "tier": "full",
+      "reason": "ESL full tier is already recorded because the visual treatment has a product tradeoff",
+      "at": "2026-12-10T21:29:19Z"
+    }
+  },
+  "refine_cycles": 0,
+  "skips": [],
+  "gates": [
+    {
+      "rubric": "complexity",
+      "total": 4,
+      "dims": {
+        "scope": 1,
+        "ambiguity": 1,
+        "dependencies": 1,
+        "risk": 1
+      },
+      "verdict": "standard",
+      "at": "2026-12-10T21:29:34Z",
+      "label": "localized-calendar-filter"
+    },
+    {
+      "rubric": "explore",
+      "total": 64.5,
+      "dims": {
+        "alignment": 6,
+        "correctness": 5,
+        "maintainability": 8,
+        "performance": 9,
+        "simplicity": 9,
+        "risk": 4,
+        "innovation": 2
+      },
+      "verdict": "weak",
+      "at": "2026-12-10T21:29:34Z",
+      "label": "truncate-tooltip"
+    },
+    {
+      "rubric": "explore",
+      "total": 78.5,
+      "dims": {
+        "alignment": 8,
+        "correctness": 8,
+        "maintainability": 8,
+        "performance": 9,
+        "simplicity": 8,
+        "risk": 7,
+        "innovation": 4
+      },
+      "verdict": "solid",
+      "at": "2026-12-10T21:29:34Z",
+      "label": "combined-natural-wrap"
+    },
+    {
+      "rubric": "explore",
+      "total": 91,
+      "dims": {
+        "alignment": 10,
+        "correctness": 9,
+        "maintainability": 9,
+        "performance": 9,
+        "simplicity": 9,
+        "risk": 9,
+        "innovation": 6
+      },
+      "verdict": "elite",
+      "at": "2026-12-10T21:29:35Z",
+      "label": "primary-secondary-wrap"
+    },
+    {
+      "rubric": "confidence",
+      "total": 93.75,
+      "dims": {
+        "pattern_match": 95,
+        "requirement_clarity": 95,
+        "decomposition_stability": 90,
+        "constraint_compliance": 95
+      },
+      "verdict": "AUTO_PROCEED",
+      "at": "2026-12-10T21:31:43Z",
+      "label": "implementation-ready"
+    }
+  ],
+  "amendments": [
+    {
+      "prev": "28c7140b74c66f8254cd70677662d2c199c2f53f438a41e6c06275c34b4c9a7d",
+      "new": "4f422e43b0c5cff9d63af1af58f30f3e87b35ef5cb170cf17d85047c627c287c",
+      "reason": "Tonberry full-tier C3 requires spec.yaml; actual companion assertion touched calendar_view_controller.test.ts; C7 requires explicit WHEN values for state checks 05 and 06",
+      "at": "2026-12-10T21:35:53Z"
+    }
+  ],
+  "declared_scope": [
+    "jin-gui/src/controllers/calendar_view_controller.ts",
+    "jin-gui/src/styles/calendar.css",
+    "jin-gui/src/__tests__/calendar_filter.test.ts",
+    "jin-gui/src/__tests__/calendar_view_controller.test.ts"
+  ],
+  "criteria_sha256": "4f422e43b0c5cff9d63af1af58f30f3e87b35ef5cb170cf17d85047c627c287c",
+  "critic": {
+    "author": "ramza",
+    "checker": "root-orchestrator",
+    "at": "2026-12-10T21:31:42Z"
+  },
+  "scope_declared_at": "2026-12-10T21:35:53Z",
+  "criteria_frozen_at": "2026-12-10T21:31:43Z"
+}

@@ -1,0 +1,19 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: success feedback uses a compact vector check that remains legible with system colors and reduced motion.",
+  "context_delta": {
+    "evidence": [
+      "Synthetic Mark read action produced the success icon beside the confirmation. Light and forced-colors rendering inspected in Playwright.",
+      "Full GUI tests and stylelint passed. Preview .artifacts/playwright-mcp/confirmation-check-preview.png."
+    ],
+    "fresh_context": false,
+    "transcript_access": "inherited"
+  }
+}

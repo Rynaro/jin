@@ -260,6 +260,21 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  .invitation-response[data-response-state="sending"] .invitation-response__state::before {
+    animation: none !important;
+    width: auto;
+    height: auto;
+    border: 0;
+    content: '…';
+    font-weight: 700;
+  }
+
+  .jin-action-feedback--arrived {
+    animation: none !important;
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
+  }
 }
 
 /* Via manual in-app toggle */
@@ -270,6 +285,21 @@
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+[data-reduce-motion="1"] .invitation-response[data-response-state="sending"] .invitation-response__state::before {
+  animation: none !important;
+  width: auto;
+  height: auto;
+  border: 0;
+  content: '…';
+  font-weight: 700;
+}
+
+[data-reduce-motion="1"] .jin-action-feedback--arrived {
+  animation: none !important;
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

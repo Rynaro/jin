@@ -1,0 +1,21 @@
+{
+  "esl_version": "1.1",
+  "change_id": "calendar-filter-intrinsic-row-height",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "vivi",
+  "checker": "atlas",
+  "acceptance_checks": [
+    {
+      "id": "CAL-FILTER-HEIGHT",
+      "given": "A calendar name wraps above its account alias in the native sidebar.",
+      "when": "The user hovers or keyboard-focuses the row.",
+      "then": "The row shall enclose the full identity, with the checkbox and color swatch aligned to its first line and the next calendar below it.",
+      "verify_method": "Inspect the native focus outline around Feriados no Brasil and Trabalho in the release bundle and run the calendar filter/controller tests."
+    }
+  ],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-calendar-filter-intrinsic-row-height",
+  "has_code": true
+}

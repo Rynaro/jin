@@ -2794,6 +2794,61 @@ fn scoped_event_delivery_leaves_unrelated_outbox_work_untouched() {
 }
 
 #[test]
+fn targeted_rsvp_delivery_confirms_only_the_selected_operation() {
+    let fixture = setup_invitation("needsAction", false, 1, None);
+    fixture.queue("immediate-rsvp", InvitationResponse::Allow);
+    let config = jin_core::Config::load(fixture.tmp.path()).unwrap();
+    let account = config
+        .google_registry
+        .account(&fixture.target.account_id)
+        .unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| {
+            calendar.account_id == fixture.target.account_id
+                && calendar.calendar_id == fixture.target.calendar_id
+        })
+        .unwrap();
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+    let http = MockHttpClient::new(vec![response(
+        200,
+        invitation_resource("google-event-1", "etag-2", "accepted", false, 1, None),
+    )]);
+
+    assert_eq!(
+        jin_core::google::multi_sync::drain_invitation_response_operation(
+            fixture.tmp.path(),
+            &conn,
+            &fixture.target,
+            account.auth_generation,
+            calendar.route_generation,
+            &tokens(),
+            &http,
+            &fixture.event_id,
+            "immediate-rsvp",
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(http.requested_patches().len(), 1);
+    assert_eq!(
+        state::get_outbox_operation(&conn, "immediate-rsvp")
+            .unwrap()
+            .unwrap()
+            .state,
+        "complete"
+    );
+    let item = fixture.center().get_item(&fixture.item_id).unwrap();
+    assert_eq!(item.status, NotificationStatus::Acted);
+    let NotificationPayload::CalendarInvitation(payload) = item.payload else {
+        panic!("expected calendar invitation");
+    };
+    assert_eq!(payload.provider_response_status, "accepted");
+}
+
+#[test]
 fn scoped_meet_delivery_imports_link_and_preserves_jin_origin() {
     let fixture = setup_invitation("needsAction", false, 1, None);
     fixture.queue("unrelated-meet-delivery", InvitationResponse::Allow);

@@ -30,6 +30,7 @@ import { JSDOM } from 'jsdom';
 import EventsController from '../controllers/events_controller';
 import CalendarController from '../controllers/calendar_controller';
 import type { EventDto, EventBacklinkDto, EventDetailDto } from '../types/dto';
+import { invitationFixture } from './notifications_fixtures';
 import {
   sortEventsList,
   sourceBadgeLabel,
@@ -54,6 +55,7 @@ const invokeMocks = vi.hoisted(() => ({
   deleteRoutedEvent: vi.fn(),
   removeTimeBlock: vi.fn(),
   syncCalendarEvent: vi.fn(),
+  respondCalendarInvitation: vi.fn(),
   newOperationId: vi.fn((prefix: string) => `${prefix}-test-operation`),
 }));
 
@@ -1017,6 +1019,51 @@ describe('Event detail capability controller gates (AC-022–AC-028)', () => {
     expect(add.hidden).toBe(true);
     expect(add.getAttribute('aria-hidden')).toBe('true');
     expect(add.disabled).toBe(true);
+  });
+
+  it('reports an RSVP only after the refreshed event detail confirms Google accepted it', async () => {
+    const initial = makeDetail({}, {
+      collaboration: {
+        invitation: {
+          action_ref: { notification_item_id: 'invitation-item-7', expected_item_version: 3 },
+          provider_response: 'needsAction', requested_response: null, state: 'idle', can_respond: true,
+          recurrence_scopes: ['this_occurrence'], disabled_reason: null,
+        },
+        can_edit_schedule: false, can_append_attendees: false, can_remove_attendees: false,
+        can_change_attendee_roles: false, can_cancel_meeting: false, can_add_conference: false,
+        can_remove_conference: false, allowed_conference_solution_types: [], disabled_reasons: {},
+      },
+    });
+    const confirmed = makeDetail({}, {
+      collaboration: {
+        invitation: {
+          action_ref: { notification_item_id: 'invitation-item-7', expected_item_version: 4 },
+          provider_response: 'accepted', requested_response: 'accepted', state: 'confirmed', can_respond: false,
+          recurrence_scopes: ['this_occurrence'], disabled_reason: null,
+        },
+        can_edit_schedule: false, can_append_attendees: false, can_remove_attendees: false,
+        can_change_attendee_roles: false, can_cancel_meeting: false, can_add_conference: false,
+        can_remove_conference: false, allowed_conference_solution_types: [], disabled_reasons: {},
+      },
+    });
+    await start(initial);
+    invokeMocks.respondCalendarInvitation.mockResolvedValue(invitationFixture({
+      status: 'acted', action_state: 'succeeded', requested_action: 'allow',
+      provider_response_status: 'accepted', capabilities: { ...invitationFixture().capabilities, can_respond: false },
+    }));
+    invokeMocks.getEventDetailById.mockResolvedValue(confirmed);
+
+    document.querySelector<HTMLButtonElement>('button[data-response="allow"]')!.click();
+    await flushController();
+
+    expect(invokeMocks.respondCalendarInvitation).toHaveBeenCalledWith(expect.objectContaining({
+      item_id: 'invitation-item-7', expected_item_version: 3, response: 'allow', recurrence_scope: 'this_occurrence',
+    }));
+    expect(document.querySelector('.event-detail__operation-status')?.textContent).toBe('Google confirmed: Accepted.');
+    expect(document.querySelector<HTMLElement>('.event-detail__operation-status')?.dataset.feedbackTone).toBe('success');
+    expect(document.querySelector('.event-detail__operation-status')?.classList.contains('jin-action-feedback--arrived')).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('button[data-response="allow"]')?.disabled).toBe(true);
+    expect(document.body.textContent).not.toContain('Response queued.');
   });
 
   it.each(['success', 'error', 'bridge'])('keeps event visible and reports the actual sync outcome (%s)', async (outcome) => {

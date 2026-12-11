@@ -174,11 +174,12 @@ function makeTodayTemplates(): TodayTemplates {
       <div class="today-event-row__body">
         <div class="today-event-row__header">
           <button type="button" class="today-event-row__title"></button>
-          <span class="today-event-row__type"></span>
+          <span class="today-event-row__type hidden"></span>
           <span class="today-event-row__overlap hidden" role="status" aria-label="">
             <span>Overlaps schedule</span>
           </span>
           <span class="today-event-row__source-badge" role="img" aria-label="">
+            <span class="today-event-row__calendar-swatch" aria-hidden="true"></span>
             <i class="today-event-row__source-icon" aria-hidden="true"></i>
             <span class="today-event-row__source-label"></span>
           </span>
@@ -754,6 +755,50 @@ describe('renderTodayView — source badge (color-independence gate)', () => {
     renderTodayView(el, templates, grouped, noopNavigate);
     const badgeEl = el.timedList.querySelector('.today-event-row__source-badge') as HTMLElement;
     expect(badgeEl?.dataset.source).toBe('google');
+  });
+
+  it('uses a named calendar as the visible badge and keeps provider context accessible', () => {
+    const grouped: GroupedAgenda = {
+      date: '2026-06-27',
+      displayTz: 'UTC',
+      allDay: [],
+      timed: [makeAgendaEvent({
+        source: 'google',
+        sync_context: {
+          provider: 'google', account_id: 'work', account_alias: 'Work',
+          calendar_id: 'team', calendar_name: 'Team calendar', access_role: 'reader',
+          allowed_conference_solution_types: [], writable: false, state: 'active',
+        },
+      })],
+      isEmpty: false,
+    };
+    renderTodayView(el, templates, grouped, noopNavigate);
+    const badgeEl = el.timedList.querySelector('.today-event-row__source-badge');
+    const swatchEl = el.timedList.querySelector('.today-event-row__calendar-swatch') as HTMLElement;
+    expect(badgeEl?.textContent?.trim()).toBe('Team calendar');
+    expect(badgeEl?.getAttribute('aria-label')).toBe('Google calendar · Work · Team calendar');
+    expect(badgeEl?.getAttribute('title')).toBe('Google calendar · Work · Team calendar');
+    expect(swatchEl.dataset.calendarColor).toBeTruthy();
+    expect(el.timedList.querySelector('.today-event-row__source-icon')?.classList.contains('hidden')).toBe(true);
+  });
+
+  it('omits the generic Event label while retaining the task time-block cue', () => {
+    const ordinary: GroupedAgenda = {
+      date: '2026-06-27', displayTz: 'UTC', allDay: [], timed: [makeAgendaEvent()], isEmpty: false,
+    };
+    renderTodayView(el, templates, ordinary, noopNavigate);
+    const ordinaryType = el.timedList.querySelector('.today-event-row__type') as HTMLElement;
+    expect(ordinaryType.classList.contains('hidden')).toBe(true);
+    expect(ordinaryType.textContent).toBe('');
+
+    const taskBlock: GroupedAgenda = {
+      date: '2026-06-27', displayTz: 'UTC', allDay: [],
+      timed: [makeAgendaEvent({ originating_task: { id: 'task-1', title: 'Plan' } })], isEmpty: false,
+    };
+    renderTodayView(el, templates, taskBlock, noopNavigate);
+    const taskType = el.timedList.querySelector('.today-event-row__type') as HTMLElement;
+    expect(taskType.classList.contains('hidden')).toBe(false);
+    expect(taskType.textContent).toBe('Task time block');
   });
 });
 
@@ -1753,6 +1798,32 @@ describe('TodayController — task and event previews', () => {
     expect(mounted.section.classList.contains('hidden')).toBe(false);
     // Companion stays open on Preview after save (AC-048).
     expect(document.querySelector('.event-preview, .event-companion')).toBeTruthy();
+  });
+
+  it('hides a previewed event as a personal schedule choice and refreshes Today', async () => {
+    const detail = makePreviewDetail({ id: 'company-appointment', title: 'Team appointment' });
+    const visible = makeProjection('2026-06-27', detail.event.title);
+    visible.agenda.timed_events[0].id = detail.event.id;
+    const hidden = makeProjection('2026-06-27');
+    hidden.agenda.timed_events = [];
+    invokeMocks.todayProjection.mockResolvedValueOnce(visible).mockResolvedValueOnce(hidden);
+    invokeMocks.getEventDetailById.mockResolvedValue(detail);
+    const mounted = await mountLifecycleController();
+    app = mounted.app;
+    await flushController();
+
+    (mounted.section.querySelector('.today-event-row__title') as HTMLButtonElement).click();
+    await flushController();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    document.querySelector<HTMLButtonElement>('.event-preview__hide-event')!.click();
+    await flushController();
+
+    expect(document.querySelector('.event-preview, .event-companion')).toBeNull();
+    expect(invokeMocks.todayProjection).toHaveBeenLastCalledWith('2026-06-27', {
+      hidden_event_ids: ['company-appointment'],
+      hidden_calendars: [],
+    });
+    expect(document.activeElement).toBe(mounted.section.querySelector('[data-today-target="dateLabel"]'));
   });
 
   it('returns Escape to the exact timed event opener when focus repeats the same event', async () => {

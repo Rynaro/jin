@@ -66,6 +66,10 @@ export interface EventCompanionOptions {
   destination?: ComposerDestination;
   recurrenceScopes?: readonly SupportedRecurrenceScope[];
   onOpenFullDetails?: (eventId: string) => void;
+  /** Changes local display preferences only. */
+  onHideEvent?: (detail: EventDetailDto) => void;
+  /** Changes local display preferences only. */
+  onHideCalendar?: (detail: EventDetailDto) => void;
   /** Opens the shared destructive confirmation for the currently previewed event. */
   onRemove?: (detail: EventDetailDto, invoker: HTMLButtonElement) => void;
   onSave?: (draft: EventDraft) => Promise<CompanionSaveResult>;
@@ -178,6 +182,8 @@ export class EventCompanion {
   private changeSummary: CompanionChangeSummary | null = null;
   private temporalDisabledReason: string | null = null;
   private onOpenFullDetails?: (eventId: string) => void;
+  private onHideEvent?: (detail: EventDetailDto) => void;
+  private onHideCalendar?: (detail: EventDetailDto) => void;
   private onRemove?: (detail: EventDetailDto, invoker: HTMLButtonElement) => void;
   private onSave?: (draft: EventDraft) => Promise<CompanionSaveResult>;
   private onClose?: () => void;
@@ -219,6 +225,8 @@ export class EventCompanion {
     this.destination = options.destination;
     this.recurrenceScopes = options.recurrenceScopes ?? [];
     this.onOpenFullDetails = options.onOpenFullDetails;
+    this.onHideEvent = options.onHideEvent;
+    this.onHideCalendar = options.onHideCalendar;
     this.onRemove = options.onRemove;
     this.onSave = options.onSave;
     this.onDestinationChange = options.onDestinationChange;
@@ -631,6 +639,12 @@ export class EventCompanion {
           onOpenFullDetails: (eventId) => {
             this.onOpenFullDetails?.(eventId);
           },
+          onHideEvent: this.onHideEvent
+            ? () => { if (this.detail) this.onHideEvent?.(this.detail); }
+            : undefined,
+          onHideCalendar: this.onHideCalendar
+            ? () => { if (this.detail) this.onHideCalendar?.(this.detail); }
+            : undefined,
           onRemove: this.onRemove
             ? (invoker) => {
               if (this.detail) this.onRemove?.(this.detail, invoker);

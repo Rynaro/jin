@@ -1,0 +1,21 @@
+{
+  "esl_version": "1.1",
+  "change_id": "hidden-calendar-events-layout",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "hidden-event-row",
+      "given": "A hidden calendar event with a long title and source in the narrow Portuguese sidebar",
+      "when": "The user reads the row and activates its reveal control",
+      "then": "The title and source remain legible and the accessible action restores the correct event",
+      "verify_method": "Playwright layout measurements and interaction using synthetic hidden events"
+    }
+  ],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-hidden-calendar-events-layout",
+  "has_code": true
+}

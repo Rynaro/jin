@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: The hidden event title and source fit the Calendar sidebar and the named display action restores the selected event.",
+  "context_delta": {
+    "evidence": [
+      "Playwright Portuguese fixture: 188px row, long title, no page or row overflow; pointer and keyboard restore event e8 and retain all five calendar filters.",
+      ".artifacts/playwright-mcp/hidden-calendar-events-preview.png",
+      "83 GUI test files (2,484 tests) and 12 calendar projection tests passed.",
+      "Rebuilt signed Jin.app shows the hidden event title and calendar source legibly under Eventos ocultos."
+    ],
+    "fresh_context": false,
+    "transcript_access": "inherited"
+  }
+}

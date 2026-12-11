@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: portable series invitations send one scoped RSVP and show Google's confirmed attendee response.",
+  "context_delta": {
+    "evidence": [
+      "Native Notification Center displayed ‘unknown Google account portable’ on the selected series invitation. The resolved local account and calendar are now retained in the action snapshot.",
+      "Independent portable-series bridge check passed using mock Google HTTP on bound v2 ownership with offline pending and provider confirmation. See .artifacts/storage/vigil-rsvp-bridge-portable-1.json.",
+      "Delayed success and retryable failure each issued one RSVP at 1280px. Current response and pressed state reflected the provider. At 390px the status remained accessible without horizontal overflow. See .artifacts/playwright-mcp/rsvp-delayed-success-confirmed-final.yml and .artifacts/playwright-mcp/rsvp-delayed-failure-provider-truth.yml.",
+      "The GUI suite passed 2482 tests. Visual checks used a synthetic calendar, and no RSVP was sent on the user's behalf."
+    ],
+    "fresh_context": false,
+    "transcript_access": "inherited"
+  }
+}

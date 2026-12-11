@@ -1,0 +1,49 @@
+change_id: invitation-rsvp-immediate-feedback
+eidolon: ramza
+version: 1
+kind: spec
+status: ready-for-verification
+tier: full
+executor: vivi
+checker: vigil
+objective: >
+  Deliver one selected invitation response immediately and show sending,
+  queued, failed, or provider-confirmed state truthfully in Notification Center
+  and Event detail.
+scope:
+  include:
+    - immediate inline response progress
+    - durable enqueue followed by targeted provider delivery
+    - exact operation, account, calendar, route, event, and recurrence identity
+    - provider-confirmed self-attendee response import
+    - retryable and terminal structured error feedback
+    - shared Notification Center and Event detail semantics
+    - recurrence scope, keyboard, focus, idempotency, and async race handling
+  exclude:
+    - full calendar sync as the response mechanism
+    - unrelated event or outbox delivery
+    - optimistic provider confirmation
+    - live Google writes during verification
+state_model:
+  sending: selected choice visible; controls disabled; provider unconfirmed
+  queued: durable intent retained; provider unconfirmed; retry may be automatic or explicit
+  confirmed: provider self-attendee response matches request; canonical and notification state refreshed
+  failed: provider unconfirmed; actionable structured reason shown
+acceptance_checks:
+  - AC-RSVP-01
+  - AC-RSVP-02
+  - AC-RSVP-03
+  - AC-RSVP-04
+  - AC-RSVP-05
+  - AC-RSVP-06
+  - AC-RSVP-07
+  - AC-RSVP-08
+verification:
+  - scripted provider PATCH and confirmation read
+  - exact-operation and neighboring-outbox isolation
+  - offline, non-2xx, 412, reauthentication, mismatch, cancelled, ended, and superseded cases
+  - idempotent duplicate and sending-recovery cases
+  - Notification Center and Event detail controller tests
+  - recurrence dialog and keyboard-focus tests
+  - browser accessibility, responsive layout, and console inspection
+  - no real credentials or live invitation responses

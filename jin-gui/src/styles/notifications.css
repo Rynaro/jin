@@ -160,6 +160,30 @@
   background: transparent;
 }
 
+.notifications-feedback {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 3px solid var(--agenda-indigo);
+  background: var(--operational-wash);
+  color: var(--label);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-line);
+}
+
+.notifications-feedback.jin-status-message { display: block; }
+
+.notifications-feedback[data-feedback-tone="success"] {
+  border-inline-start-color: var(--feedback-success-text);
+  background: color-mix(in srgb, var(--feedback-success-text) 10%, var(--workspace-canvas));
+}
+
+.notifications-feedback[data-feedback-tone="error"] {
+  border-inline-start-color: var(--feedback-danger-text);
+  background: color-mix(in srgb, var(--feedback-danger-text) 8%, var(--workspace-canvas));
+}
+
+
 .notifications-workspace--empty {
   grid-template-columns: minmax(0, 1fr);
 }

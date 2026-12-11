@@ -1,0 +1,21 @@
+{
+  "esl_version": "1.1",
+  "change_id": "confirmation-checkmark-polish",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "CHECK-01",
+      "given": "A successful notification action is shown.",
+      "when": "Jin displays the confirmation beside the message.",
+      "then": "The success check shall have a centered, rounded tick that remains legible at its normal size and under forced colors.",
+      "verify_method": "Browser inspection and a cropped screenshot of a successful fixture action."
+    }
+  ],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-confirmation-checkmark-polish",
+  "has_code": true
+}

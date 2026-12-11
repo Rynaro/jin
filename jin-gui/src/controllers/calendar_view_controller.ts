@@ -42,6 +42,7 @@ import type {
 import { initIcons } from '../lib/icons';
 import { beginMovementSelection } from '../lib/ui/movement';
 import { eventMessage, eventMessageFormat, resolveEventLocale } from '../lib/events/locale';
+import { isGoogleWorkingLocation } from '../lib/events/transform';
 import {
   deriveNightExpansion,
   buildTimeGrid,
@@ -96,6 +97,7 @@ import {
 import {
   applyCalendarColor,
   calendarColor,
+  calendarKeyForEvent,
   calendarMembershipIdentity,
   googleCalendarKey,
 } from '../lib/calendar/colors';
@@ -105,9 +107,13 @@ import {
   filterEventsByVisibility,
   isCalendarVisible,
   loadCalendarVisibility,
+  loadEventVisibility,
   resetCalendarVisibility,
+  restoreEventVisibility,
   setCalendarVisible,
+  setEventVisible,
   type CalendarVisibilityMap,
+  type EventVisibilityMap,
 } from '../lib/calendar/visibility';
 import {
   createInputFromDraft,
@@ -205,6 +211,7 @@ export default class CalendarViewController extends Controller {
   private nowTimer: ReturnType<typeof setTimeout> | null = null;
   private connected = false;
   private visibilityMap: CalendarVisibilityMap = {};
+  private hiddenEvents: EventVisibilityMap = {};
   private filterAccounts: GoogleAccountDto[] = [];
   /** Bumps whenever Settings receives newer Google calendar discovery. */
   private filterAccountsRevision = 0;
@@ -249,12 +256,14 @@ export default class CalendarViewController extends Controller {
     this.selectedDate = this.toISODate(today);
 
     this.visibilityMap = loadCalendarVisibility();
+    this.hiddenEvents = loadEventVisibility();
     this.restoreLastDestination();
     this.ensureCompanion();
     this.localizeCalendarShell();
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     window.addEventListener('jin:calendar-colors-changed', this.handleCalendarColorsChanged);
     window.addEventListener('jin:google-accounts-loaded', this.handleGoogleAccountsLoaded);
+    window.addEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChanged);
     void this.subscribeToGoogleInitialPulls();
     this.queueCalendarLoad();
   }
@@ -268,6 +277,7 @@ export default class CalendarViewController extends Controller {
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     window.removeEventListener('jin:calendar-colors-changed', this.handleCalendarColorsChanged);
     window.removeEventListener('jin:google-accounts-loaded', this.handleGoogleAccountsLoaded);
+    window.removeEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChanged);
     this.googleInitialPullUnlisten?.();
     this.googleInitialPullUnlisten = null;
     this.initialPullRefreshQueued = false;
@@ -290,6 +300,15 @@ export default class CalendarViewController extends Controller {
 
   private readonly handleCalendarColorsChanged = (): void => {
     if (this.connected) void this.renderCurrentView();
+  };
+
+  private readonly handleScheduleVisibilityChanged = (): void => {
+    if (!this.connected) return;
+    this.visibilityMap = loadCalendarVisibility();
+    this.hiddenEvents = loadEventVisibility();
+    this.syncCalendarFilter();
+    this.paintCurrentView();
+    void this.renderCurrentView();
   };
 
   /**
@@ -727,7 +746,7 @@ export default class CalendarViewController extends Controller {
     const todayDate = this.toISODate(now);
     const nowMinute = now.getHours() * 60 + now.getMinutes();
     const eventsById = new Map(this.allEvents.map(event => [event.id, event]));
-    const entries = filterProjectionEntries(this.rangeProjection, this.allEvents, this.visibilityMap);
+    const entries = filterProjectionEntries(this.rangeProjection, this.allEvents, this.visibilityMap, this.hiddenEvents);
     const model = this.rangeProjection
       ? buildTimeGridFromProjection(entries, eventsById, dates)
       : buildTimeGrid(this.visibleEvents(), dates);
@@ -975,15 +994,24 @@ export default class CalendarViewController extends Controller {
 
 
   private visibleEvents(): EventDto[] {
-    return filterEventsByVisibility(this.allEvents, this.visibilityMap);
+    return filterEventsByVisibility(this.allEvents, this.visibilityMap, this.hiddenEvents);
   }
 
   private filterIdentities() {
-    return collectCalendarFilterIdentities(
+    const identities = collectCalendarFilterIdentities(
       this.allEvents,
       this.filterAccounts,
       eventMessage('jinCalendarName'),
     );
+    if (this.visibilityMap.google === false && !identities.some(identity => identity.key === 'google')) {
+      identities.push({
+        key: 'google',
+        label: eventMessage('googleDestination'),
+        accountAlias: null,
+        color: calendarColor('google'),
+      });
+    }
+    return identities;
   }
 
   private isFilterFullyHidden(): boolean {
@@ -994,7 +1022,10 @@ export default class CalendarViewController extends Controller {
   private syncCalendarFilter(): void {
     if (!this.hasFilterHostTarget) return;
     const identities = this.filterIdentities();
-    const signature = JSON.stringify(identities.map(({ key, label, accountAlias, color }) => [key, label, accountAlias, color]));
+    const signature = JSON.stringify({
+      identities: identities.map(({ key, label, accountAlias, color }) => [key, label, accountAlias, color]),
+      hiddenEvents: this.hiddenEvents,
+    });
     if (signature !== this.filterSignature || !this.filterHostTarget.firstElementChild) {
       const focusedKey = this.filterHostTarget.contains(document.activeElement)
         ? (document.activeElement as HTMLInputElement).dataset.calendarKey : undefined;
@@ -1035,8 +1066,7 @@ export default class CalendarViewController extends Controller {
       input.addEventListener('change', () => {
         this.invalidateDetailRequest();
         this.visibilityMap = setCalendarVisible(identity.key, input.checked);
-        this.paintCurrentView();
-        void this.renderCurrentView();
+        this.applyScheduleVisibilityChange();
       });
 
       const mark = document.createElement('span');
@@ -1048,18 +1078,113 @@ export default class CalendarViewController extends Controller {
       swatch.setAttribute('aria-hidden', 'true');
       applyCalendarColor(swatch, identity.color);
 
+      const identityLabel = identity.accountAlias
+        ? `${identity.label} ${identity.accountAlias}`
+        : identity.label;
+      input.setAttribute('aria-label', identityLabel);
+
+      const identityText = document.createElement('span');
+      identityText.className = 'calendar-filter__identity';
+
       const name = document.createElement('span');
       name.className = 'calendar-filter__name';
-      name.textContent = identity.accountAlias
-        ? `${identity.label} · ${identity.accountAlias}`
-        : identity.label;
+      name.textContent = identity.label;
+      identityText.appendChild(name);
 
-      row.append(input, mark, swatch, name);
+      if (identity.accountAlias) {
+        const account = document.createElement('span');
+        account.className = 'calendar-filter__account';
+        account.textContent = identity.accountAlias;
+        identityText.appendChild(account);
+      }
+
+      row.append(input, mark, swatch, identityText);
       list.appendChild(row);
     }
 
     section.appendChild(list);
+    if (Object.keys(this.hiddenEvents).length) section.appendChild(this.createHiddenEventsRestoreList());
     return section;
+  }
+
+  private createHiddenEventsRestoreList(): HTMLElement {
+    const section = document.createElement('section');
+    section.className = 'calendar-hidden-events';
+    const heading = document.createElement('h2');
+    heading.className = 'calendar-filter__heading';
+    heading.textContent = eventMessage('hiddenEvents');
+    section.appendChild(heading);
+
+    const entries = Object.entries(this.hiddenEvents)
+      .sort(([, left], [, right]) => left.title.localeCompare(right.title));
+    if (entries.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'calendar-hidden-events__empty';
+      empty.textContent = eventMessage('noHiddenEvents');
+      section.appendChild(empty);
+      return section;
+    }
+
+    const list = document.createElement('ul');
+    list.className = 'calendar-hidden-events__list';
+    for (const [eventId, event] of entries) {
+      const item = document.createElement('li');
+      item.className = 'calendar-hidden-events__row';
+      const copy = document.createElement('span');
+      copy.className = 'calendar-hidden-events__copy';
+      const title = document.createElement('span');
+      title.className = 'calendar-hidden-events__title';
+      title.textContent = event.title || eventMessage('eventTitle');
+      const calendar = document.createElement('span');
+      calendar.className = 'calendar-hidden-events__calendar';
+      calendar.textContent = this.calendarLabelForKey(event.calendar_key);
+      copy.append(title, calendar);
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.className = 'btn-secondary tap-target calendar-hidden-events__show';
+      show.textContent = eventMessage('showEvent');
+      show.dataset.hiddenEventId = eventId;
+      show.setAttribute('aria-label', `${eventMessage('showEvent')}: ${event.title || eventMessage('eventTitle')}`);
+      show.addEventListener('click', () => {
+        this.hiddenEvents = restoreEventVisibility(eventId);
+        this.applyScheduleVisibilityChange();
+        queueMicrotask(() => this.restoreScheduleFocus());
+      });
+      item.append(copy, show);
+      list.appendChild(item);
+    }
+    section.appendChild(list);
+    return section;
+  }
+
+  private calendarLabelForKey(key: string): string {
+    const identity = this.filterIdentities().find(candidate => candidate.key === key);
+    if (identity) return identity.accountAlias ? `${identity.label} · ${identity.accountAlias}` : identity.label;
+    if (key === 'jin') return eventMessage('jinCalendarName');
+    if (key === 'google' || key.startsWith('google:')) return eventMessage('googleDestination');
+    return eventMessage('calendar');
+  }
+
+  private applyScheduleVisibilityChange(): void {
+    window.dispatchEvent(new CustomEvent('jin:schedule-visibility-changed'));
+  }
+
+  private restoreScheduleFocus(): void {
+    const next = this.filterHostTarget.querySelector<HTMLElement>('.calendar-hidden-events__show')
+      ?? this.filterHostTarget.querySelector<HTMLElement>('input[data-calendar-key]');
+    next?.focus({ preventScroll: true });
+  }
+
+  private hideEventFromSchedule(detail: EventDetailDto): void {
+    this.hiddenEvents = setEventVisible(detail.event, false);
+    this.companion?.close(true);
+    this.applyScheduleVisibilityChange();
+  }
+
+  private hideCalendarFromSchedule(detail: EventDetailDto): void {
+    this.visibilityMap = setCalendarVisible(calendarKeyForEvent(detail.event), false);
+    this.companion?.close(true);
+    this.applyScheduleVisibilityChange();
   }
 
   private createFilterEmptyState(): HTMLElement {
@@ -1076,9 +1201,7 @@ export default class CalendarViewController extends Controller {
     reset.addEventListener('click', () => {
       this.invalidateDetailRequest();
       this.visibilityMap = resetCalendarVisibility();
-      this.syncCalendarFilter();
-      this.paintCurrentView();
-      void this.renderCurrentView();
+      this.applyScheduleVisibilityChange();
     });
     empty.append(copy, reset);
     return empty;
@@ -1234,13 +1357,23 @@ export default class CalendarViewController extends Controller {
           eventButton.type = 'button';
           eventButton.className = 'calendar-event-chip';
           eventButton.classList.add(event.is_all_day ? 'calendar-event-chip--all-day' : 'calendar-event-chip--timed');
+          const workingLocation = isGoogleWorkingLocation(event);
+          if (workingLocation) eventButton.classList.add('calendar-event-chip--working-location');
           eventButton.dataset.eventId = event.id;
           const membership = calendarMembershipIdentity(event, eventMessage('jinCalendarName'));
           eventButton.dataset.source = membership.provider;
           applyCalendarColor(eventButton, membership.color);
           const eventTitle = document.createElement('span');
           eventTitle.className = 'calendar-event-chip__title';
-          eventTitle.textContent = event.title;
+          if (workingLocation) {
+            const icon = document.createElement('i');
+            icon.className = 'calendar-event-chip__working-location-icon';
+            icon.setAttribute('data-lucide', 'map-pin');
+            icon.setAttribute('aria-hidden', 'true');
+            eventTitle.appendChild(icon);
+            eventButton.dataset.eventKind = 'working-location';
+          }
+          eventTitle.append(event.title);
           eventButton.appendChild(eventTitle);
           const clock = !event.is_all_day ? this.monthStartClock(event.id, day.date) : null;
           if (clock) {
@@ -1250,8 +1383,8 @@ export default class CalendarViewController extends Controller {
             eventButton.appendChild(time);
           }
           const calendarLabel = calendarEventSourceLabel(event, resolveEventLocale());
-          eventButton.title = `${event.title} · ${calendarLabel}`;
-          eventButton.setAttribute('aria-label', `${eventMessage('view')} ${event.title}${clock ? `, ${clock}` : ''}, ${calendarLabel}`);
+          eventButton.title = `${workingLocation ? `${eventMessage('workingLocation')} · ` : ''}${event.title} · ${calendarLabel}`;
+          eventButton.setAttribute('aria-label', `${eventMessage('view')} ${workingLocation ? `${eventMessage('workingLocation')}, ` : ''}${event.title}${clock ? `, ${clock}` : ''}, ${calendarLabel}`);
           eventButton.addEventListener('click', click => {
             click.stopPropagation();
             this.openEventDetail(event.id, eventButton);
@@ -1423,7 +1556,7 @@ export default class CalendarViewController extends Controller {
         const isToday = currentDate.getTime() === today.getTime();
 
         const dayEvents = this.rangeProjection
-          ? eventsFromProjectionForDate(this.rangeProjection, this.allEvents, this.visibilityMap, dateStr)
+          ? eventsFromProjectionForDate(this.rangeProjection, this.allEvents, this.visibilityMap, this.hiddenEvents, dateStr)
           : this.visibleEvents().filter(e => this.eventIntersectsDate(e, dateStr));
 
         week.push({
@@ -1849,6 +1982,8 @@ export default class CalendarViewController extends Controller {
       onOpenFullDetails: (eventId) => {
         this.dispatch('navigate', { detail: { kind: 'events', id: eventId }, prefix: 'jin', bubbles: true });
       },
+      onHideEvent: detail => this.hideEventFromSchedule(detail),
+      onHideCalendar: detail => this.hideCalendarFromSchedule(detail),
       onRemove: (detail, invoker) => this.confirmPreviewRemoval(detail, invoker),
       onSave: async (draft) => this.saveCompanionDraft(draft),
       onClose: () => {
@@ -2056,6 +2191,14 @@ export default class CalendarViewController extends Controller {
     rendered.scroller.addEventListener('keydown', event => {
       const key = event.key as CursorMoveKey;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', 'Escape'].includes(key)) {
+        return;
+      }
+      // Native buttons own Enter activation. The cursor shortcut only creates
+      // from an empty timeline surface; intercepting here would turn a focused
+      // event into a new draft instead of opening its preview.
+      if (key === 'Enter' && (event.target as HTMLElement).closest(
+        '.calendar-timegrid__event, .calendar-timegrid__all-day-event, .calendar-timegrid__agenda-item',
+      )) {
         return;
       }
       event.preventDefault();
