@@ -77,8 +77,8 @@ const TASK_CHECKED_RE = /^\[[xX]\][  ]/;
 function makeCheckboxToken(state: MdStateCore, checked: boolean): MdToken {
   const token = new state.Token('html_inline', '', 0);
   token.content = checked
-    ? '<input class="task-list-item-checkbox" type="checkbox" checked disabled>'
-    : '<input class="task-list-item-checkbox" type="checkbox" disabled>';
+    ? '<input class="task-list-item-checkbox jin-checkbox__mark" type="checkbox" checked disabled>'
+    : '<input class="task-list-item-checkbox jin-checkbox__mark" type="checkbox" disabled>';
   return token;
 }
 

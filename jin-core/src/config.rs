@@ -163,6 +163,12 @@ pub struct Config {
     pub google_sync_schema_version: Option<u32>,
     #[serde(default)]
     pub google_registry: GoogleRegistry,
+    #[serde(default = "default_invitation_notifications_enabled")]
+    pub invitation_notifications_enabled: bool,
+}
+
+fn default_invitation_notifications_enabled() -> bool {
+    true
 }
 
 impl Config {
@@ -178,6 +184,7 @@ impl Config {
             google: GoogleConfig::default(),
             google_sync_schema_version: None,
             google_registry: GoogleRegistry::default(),
+            invitation_notifications_enabled: true,
         }
     }
 
@@ -591,6 +598,23 @@ mod tests {
         let config = Config::load(copied.path()).unwrap();
         assert_eq!(config.root, copied.path());
         assert_eq!(config.notes_dir(), copied.path().join("notes"));
+    }
+
+    #[test]
+    fn invitation_notifications_default_on_and_round_trip_persistently() {
+        let root = TempDir::new().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let mut config = Config::load(root.path()).unwrap();
+        assert!(config.invitation_notifications_enabled);
+
+        config.invitation_notifications_enabled = false;
+        config.save().unwrap();
+
+        assert!(
+            !Config::load(root.path())
+                .unwrap()
+                .invitation_notifications_enabled
+        );
     }
 
     #[test]

@@ -724,7 +724,7 @@ pub fn sync_all_with_http<H: HttpClient>(
                         result.errors.push(error.to_string());
                     }
                 }
-                changed |= result.pulled > 0;
+                changed |= result.changed || result.pulled > 0;
                 destinations.push(result);
             }
             Err(error) => {
@@ -775,6 +775,59 @@ pub fn sync_all_with_http<H: HttpClient>(
         destinations,
         pulled,
         pushed,
+        errors,
+    })
+}
+
+/// Pull every enabled, connected calendar without draining the local outbox.
+///
+/// The desktop watch uses this inbound-only path so checking for an invitation
+/// can never publish a pending local edit or send an RSVP. Each account keeps
+/// its own destination locks and errors, which lets healthy calendars continue
+/// updating when another account is offline or needs reauthorization.
+pub fn pull_all_inbound(root: &Path) -> crate::Result<AggregateSyncSummary> {
+    let config = Config::load(root)?;
+    pull_all_inbound_with_http(root, &config, &ReqwestClient)
+}
+
+pub fn pull_all_inbound_with_http<H: HttpClient>(
+    root: &Path,
+    cfg: &Config,
+    http: &H,
+) -> crate::Result<AggregateSyncSummary> {
+    let mut destinations = Vec::new();
+    let mut errors = Vec::new();
+
+    for account in cfg
+        .google_registry
+        .accounts
+        .iter()
+        .filter(|account| account.state == GoogleAccountState::Connected)
+    {
+        let result = pull_account_inbound_with_http(root, cfg, &account.id, http)?;
+        destinations.extend(result.destinations);
+        errors.extend(result.errors);
+    }
+
+    if let Err(error) =
+        crate::notification_center::reconcile_calendar_invitations(root, chrono::Utc::now())
+    {
+        errors.push(format!("notification center reconciliation: {error}"));
+    }
+
+    let pulled = destinations.iter().map(|result| result.pulled).sum();
+    Ok(AggregateSyncSummary {
+        status: if errors.is_empty() {
+            "ok"
+        } else if destinations.is_empty() {
+            "error"
+        } else {
+            "partial"
+        }
+        .to_string(),
+        destinations,
+        pulled,
+        pushed: 0,
         errors,
     })
 }
@@ -850,7 +903,7 @@ pub fn pull_account_inbound_with_http<H: HttpClient>(
             http,
         ) {
             Ok(result) => {
-                changed |= result.pulled > 0;
+                changed |= result.changed || result.pulled > 0;
                 destinations.push(result);
             }
             Err(error) => {
@@ -992,7 +1045,7 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
                         result.errors.push(error.to_string());
                     }
                 }
-                changed |= result.pulled > 0;
+                changed |= result.changed || result.pulled > 0;
                 destinations.push(result);
             }
             Err(error) => {
@@ -1177,7 +1230,11 @@ mod initial_import_tests {
             .google_registry
             .account_mut(&account_id)
             .unwrap()
-            .bind_subject(GOOGLE_ISSUER, "pilot-subject", None)
+            .bind_subject(
+                GOOGLE_ISSUER,
+                "pilot-subject",
+                Some("me@example.test".to_string()),
+            )
             .unwrap();
         config
             .google_registry
@@ -1376,7 +1433,7 @@ mod initial_import_tests {
     }
 
     #[test]
-    fn account_initial_import_skips_disabled_routes_and_never_drains_local_work() {
+    fn periodic_inbound_watch_imports_once_and_never_drains_local_work() {
         let _passphrase = crate::test_support::EnvGuard::set(
             "JIN_TOKEN_PASSPHRASE",
             "initial-import-test-passphrase",
@@ -1447,8 +1504,14 @@ mod initial_import_tests {
                     "etag": "\\\"etag\\\"",
                     "status": "confirmed",
                     "summary": "Incoming",
-                    "start": {"dateTime": "2026-07-01T14:00:00", "timeZone": "America/Sao_Paulo"},
-                    "end": {"dateTime": "2026-07-01T14:30:00", "timeZone": "America/Sao_Paulo"},
+                    "organizer": {"email": "organizer@example.test"},
+                    "attendees": [{
+                        "email": "me@example.test",
+                        "self": true,
+                        "responseStatus": "needsAction"
+                    }],
+                    "start": {"dateTime": "2027-07-01T14:00:00", "timeZone": "America/Sao_Paulo"},
+                    "end": {"dateTime": "2027-07-01T14:30:00", "timeZone": "America/Sao_Paulo"},
                     "sequence": 0,
                     "created": "2026-06-01T00:00:00Z",
                     "updated": "2026-06-26T09:00:00Z"
@@ -1458,8 +1521,7 @@ mod initial_import_tests {
             etag: None,
         }]);
 
-        let summary =
-            pull_account_inbound_with_http(root.path(), &config, &account_id, &http).unwrap();
+        let summary = pull_all_inbound_with_http(root.path(), &config, &http).unwrap();
 
         assert_eq!(summary.pulled, 1);
         assert_eq!(summary.pushed, 0);
@@ -1486,5 +1548,56 @@ mod initial_import_tests {
             .unwrap()
             .next()
             .is_some());
+
+        // The next watch reads the incremental cursor. It observes no new
+        // invitation and still must not drain the queued local operation.
+        let second_poll = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            body: serde_json::json!({ "items": [], "nextSyncToken": "enabled-token-next" }),
+            etag: None,
+        }]);
+        let second = pull_all_inbound_with_http(root.path(), &config, &second_poll).unwrap();
+        assert_eq!(second.pulled, 0);
+        assert_eq!(second.pushed, 0);
+        assert!(second_poll.requested_posts().is_empty());
+        assert!(second_poll.requested_patches().is_empty());
+        let mut center = crate::notification_center::NotificationCenter::open(
+            &config.notification_center_path(),
+        )
+        .unwrap();
+        assert_eq!(
+            center
+                .list(
+                    &crate::notification_center::NotificationListRequest::default(),
+                    chrono::Utc::now(),
+                )
+                .unwrap()
+                .items
+                .len(),
+            1,
+            "an inbound needsAction invitation is durable and a second poll is idempotent"
+        );
+
+        // A cancellation-only page changes the canonical event without
+        // increasing `pulled`. The watch must still rebuild the indexed
+        // projection before it signals the GUI.
+        let cancellation_poll = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            body: serde_json::json!({
+                "items": [{"id": "remote-event", "status": "cancelled"}],
+                "nextSyncToken": "enabled-token-cancelled"
+            }),
+            etag: None,
+        }]);
+        let cancellation =
+            pull_all_inbound_with_http(root.path(), &config, &cancellation_poll).unwrap();
+        assert_eq!(cancellation.pulled, 0);
+        assert!(cancellation.destinations.iter().any(|route| route.changed));
+        assert!(
+            crate::ops::api::list_events(root.path(), false)
+                .unwrap()
+                .is_empty(),
+            "the rebuilt indexed projection must exclude the cancelled invitation"
+        );
     }
 }

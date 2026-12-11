@@ -20,6 +20,9 @@ pub struct DestinationSyncResult {
     pub account_id: String,
     pub calendar_id: String,
     pub pulled: u32,
+    /// True when the local calendar projection changed, including a remote
+    /// cancellation that does not count as an imported event.
+    pub changed: bool,
     pub pushed: u32,
     pub errors: Vec<String>,
 }
@@ -339,6 +342,7 @@ pub fn pull_destination<H: HttpClient>(
                     .unwrap_or_else(|| jin_id.clone());
                 let path = root.join("events").join(format!("{mapped_jin_id}.md"));
                 if path.exists() {
+                    result.changed = true;
                     if portable_workspace
                         && crate::google::route_ownership::is_clean(
                             &root.join("events"),

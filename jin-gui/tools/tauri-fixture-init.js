@@ -387,6 +387,7 @@
     reason: 'macOS has not asked for notification permission yet.',
     can_request: true, can_open_settings: true, settings_scope: 'notification_center'
   };
+  var invitationNotificationsEnabled = true;
   var notificationCapabilities = {
     can_mark_read: true, can_defer: true, can_dismiss: true,
     can_respond: false, can_complete_task: false, can_open_source: true,
@@ -517,6 +518,7 @@
     notificationScenario();
     var visible = notificationItems.filter(function visibleNotification(item) {
       return (item.status === 'active' || item.status === 'action_pending')
+        && (invitationNotificationsEnabled || item.kind !== 'calendar_invitation')
         && (item.visible_after === null || item.visible_after <= NOW);
     });
     return {
@@ -524,7 +526,9 @@
       visible_total: visible.length,
       pending: visible.filter(function pendingNotification(item) { return item.status === 'action_pending'; }).length,
       errors: visible.filter(function failedNotification(item) { return item.action_error !== null; }).length,
-      partial_error_count: notificationPartialErrors.length
+      partial_error_count: notificationPartialErrors.filter(function visibleNotificationError(error) {
+        return invitationNotificationsEnabled || error.source_kind !== 'calendar_invitation';
+      }).length
     };
   }
 
@@ -1921,6 +1925,7 @@
         var visibleNotifications = notificationItems.filter(function filterNotification(item) {
           var terminal = ['acted', 'superseded', 'dismissed', 'obsolete'].indexOf(item.status) !== -1;
           var deferred = item.visible_after !== null && item.visible_after > NOW;
+          if (!invitationNotificationsEnabled && item.kind === 'calendar_invitation') return false;
           if (notificationFilter === 'history') return terminal;
           if (notificationFilter === 'deferred') return deferred && !terminal;
           if (terminal || deferred) return false;
@@ -1933,7 +1938,9 @@
           items: visibleNotifications,
           next_cursor: null,
           snapshot_watermark: NOW,
-          partial_errors: notificationPartialErrors
+          partial_errors: notificationPartialErrors.filter(function visibleNotificationError(error) {
+            return invitationNotificationsEnabled || error.source_kind !== 'calendar_invitation';
+          })
         }));
       }
       if (cmd === 'get_notification_item') {
@@ -2105,6 +2112,18 @@
         return Promise.resolve(projection);
       }
       if (cmd === 'notification_status') return Promise.resolve(clone(notificationState));
+      if (cmd === 'invitation_notifications_enabled') return Promise.resolve(invitationNotificationsEnabled);
+      if (cmd === 'set_invitation_notifications_enabled') {
+        invitationNotificationsEnabled = !!options.enabled;
+        if (!invitationNotificationsEnabled) {
+          notificationItems.forEach(function suppressPendingInvitation(item) {
+            if (item.kind === 'calendar_invitation' && (item.native_state === 'pending' || item.native_state === 'failed')) {
+              item.native_state = 'suppressed';
+            }
+          });
+        }
+        return Promise.resolve();
+      }
       if (cmd === 'app_config' || cmd === 'get_config') return Promise.resolve(Object.assign({}, fixtures[cmd], { root_path: activeRoot() }));
       if (cmd === 'request_notification_permission') {
         notificationState = Object.assign({}, notificationState, {

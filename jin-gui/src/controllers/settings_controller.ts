@@ -45,7 +45,7 @@ import {
   listGoogleAccounts, addGoogleAccount, connectNewGoogleAccount, importGoogleClientJson, googleClientConfigured, googleOAuthModeStatus, setGoogleOAuthMode, renameGoogleAccount,
   connectGoogleAccount, cancelGoogleConnection, disconnectGoogleAccount, refreshGoogleCalendars, setGoogleCalendarEnabled,
   listQuarantinedSyncOperations, reviewQuarantinedSyncOperation, syncCalendarEvent,
-  notificationStatus, requestNotificationPermission,
+  notificationStatus, requestNotificationPermission, invitationNotificationsEnabled, setInvitationNotificationsEnabled,
   openNotificationSettings, sendTestNotification,
 } from '../invoke';
 import type { GoogleAccountDto, GoogleOAuthModeStatusDto, NotificationStatusDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
@@ -83,6 +83,7 @@ import {
   saveEventLocalePreference,
 } from '../lib/events/locale';
 import { createJinColorPicker, type JinColorPicker } from '../lib/ui/color_picker';
+import { createJinCheckbox } from '../lib/ui/checkbox';
 import {
   calendarColor,
   googleCalendarKey,
@@ -171,6 +172,7 @@ export default class SettingsController extends Controller {
     'notificationLoading', 'notificationStatus', 'notificationReason',
     'notificationAllowBtn', 'notificationSettingsBtn', 'notificationTestBtn', 'notificationCheckBtn',
     'notificationResult', 'notificationError',
+    'invitationNotificationsToggle',
   ];
 
   declare settingsNavItemTargets: HTMLElement[];
@@ -276,6 +278,7 @@ export default class SettingsController extends Controller {
   declare notificationCheckBtnTarget: HTMLButtonElement;
   declare notificationResultTarget: HTMLElement;
   declare notificationErrorTarget: HTMLElement;
+  declare invitationNotificationsToggleTarget: HTMLInputElement;
 
   private readonly refreshNotificationsOnFocus = (): void => { this.requestNotificationRefresh(); };
   private lastNotificationStatus: NotificationStatusDto | null = null;
@@ -302,6 +305,21 @@ export default class SettingsController extends Controller {
   private notificationRefreshQueued = false;
   private hasSuccessfulNotificationStatus = false;
   private notificationFocusTarget: HTMLButtonElement | null = null;
+
+  async toggleInvitationNotifications(): Promise<void> {
+    const enabled = this.invitationNotificationsToggleTarget.checked;
+    this.invitationNotificationsToggleTarget.disabled = true;
+    try {
+      await setInvitationNotificationsEnabled(enabled);
+      window.dispatchEvent(new CustomEvent('jin:notifications-changed'));
+    }
+    catch {
+      this.invitationNotificationsToggleTarget.checked = !enabled;
+      this.showNotificationError('Could not update invitation notifications.');
+    } finally {
+      this.invitationNotificationsToggleTarget.disabled = false;
+    }
+  }
   private readonly colorPickers = new Map<string, JinColorPicker>();
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -338,6 +356,16 @@ export default class SettingsController extends Controller {
     if (this.hasGoogleAccountsListTarget) void this.loadGoogleAccounts();
     if (this.hasQuarantinedOperationsListTarget) void this.loadQuarantinedOperations();
     void this.loadNotificationStatus();
+    this.invitationNotificationsToggleTarget.disabled = true;
+    void invitationNotificationsEnabled()
+      .then(enabled => {
+        this.invitationNotificationsToggleTarget.checked = enabled;
+        this.invitationNotificationsToggleTarget.disabled = false;
+      })
+      .catch(() => {
+        this.invitationNotificationsToggleTarget.checked = false;
+        this.showNotificationError('Could not load invitation notification preference.');
+      });
     window.addEventListener('focus', this.refreshNotificationsOnFocus);
     window.addEventListener('focus', this.refreshGoogleState);
     window.addEventListener('jin:google-state-changed', this.refreshGoogleState);
@@ -1079,17 +1107,15 @@ export default class SettingsController extends Controller {
       for (const calendar of account.calendars) {
         const row = document.createElement('div');
         row.className = 'settings-row settings-calendar-row';
-        const toggleLabel = document.createElement('label');
-        toggleLabel.className = 'settings-calendar-row__toggle';
-        const label = document.createElement('span');
-        label.textContent = `${calendar.name} · ${calendar.access_role}${calendar.available ? '' : ' · unavailable'}`;
-        const toggle = document.createElement('input');
-        toggle.type = 'checkbox';
+        const toggleControl = createJinCheckbox(
+          `${calendar.name} · ${calendar.access_role}${calendar.available ? '' : ' · unavailable'}`,
+          'settings-calendar-row__toggle',
+        );
+        const { element: toggleLabel, input: toggle } = toggleControl;
         toggle.checked = calendar.enabled;
         toggle.disabled = !calendar.available;
         toggle.setAttribute('aria-label', `Sync ${calendar.name}`);
         toggle.addEventListener('change', () => void this.toggleGoogleCalendar(account.id, calendar.calendar_id, toggle.checked));
-        toggleLabel.append(label, toggle);
         const key = googleCalendarKey(account.id, calendar.calendar_id);
         const picker = createJinColorPicker({
           value: calendarColor(key, loadCalendarColors()),

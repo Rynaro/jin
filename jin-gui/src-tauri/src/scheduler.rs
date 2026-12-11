@@ -12,23 +12,98 @@ use tokio::sync::Notify;
 use crate::notifications::{NativeNotificationTransport, NotificationTransport};
 
 const POLL_INTERVAL: StdDuration = StdDuration::from_secs(30);
+const CALENDAR_WATCH_INTERVAL: StdDuration = StdDuration::from_secs(60);
+const CALENDAR_WATCH_MAX_BACKOFF: StdDuration = StdDuration::from_secs(300);
 
 /// Start the scheduler on Tauri's async runtime. It reconciles immediately,
 /// every 30 seconds, and whenever a task mutation wakes it.
 pub fn spawn<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
     tauri::async_runtime::spawn(async move {
-        run_blocking_once(app.clone(), root.clone()).await;
-        loop {
-            tokio::select! {
-                _ = tokio::time::sleep(POLL_INTERVAL) => {},
-                _ = wake.notified() => {},
-            }
-            run_blocking_once(app.clone(), root.clone()).await;
-        }
+        reminder_loop(app, root, wake).await;
     });
 }
 
-async fn run_blocking_once<R: Runtime>(app: AppHandle<R>, root: PathBuf) {
+async fn reminder_loop<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
+    run_reminder_pass(app.clone(), root.clone()).await;
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep(POLL_INTERVAL) => {},
+            _ = wake.notified() => {},
+        }
+        run_reminder_pass(app.clone(), root.clone()).await;
+    }
+}
+
+async fn calendar_watch_loop<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
+    let mut backoff = CalendarWatchBackoff::default();
+    loop {
+        let result = tokio::task::spawn_blocking({
+            let root = root.clone();
+            move || jin_core::ops::sync::pull_all_inbound(&root)
+        })
+        .await;
+
+        match result {
+            Ok(Ok(summary)) => {
+                if summary
+                    .destinations
+                    .iter()
+                    .any(|destination| destination.changed || destination.pulled > 0)
+                {
+                    let _ = app.emit("jin:calendar-inbound-changed", ());
+                    wake.notify_one();
+                }
+                // A failed account must not slow healthy accounts. A completed
+                // destination proves that at least one route remained useful.
+                backoff.record(!summary.destinations.is_empty());
+            }
+            Ok(Err(error)) => {
+                eprintln!("Jin calendar watch: {error}");
+                backoff.record(false);
+            }
+            Err(error) => {
+                eprintln!("Jin calendar watch worker failed: {error}");
+                backoff.record(false);
+            }
+        }
+        tokio::time::sleep(backoff.next_delay()).await;
+    }
+}
+
+/// Backoff only affects failed inbound checks. A healthy connected account is
+/// checked at least once a minute, while provider outages are capped at five
+/// minutes to avoid a tight retry loop.
+#[derive(Default)]
+struct CalendarWatchBackoff {
+    failures: u8,
+}
+
+impl CalendarWatchBackoff {
+    fn record(&mut self, success: bool) {
+        self.failures = if success {
+            0
+        } else {
+            self.failures.saturating_add(1)
+        };
+    }
+
+    fn next_delay(&self) -> StdDuration {
+        let multiplier = 1u64 << self.failures.min(3);
+        CALENDAR_WATCH_INTERVAL
+            .checked_mul(multiplier as u32)
+            .unwrap_or(CALENDAR_WATCH_MAX_BACKOFF)
+            .min(CALENDAR_WATCH_MAX_BACKOFF)
+    }
+}
+
+/// Start a dedicated inbound calendar watcher. It is intentionally independent
+/// from the 30-second local reminder reconciliation so a slow provider request
+/// cannot delay local reminders or native delivery.
+pub fn spawn_calendar_watch<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
+    tauri::async_runtime::spawn(calendar_watch_loop(app, root, wake));
+}
+
+async fn run_reminder_pass<R: Runtime>(app: AppHandle<R>, root: PathBuf) {
     let result = tokio::task::spawn_blocking(move || {
         if jin_core::ops::recurrence::maintain_task_recurrences(&root, Utc::now())? {
             let _ = app.emit("tasks-changed", ());
@@ -88,7 +163,7 @@ pub(crate) fn process_once_at(
     }
     let mut center =
         jin_core::notification_center::NotificationCenter::open(&cfg.notification_center_path())?;
-    drain_native_deliveries(&mut center, sink, now)?;
+    drain_native_deliveries(&mut center, sink, now, cfg.invitation_notifications_enabled)?;
     Ok(())
 }
 
@@ -96,8 +171,11 @@ fn drain_native_deliveries(
     center: &mut jin_core::notification_center::NotificationCenter,
     sink: &dyn NotificationTransport,
     now: DateTime<Utc>,
+    invitations_enabled: bool,
 ) -> jin_core::Result<()> {
-    for item in center.claim_native_deliveries(now, 100)? {
+    for item in
+        center.claim_native_deliveries_with_invitation_visibility(now, 100, invitations_enabled)?
+    {
         let body = match &item.payload {
             jin_core::notification_center::NotificationPayload::CalendarInvitation(payload) => {
                 format!("Calendar invitation: {}", payload.title)
@@ -410,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn invitation_native_pending_is_drained() {
+    fn muted_invitations_are_suppressed_without_blocking_task_native_delivery() {
         let (tmp, now) = setup();
         let config = jin_core::Config::load(tmp.path()).unwrap();
         let mut center = jin_core::notification_center::NotificationCenter::open(
@@ -461,15 +539,51 @@ mod tests {
             )
             .unwrap()
             .unwrap();
+        let task = center
+            .upsert_source(
+                &jin_core::notification_center::NotificationSource {
+                    source_key: "task/native-while-invitations-muted".to_string(),
+                    source_revision: "revision-1".to_string(),
+                    request_native_signal: true,
+                    new_response_cycle: false,
+                    payload: jin_core::notification_center::NotificationPayload::TaskReminder(
+                        Box::new(jin_core::notification_center::TaskReminderPayload {
+                            schema_version:
+                                jin_core::notification_center::NOTIFICATION_PAYLOAD_SCHEMA_VERSION,
+                            occurrence_key: "native-while-invitations-muted".to_string(),
+                            task_id: "task-1".to_string(),
+                            title: "Task reminder still delivers".to_string(),
+                            scheduled_at: now.to_rfc3339(),
+                            list_name: None,
+                            project_name: None,
+                            task_edit_token: None,
+                            capabilities: Default::default(),
+                        }),
+                    ),
+                },
+                now,
+            )
+            .unwrap()
+            .unwrap();
         let sink = RecordingSink::default();
-        drain_native_deliveries(&mut center, &sink, now).unwrap();
+        drain_native_deliveries(&mut center, &sink, now, false).unwrap();
         assert_eq!(
             sink.delivered.lock().unwrap().as_slice(),
-            ["Calendar invitation: Review invitation"]
+            ["Task reminder still delivers"]
         );
         assert_eq!(
             center.get_item(&item.id).unwrap().native_state,
+            jin_core::notification_center::NativeDeliveryState::Suppressed
+        );
+        assert_eq!(
+            center.get_item(&task.id).unwrap().native_state,
             jin_core::notification_center::NativeDeliveryState::Submitted
+        );
+        // Re-enabling must not replay the invitation that was pending while muted.
+        drain_native_deliveries(&mut center, &sink, now, true).unwrap();
+        assert_eq!(
+            sink.delivered.lock().unwrap().as_slice(),
+            ["Task reminder still delivers"]
         );
     }
 
@@ -512,5 +626,23 @@ mod tests {
         let recovered = RecordingSink::default();
         process_once_at(tmp.path(), &recovered, now + Duration::minutes(20)).unwrap();
         assert!(recovered.delivered.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn calendar_watch_uses_minute_cadence_and_caps_outage_backoff() {
+        let mut watch = CalendarWatchBackoff::default();
+        assert_eq!(watch.next_delay(), CALENDAR_WATCH_INTERVAL);
+
+        watch.record(false);
+        assert_eq!(watch.next_delay(), StdDuration::from_secs(120));
+        watch.record(false);
+        assert_eq!(watch.next_delay(), StdDuration::from_secs(240));
+        watch.record(false);
+        assert_eq!(watch.next_delay(), CALENDAR_WATCH_MAX_BACKOFF);
+        watch.record(false);
+        assert_eq!(watch.next_delay(), CALENDAR_WATCH_MAX_BACKOFF);
+
+        watch.record(true);
+        assert_eq!(watch.next_delay(), CALENDAR_WATCH_INTERVAL);
     }
 }

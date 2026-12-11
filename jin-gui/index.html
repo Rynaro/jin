@@ -76,7 +76,7 @@
           <p>Choose how your workspace looks and feels. You can change these settings later.</p>
           <fieldset class="first-run__fieldset"><legend>Appearance</legend><div class="first-run__choices" role="group" aria-label="Appearance"><button type="button" class="btn-secondary" data-first-run-target="appearanceButton" data-appearance="auto" data-action="click->first-run#setAppearance" aria-pressed="true">Automatic</button><button type="button" class="btn-secondary" data-first-run-target="appearanceButton" data-appearance="light" data-action="click->first-run#setAppearance">Light</button><button type="button" class="btn-secondary" data-first-run-target="appearanceButton" data-appearance="dark" data-action="click->first-run#setAppearance">Dark</button></div></fieldset>
           <label class="first-run__range" for="first-run-text-size">Text size <input id="first-run-text-size" type="range" min="0.82" max="3.1" step="0.01" value="1" data-first-run-target="textSize" data-action="input->first-run#setTextSize" /></label>
-          <label class="first-run__toggle"><input type="checkbox" data-first-run-target="reduceMotion" data-action="change->first-run#setReduceMotion" /> Reduce motion</label>
+          <label class="first-run__toggle jin-checkbox"><input type="checkbox" data-first-run-target="reduceMotion" data-action="change->first-run#setReduceMotion" /><span class="jin-checkbox__mark" aria-hidden="true"></span><span>Reduce motion</span></label>
           <div class="first-run__actions"><button type="button" class="btn-secondary tap-target" data-action="click->first-run#previous">Back</button><button type="button" class="btn-primary tap-target" data-action="click->first-run#next">Review setup</button></div>
         </section>
 
@@ -1782,7 +1782,7 @@
           aria-label="Notification Center"
           aria-busy="false"
           data-controller="notifications"
-          data-action="jin:section-activated->notifications#activate click->notifications#handleClick"
+          data-action="jin:section-activated->notifications#activate jin:events-mutated@window->notifications#refresh click->notifications#handleClick"
           data-router-target="section"
           data-section-name="notifications"
         >
@@ -2148,6 +2148,14 @@
                 <button type="button" class="btn-secondary tap-target" hidden data-settings-target="notificationSettingsBtn" data-action="click->settings#openNotificationSettings">Open Notification Settings</button>
                 <button type="button" class="btn-secondary tap-target" data-settings-target="notificationTestBtn" data-action="click->settings#sendTestNotification" disabled>Send Test</button>
                 <button type="button" class="btn-secondary tap-target" data-settings-target="notificationCheckBtn" data-action="click->settings#checkNotificationStatus">Check Again</button>
+              </div>
+              <div class="notification-preference-row">
+                <label class="notification-preference-row__control jin-checkbox">
+                  <input type="checkbox" checked data-settings-target="invitationNotificationsToggle" data-action="change->settings#toggleInvitationNotifications" />
+                  <span class="jin-checkbox__mark" aria-hidden="true"></span>
+                  <span>Show calendar invitations in Jin</span>
+                </label>
+                <p class="text-footnote color-secondary">Show invitations in Notification Center and desktop alerts. Calendar sync and RSVP responses continue when this is off.</p>
               </div>
               <p class="notification-result jin-status-message" role="status" aria-live="polite" aria-atomic="true" data-settings-target="notificationResult"></p>
               <p class="settings-error jin-status-message hidden" data-state="error" role="alert" aria-live="assertive" data-settings-target="notificationError"></p>

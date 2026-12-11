@@ -34,6 +34,8 @@ function makeController(): any {
   controller.notificationCheckBtnTarget = document.createElement('button');
   controller.notificationResultTarget = document.createElement('p');
   controller.notificationErrorTarget = document.createElement('p');
+  controller.invitationNotificationsToggleTarget = document.createElement('input');
+  controller.invitationNotificationsToggleTarget.type = 'checkbox';
   controller.notificationOperationGeneration = 0;
   controller.notificationActiveOperations = 0;
   controller.notificationRefreshQueued = false;
@@ -67,6 +69,19 @@ beforeEach(() => {
 });
 
 describe('notification settings bridge and UI', () => {
+  it('rolls back the invitation preference when its durable save fails', async () => {
+    const controller = makeController();
+    controller.invitationNotificationsToggleTarget.checked = false;
+    mockInvoke.mockRejectedValueOnce(new Error('disk unavailable'));
+
+    await controller.toggleInvitationNotifications();
+
+    expect(mockInvoke).toHaveBeenCalledWith('set_invitation_notifications_enabled', { enabled: false });
+    expect(controller.invitationNotificationsToggleTarget.checked).toBe(true);
+    expect(controller.invitationNotificationsToggleTarget.disabled).toBe(false);
+    expect(controller.notificationErrorTarget.textContent).toContain('Could not update invitation notifications.');
+  });
+
   it('uses the four fixed, argument-free Tauri commands', async () => {
     mockInvoke.mockResolvedValue({});
     await notificationStatus();

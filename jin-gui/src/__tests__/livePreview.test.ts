@@ -714,7 +714,7 @@ describe('List bullet + task-checkbox widget gates (LPL-1 / LPL-2 / LPL-3)', () 
     expect(el.getAttribute('aria-checked')).toBe('false');
     expect(el.getAttribute('aria-label')).toBe('Mark task complete');
     expect(el.tabIndex).toBe(0);
-    expect(el.className).toBe('cm-task-glyph');
+    expect(el.className).toBe('cm-task-glyph jin-checkbox__mark');
   });
 
   it('G-LP-NO-INNERHTML(ext): checked CheckboxWidget exposes state without a font glyph', () => {

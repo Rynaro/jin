@@ -109,7 +109,7 @@ export class CheckboxWidget extends WidgetType {
 
   toDOM(): HTMLElement {
     const span = document.createElement('span');
-    span.className = 'cm-task-glyph' + (this.checked ? ' cm-task-glyph--checked' : '');
+    span.className = 'cm-task-glyph jin-checkbox__mark' + (this.checked ? ' cm-task-glyph--checked' : '');
     span.setAttribute('role', 'checkbox');
     span.setAttribute('aria-checked', this.checked ? 'true' : 'false');
     span.setAttribute('aria-label', this.checked ? 'Mark task incomplete' : 'Mark task complete');

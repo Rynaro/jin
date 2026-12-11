@@ -5,6 +5,7 @@
 
 import type { EventAttendeeDto, EventConferenceDataDto } from '../../types/dto';
 import type { JinColor } from '../ui/color_picker';
+import { createJinCheckbox } from '../ui/checkbox';
 import { applyCalendarColor } from '../calendar/colors';
 import {
   dirtyFields,
@@ -404,8 +405,8 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
   endTime.className = 'form-input';
   endTime.value = draft.temporal.end_time;
   endTime.dataset.companionFocus = 'composer-end-time';
-  const allDay = document.createElement('input');
-  allDay.type = 'checkbox';
+  const allDayControl = createJinCheckbox(eventMessage('allDay', locale), 'event-composer__all-day');
+  const allDay = allDayControl.input;
   allDay.checked = draft.temporal.is_all_day;
   const timezone = document.createElement('input');
   timezone.type = 'text';
@@ -436,15 +437,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
 
   const temporal = document.createElement('div');
   temporal.className = 'event-composer__temporal';
-  const allDayLabel = document.createElement('label');
-  allDayLabel.className = 'jin-checkbox event-composer__all-day';
-  allDayLabel.appendChild(allDay);
-  const checkMark = document.createElement('span');
-  checkMark.className = 'jin-checkbox__mark';
-  checkMark.setAttribute('aria-hidden', 'true');
-  allDayLabel.appendChild(checkMark);
-  allDayLabel.appendChild(document.createTextNode(eventMessage('allDay', locale)));
-  temporal.appendChild(allDayLabel);
+  temporal.appendChild(allDayControl.element);
   const timeRow = (label: string, date: HTMLInputElement, time: HTMLInputElement, dateLabel: string, timeLabel: string, id: string): HTMLElement => {
     const row = document.createElement('div');
     row.className = 'event-composer__time-row';

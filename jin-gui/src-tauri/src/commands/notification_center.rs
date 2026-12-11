@@ -33,6 +33,26 @@ pub struct DismissNotificationItemInput {
     pub expected_version: u64,
 }
 
+#[tauri::command]
+pub fn invitation_notifications_enabled(
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, NotificationCommandError> {
+    Ok(jin_core::Config::load(&state.root)
+        .map_err(NotificationCommandError::from_jin)?
+        .invitation_notifications_enabled)
+}
+
+#[tauri::command]
+pub fn set_invitation_notifications_enabled(
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), NotificationCommandError> {
+    let mut config =
+        jin_core::Config::load(&state.root).map_err(NotificationCommandError::from_jin)?;
+    config.invitation_notifications_enabled = enabled;
+    config.save().map_err(NotificationCommandError::from_jin)
+}
+
 fn open(root: &Path) -> Result<NotificationCenter, NotificationCommandError> {
     let config = jin_core::Config::load(root).map_err(NotificationCommandError::from_jin)?;
     NotificationCenter::open(&config.notification_center_path())
@@ -44,7 +64,10 @@ pub fn list_notification_items_fn(
     input: NotificationListRequest,
     now: DateTime<Utc>,
 ) -> Result<NotificationCenterPage, NotificationCommandError> {
-    open(root)?.list(&input, now)
+    let config = jin_core::Config::load(root).map_err(NotificationCommandError::from_jin)?;
+    NotificationCenter::open(&config.notification_center_path())
+        .map_err(NotificationCommandError::from_jin)?
+        .list_with_invitation_visibility(&input, now, config.invitation_notifications_enabled)
 }
 
 pub fn get_notification_item_fn(
@@ -60,8 +83,10 @@ pub fn notification_center_summary_fn(
     root: &Path,
     now: DateTime<Utc>,
 ) -> Result<NotificationCenterSummary, NotificationCommandError> {
-    open(root)?
-        .summary(now)
+    let config = jin_core::Config::load(root).map_err(NotificationCommandError::from_jin)?;
+    NotificationCenter::open(&config.notification_center_path())
+        .map_err(NotificationCommandError::from_jin)?
+        .summary_with_invitation_visibility(now, config.invitation_notifications_enabled)
         .map_err(NotificationCommandError::from_jin)
 }
 

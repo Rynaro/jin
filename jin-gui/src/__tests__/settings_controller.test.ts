@@ -304,6 +304,28 @@ describe('settings pane navigation', () => {
     expect(Array.from(list.querySelectorAll('button')).some(button => button.textContent === 'Reconnect on this device')).toBe(true);
   });
 
+  it('renders Google calendar enablement with the shared native checkbox', () => {
+    const list = document.createElement('div');
+    const renderGoogleAccounts = (SettingsController.prototype as unknown as {
+      renderGoogleAccounts(accounts: GoogleAccountDto[]): void;
+    }).renderGoogleAccounts;
+    const account: GoogleAccountDto = {
+      id: 'work', alias: 'Work', principal: 'work@example.com', state: 'connected', auth_generation: 1,
+      calendars: [{
+        account_id: 'work', calendar_id: 'team', name: 'Team', primary: false,
+        access_role: 'reader', writable: false, enabled: true, available: true,
+        route_generation: 1, allowed_conference_solution_types: [],
+      }],
+    };
+
+    renderGoogleAccounts.call({ hasGoogleAccountsListTarget: true, googleAccountsListTarget: list, colorPickers: new Map() }, [account]);
+
+    const control = list.querySelector<HTMLLabelElement>('.settings-calendar-row__toggle.jin-checkbox')!;
+    expect(control.querySelector('input[type="checkbox"]')?.checked).toBe(true);
+    expect(control.querySelector('.jin-checkbox__mark[aria-hidden="true"]')).not.toBeNull();
+    expect(control.textContent).toContain('Team · reader');
+  });
+
   it('restores notification action focus while Notifications remains selected', () => {
     const pane = document.createElement('section');
     pane.dataset.settingsPaneKey = 'notifications';

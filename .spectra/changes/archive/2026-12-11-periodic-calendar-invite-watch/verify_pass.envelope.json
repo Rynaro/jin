@@ -1,0 +1,24 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "orchestrator"
+  },
+  "performative": "INFORM",
+  "objective": "INFORM(verify_pass) Independent review found no remaining blockers for periodic calendar invitation watches.",
+  "context_delta": {
+    "acceptance_checks": [
+      "PCW-01",
+      "PCW-02",
+      "PCW-03",
+      "PCW-04"
+    ],
+    "change_id": "periodic-calendar-invite-watch",
+    "fresh_context": true,
+    "intent": "verify_pass",
+    "summary": "VIGIL traced the startup and retry schedule, inbound-only account pulls, cancellation index rebuild and UI delivery. All four acceptance checks passed review. Slow sequential provider requests may extend the interval.",
+    "verdict": "pass"
+  }
+}

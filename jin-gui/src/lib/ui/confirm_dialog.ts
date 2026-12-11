@@ -23,6 +23,7 @@
  */
 
 import { JinModal, type JinModalOpts } from './modal';
+import { createJinCheckbox } from './checkbox';
 
 // ── Options ───────────────────────────────────────────────────────────────────
 
@@ -151,15 +152,9 @@ export class ConfirmDialog extends JinModal {
       body.appendChild(group);
     }
     if (opts.checkboxLabel) {
-      const label = document.createElement('label');
-      label.className = 'confirm-dialog__checkbox';
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
+      const control = createJinCheckbox(opts.checkboxLabel, 'confirm-dialog__checkbox');
+      const { element: label, input: checkbox } = control;
       checkbox.checked = false;
-      const copy = document.createElement('span');
-      copy.textContent = opts.checkboxLabel;
-      label.appendChild(checkbox);
-      label.appendChild(copy);
       body.appendChild(label);
       this._checkbox = checkbox;
       checkbox.addEventListener('change', () => opts.onCheckboxChange?.(checkbox.checked));

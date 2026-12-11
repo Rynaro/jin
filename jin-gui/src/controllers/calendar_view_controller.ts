@@ -41,6 +41,7 @@ import type {
 } from '../types/dto';
 import { initIcons } from '../lib/icons';
 import { beginMovementSelection } from '../lib/ui/movement';
+import { createJinCheckbox } from '../lib/ui/checkbox';
 import { eventMessage, eventMessageFormat, resolveEventLocale } from '../lib/events/locale';
 import { isGoogleWorkingLocation } from '../lib/events/transform';
 import {
@@ -216,6 +217,7 @@ export default class CalendarViewController extends Controller {
   /** Bumps whenever Settings receives newer Google calendar discovery. */
   private filterAccountsRevision = 0;
   private googleInitialPullUnlisten: UnlistenFn | null = null;
+  private calendarWatchUnlisten: UnlistenFn | null = null;
   private googleInitialPullSubscriptionGeneration = 0;
   private initialPullRefreshQueued = false;
   private calendarLoadQueued = false;
@@ -265,6 +267,7 @@ export default class CalendarViewController extends Controller {
     window.addEventListener('jin:google-accounts-loaded', this.handleGoogleAccountsLoaded);
     window.addEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChanged);
     void this.subscribeToGoogleInitialPulls();
+    void this.subscribeToCalendarWatch();
     this.queueCalendarLoad();
   }
 
@@ -280,6 +283,8 @@ export default class CalendarViewController extends Controller {
     window.removeEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChanged);
     this.googleInitialPullUnlisten?.();
     this.googleInitialPullUnlisten = null;
+    this.calendarWatchUnlisten?.();
+    this.calendarWatchUnlisten = null;
     this.initialPullRefreshQueued = false;
     this.calendarLoadQueued = false;
     this.workspaceObserver?.disconnect();
@@ -343,6 +348,26 @@ export default class CalendarViewController extends Controller {
       return;
     }
     this.googleInitialPullUnlisten = unlisten;
+  }
+
+  /** A native inbound-only watch changed persisted calendar data. */
+  private async subscribeToCalendarWatch(): Promise<void> {
+    const generation = this.googleInitialPullSubscriptionGeneration;
+    let unlisten: UnlistenFn;
+    try {
+      unlisten = await listen('jin:calendar-inbound-changed', () => {
+        window.dispatchEvent(new CustomEvent('jin:events-mutated', {
+          detail: { source: 'calendar-watch' },
+        }));
+      });
+    } catch {
+      return;
+    }
+    if (!this.connected || generation !== this.googleInitialPullSubscriptionGeneration) {
+      unlisten();
+      return;
+    }
+    this.calendarWatchUnlisten = unlisten;
   }
 
   private queueInitialPullRefresh(): void {
@@ -1056,11 +1081,8 @@ export default class CalendarViewController extends Controller {
     list.setAttribute('aria-label', eventMessage('calendarsFilter'));
 
     for (const identity of identities) {
-      const row = document.createElement('label');
-      row.className = 'form-label jin-checkbox calendar-filter__row';
-
-      const input = document.createElement('input');
-      input.type = 'checkbox';
+      const control = createJinCheckbox('', 'form-label calendar-filter__row');
+      const { element: row, input, text: identityText } = control;
       input.checked = isCalendarVisible(identity.key, this.visibilityMap);
       input.dataset.calendarKey = identity.key;
       input.addEventListener('change', () => {
@@ -1068,10 +1090,6 @@ export default class CalendarViewController extends Controller {
         this.visibilityMap = setCalendarVisible(identity.key, input.checked);
         this.applyScheduleVisibilityChange();
       });
-
-      const mark = document.createElement('span');
-      mark.className = 'jin-checkbox__mark';
-      mark.setAttribute('aria-hidden', 'true');
 
       const swatch = document.createElement('span');
       swatch.className = 'calendar-filter__swatch';
@@ -1083,7 +1101,6 @@ export default class CalendarViewController extends Controller {
         : identity.label;
       input.setAttribute('aria-label', identityLabel);
 
-      const identityText = document.createElement('span');
       identityText.className = 'calendar-filter__identity';
 
       const name = document.createElement('span');
@@ -1098,7 +1115,7 @@ export default class CalendarViewController extends Controller {
         identityText.appendChild(account);
       }
 
-      row.append(input, mark, swatch, identityText);
+      row.insertBefore(swatch, identityText);
       list.appendChild(row);
     }
 
