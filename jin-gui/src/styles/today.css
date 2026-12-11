@@ -584,12 +584,13 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
   align-items: center;
   gap: var(--space-half);
   min-inline-size: 0;
-  padding: 0;
-  border-radius: var(--radius-sm);
+  padding: 2px var(--space-1);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-md);
   font-size: var(--text-caption1-size);
-  font-weight: 400;
+  font-weight: 500;
   line-height: var(--text-caption1-line);
-  background-color: transparent;
+  background-color: var(--fill-tertiary);
   color: var(--label-secondary);
   flex: 0 1 auto;
   white-space: normal;
@@ -601,6 +602,14 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
   overflow-wrap: anywhere;
 }
 
+.today-event-row__calendar-swatch {
+  flex: 0 0 auto;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--calendar-color-value, var(--accent));
+}
+
 .today-event-row__source-badge svg,
 .today-event-row__source-icon svg {
   width: 10px;
@@ -608,16 +617,23 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
   stroke-width: 2;
 }
 
-/* Supplementary color tint per source (text label + icon remain primary) */
+/* Provider text is neutral. Calendar membership gets one small semantic swatch. */
 .today-event-row__source-badge[data-source="jin"] {
-  background-color: transparent;
   color: var(--label-secondary);
 }
 
 .today-event-row__source-badge[data-source="google"] {
-  background-color: var(--fill-secondary);
-  color: var(--system-green);
+  color: var(--label-secondary);
 }
+
+.today-event-row__calendar-swatch[data-calendar-color='accent'] { --calendar-color-value: var(--accent); }
+.today-event-row__calendar-swatch[data-calendar-color='sky'] { --calendar-color-value: var(--system-teal); }
+.today-event-row__calendar-swatch[data-calendar-color='danger'] { --calendar-color-value: var(--system-red); }
+.today-event-row__calendar-swatch[data-calendar-color='warning'] { --calendar-color-value: var(--system-yellow); }
+.today-event-row__calendar-swatch[data-calendar-color='success'] { --calendar-color-value: var(--system-green); }
+.today-event-row__calendar-swatch[data-calendar-color='purple'] { --calendar-color-value: var(--system-purple); }
+.today-event-row__calendar-swatch[data-calendar-color='pink'] { --calendar-color-value: var(--system-pink); }
+.today-event-row__calendar-swatch[data-calendar-color='orange'] { --calendar-color-value: var(--system-orange); }
 
 /* ── Recurring badge ─────────────────────────────────────────────────────── */
 
@@ -626,12 +642,13 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
   align-items: center;
   gap: var(--space-half);
   padding: 2px var(--space-1);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   font-size: var(--text-caption1-size);
   font-weight: 600;
   line-height: var(--text-caption1-line);
-  background-color: var(--fill-tertiary);
-  color: var(--label-tertiary);
+  background-color: var(--fill-secondary);
+  color: var(--label-secondary);
   flex-shrink: 0;
 }
 

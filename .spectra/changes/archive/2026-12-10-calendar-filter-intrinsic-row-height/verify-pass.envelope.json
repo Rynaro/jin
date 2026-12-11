@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "atlas"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: multiline Calendar filter label contains primary and secondary text in its full-row highlight",
+  "context_delta": {
+    "evidence": [
+      "Native Jin release on Calendar: a wrapped calendar label and its account alias had keyboard focus, with its full 68px outline enclosing both name lines before the next row.",
+      "System WKWebView with production CSS at 180 → 188 → 180px produced row heights of 68 → 48 → 68px; marks aligned with the first line and neighboring rows stayed separate. At 1.6× text the wrapped row grew to 101.59px.",
+      "75 focused GUI tests and 12 projection tests passed, CSS lint passed, native build and signature verification succeeded."
+    ],
+    "fresh_context": false,
+    "limits": "The original intermittent clipping was visible in the owner’s screenshot. Isolated baseline trials did not identify its exact trigger.",
+    "transcript_access": "inherited"
+  }
+}

@@ -186,6 +186,428 @@ fn google_occurrence(id: &str, title: &str, original: &str) -> serde_json::Value
     event
 }
 
+fn google_working_location(mut event: serde_json::Value) -> serde_json::Value {
+    event["eventType"] = serde_json::json!("workingLocation");
+    event["workingLocationProperties"] = serde_json::json!({"type": "homeOffice"});
+    event
+}
+
+#[test]
+fn legacy_cursor_reclassifies_unchanged_google_working_locations_without_writes() {
+    let (tmp, config, target) = configured_root();
+    let destination =
+        SyncDestination::google(target.account_id.as_str(), target.calendar_id.clone());
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+    let account = config.google_registry.account(&target.account_id).unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.calendar_id == target.calendar_id)
+        .unwrap();
+
+    // This models an on-disk projection produced before `eventType` was
+    // persisted. The remote etags stay unchanged through the upgrade.
+    let mut legacy_master = google_event("remote-master", "Home");
+    legacy_master["recurrence"] = serde_json::json!(["RRULE:FREQ=WEEKLY"]);
+    let legacy_occurrence = google_occurrence("remote-occurrence", "Home", "2026-08-20T10:00:00Z");
+    let ordinary_home = google_event("ordinary-home", "Home");
+    let bootstrap = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({
+                "items": [legacy_master.clone(), ordinary_home.clone()],
+                "nextSyncToken": "legacy-cursor"
+            }),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [legacy_occurrence.clone()]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &bootstrap,
+    )
+    .unwrap();
+    assert!(state::working_location_backfill_completed(&conn, &destination).unwrap());
+
+    let master = state::get_scoped_entry_by_remote_id(
+        &conn,
+        &destination,
+        "remote-master",
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+    let occurrence = state::get_scoped_entry_by_remote_id(
+        &conn,
+        &destination,
+        "remote-occurrence",
+        "2026-08-20T10:00:00+00:00@UTC",
+    )
+    .unwrap()
+    .unwrap();
+    let ordinary = state::get_scoped_entry_by_remote_id(
+        &conn,
+        &destination,
+        "ordinary-home",
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+
+    // A real pre-upgrade destination has a cursor but no completion marker.
+    conn.execute(
+        "DELETE FROM working_location_backfill_v1
+         WHERE provider=?1 AND account_id=?2 AND calendar_id=?3",
+        rusqlite::params![
+            destination.provider,
+            destination.account_id,
+            destination.calendar_id
+        ],
+    )
+    .unwrap();
+
+    let upgraded_master = google_working_location(legacy_master);
+    let upgraded_occurrence = google_working_location(legacy_occurrence);
+    let upgrade = RecordingHttp::new(vec![
+        // The ordinary incremental stream cannot see unchanged legacy rows.
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [], "nextSyncToken": "post-upgrade-cursor"}),
+            etag: None,
+        }),
+        // The narrow typed scan upgrades the unexpanded resource.
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [upgraded_master]}),
+            etag: None,
+        }),
+        // The normal occurrence snapshot upgrades materialized instances.
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [upgraded_occurrence]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &upgrade,
+    )
+    .unwrap();
+
+    assert!(state::working_location_backfill_completed(&conn, &destination).unwrap());
+    let master_after =
+        jin_core::ops::events::get_event(&config.events_dir(), &master.jin_id).unwrap();
+    let occurrence_after =
+        jin_core::ops::events::get_event(&config.events_dir(), &occurrence.jin_id).unwrap();
+    let ordinary_after =
+        jin_core::ops::events::get_event(&config.events_dir(), &ordinary.jin_id).unwrap();
+    assert_eq!(master_after.id(), master.jin_id);
+    assert_eq!(occurrence_after.id(), occurrence.jin_id);
+    assert_eq!(
+        master_after.frontmatter.event_type.as_deref(),
+        Some("workingLocation")
+    );
+    assert_eq!(
+        occurrence_after.frontmatter.event_type.as_deref(),
+        Some("workingLocation")
+    );
+    assert_eq!(ordinary_after.frontmatter.event_type, None);
+
+    // Calendar retains the classification, while the Today projection omits
+    // status events but leaves an ordinary event named Home intact.
+    jin_core::ops::api::refresh(tmp.path()).unwrap();
+    let calendar_events = jin_core::ops::api::list_events(tmp.path(), false).unwrap();
+    assert!(calendar_events.iter().any(|event| {
+        event.id == occurrence.jin_id
+            && event.title == "Home"
+            && event.event_type.as_deref() == Some("workingLocation")
+    }));
+    assert!(calendar_events.iter().any(|event| {
+        event.id == ordinary.jin_id && event.title == "Home" && event.event_type.is_none()
+    }));
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 8, 20).unwrap();
+    let today = jin_core::ops::api::today_projection_for_date(tmp.path(), Some(date)).unwrap();
+    assert!(today
+        .agenda
+        .timed_events
+        .iter()
+        .all(|event| event.id != occurrence.jin_id && event.id != master.jin_id));
+    assert!(today
+        .agenda
+        .timed_events
+        .iter()
+        .any(|event| event.id == ordinary.jin_id && event.title == "Home"));
+
+    let urls = upgrade.urls();
+    assert!(urls
+        .iter()
+        .any(|url| url.contains("eventTypes=workingLocation")));
+    assert!(urls.iter().all(|url| !url.contains("sendUpdates=")));
+}
+
+#[test]
+fn working_location_backfill_retries_after_a_partial_typed_scan_without_partial_upgrade() {
+    let (tmp, config, target) = configured_root();
+    let destination =
+        SyncDestination::google(target.account_id.as_str(), target.calendar_id.clone());
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+    let account = config.google_registry.account(&target.account_id).unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.calendar_id == target.calendar_id)
+        .unwrap();
+    let legacy = google_event("remote-home", "Home");
+
+    let bootstrap = RecordingHttp::new(vec![Ok(HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items": [legacy.clone()], "nextSyncToken": "legacy-cursor"}),
+        etag: None,
+    })]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &bootstrap,
+    )
+    .unwrap();
+    let entry = state::get_scoped_entry_by_remote_id(
+        &conn,
+        &destination,
+        "remote-home",
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+    conn.execute(
+        "DELETE FROM working_location_backfill_v1
+         WHERE provider=?1 AND account_id=?2 AND calendar_id=?3",
+        rusqlite::params![
+            destination.provider,
+            destination.account_id,
+            destination.calendar_id
+        ],
+    )
+    .unwrap();
+
+    let failed = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [], "nextSyncToken": "cursor-after-failure"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({
+                "items": [google_working_location(legacy.clone())],
+                "nextPageToken": "typed-page-2"
+            }),
+            etag: None,
+        }),
+        Err(jin_core::JinError::Offline(
+            "typed scan interrupted".to_string(),
+        )),
+    ]);
+    assert!(jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &failed,
+    )
+    .is_err());
+    assert!(!state::working_location_backfill_completed(&conn, &destination).unwrap());
+    assert_eq!(
+        jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id)
+            .unwrap()
+            .frontmatter
+            .event_type,
+        None,
+        "no file may be partially upgraded before every typed page arrives"
+    );
+
+    let retry = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [], "nextSyncToken": "cursor-after-retry"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [google_working_location(legacy)]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &retry,
+    )
+    .unwrap();
+    assert!(state::working_location_backfill_completed(&conn, &destination).unwrap());
+    let upgraded = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    assert_eq!(upgraded.id(), entry.jin_id);
+    assert_eq!(
+        upgraded.frontmatter.event_type.as_deref(),
+        Some("workingLocation")
+    );
+    assert!(retry
+        .urls()
+        .iter()
+        .any(|url| url.contains("eventTypes=workingLocation")));
+}
+
+#[test]
+fn working_location_backfill_defers_dirty_pending_canonical_until_delivery_completes() {
+    let (tmp, config, target) = configured_root();
+    let destination =
+        SyncDestination::google(target.account_id.as_str(), target.calendar_id.clone());
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+    let account = config.google_registry.account(&target.account_id).unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.calendar_id == target.calendar_id)
+        .unwrap();
+    let legacy = google_event("remote-home", "Home");
+    let bootstrap = RecordingHttp::new(vec![Ok(HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items": [legacy.clone()], "nextSyncToken": "legacy-cursor"}),
+        etag: None,
+    })]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &bootstrap,
+    )
+    .unwrap();
+    let entry = state::get_scoped_entry_by_remote_id(
+        &conn,
+        &destination,
+        "remote-home",
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+    conn.execute(
+        "DELETE FROM working_location_backfill_v1
+         WHERE provider=?1 AND account_id=?2 AND calendar_id=?3",
+        rusqlite::params![
+            destination.provider,
+            destination.account_id,
+            destination.calendar_id
+        ],
+    )
+    .unwrap();
+
+    let mut local = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    local.frontmatter.title = "Locally edited Home".to_string();
+    jin_core::store::fs::write_event(&config.events_dir(), &local).unwrap();
+    let canonical_path = config.events_dir().join(format!("{}.md", entry.jin_id));
+    let canonical_before = std::fs::read(&canonical_path).unwrap();
+    let mut pending = operation(destination.clone(), "pending-local-home");
+    pending.jin_id = entry.jin_id.clone();
+    pending.google_event_id = entry.google_event_id.clone();
+    pending.recurrence_key = entry.recurrence_key.clone();
+    pending.auth_generation = account.auth_generation;
+    pending.route_generation = calendar.route_generation;
+    state::enqueue_outbox(&conn, &pending).unwrap();
+
+    let deferred = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [], "nextSyncToken": "cursor-after-defer"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [google_working_location(legacy.clone())]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &deferred,
+    )
+    .unwrap();
+    assert!(!state::working_location_backfill_completed(&conn, &destination).unwrap());
+    assert_eq!(std::fs::read(&canonical_path).unwrap(), canonical_before);
+    assert_eq!(
+        state::get_route_outbox_operation(&conn, &destination, "pending-local-home")
+            .unwrap()
+            .unwrap()
+            .state,
+        "pending"
+    );
+
+    state::complete_outbox_operation(&conn, &destination, "pending-local-home").unwrap();
+    jin_core::google::route_ownership::stamp_clean(&config.events_dir(), &entry.jin_id).unwrap();
+    let eligible = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [], "nextSyncToken": "cursor-after-delivery"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items": [google_working_location(legacy)]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &eligible,
+    )
+    .unwrap();
+    let upgraded = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    assert_eq!(upgraded.frontmatter.title, "Locally edited Home");
+    assert_eq!(
+        upgraded.frontmatter.event_type.as_deref(),
+        Some("workingLocation")
+    );
+    assert!(state::working_location_backfill_completed(&conn, &destination).unwrap());
+}
+
 fn operation(destination: SyncDestination, operation_id: &str) -> OutboxOperation {
     OutboxOperation {
         operation_id: operation_id.to_string(),

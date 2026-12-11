@@ -103,6 +103,7 @@ pub(crate) struct EventRow {
     pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) status: String,
+    pub(crate) event_type: Option<String>,
     pub(crate) start: String,
     pub(crate) end_time: String,
     pub(crate) is_all_day: bool,
@@ -690,7 +691,7 @@ mod capture_review_tests {
 
 /// Build the SELECT column list for events — shared by list and get.
 const EVENT_COLS: &str =
-    "id, title, status, start, end_time, is_all_day, start_tzid, end_tzid, floating, ical_uid,
+    "id, title, status, event_type, start, end_time, is_all_day, start_tzid, end_tzid, floating, ical_uid,
      created, updated, source, authority, derived_from, recurrence_unexpanded, file_path";
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
@@ -698,20 +699,21 @@ fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
         id: row.get(0)?,
         title: row.get(1)?,
         status: row.get(2)?,
-        start: row.get(3)?,
-        end_time: row.get(4)?,
-        is_all_day: row.get::<_, i32>(5)? != 0,
-        start_tzid: row.get(6)?,
-        end_tzid: row.get(7)?,
-        floating: row.get::<_, i32>(8)? != 0,
-        ical_uid: row.get(9)?,
-        created: row.get(10)?,
-        updated: row.get(11)?,
-        source: row.get(12)?,
-        authority: row.get(13)?,
-        derived_from: row.get(14)?,
-        recurrence_unexpanded: row.get::<_, i32>(15)? != 0,
-        file_path: row.get(16)?,
+        event_type: row.get(3)?,
+        start: row.get(4)?,
+        end_time: row.get(5)?,
+        is_all_day: row.get::<_, i32>(6)? != 0,
+        start_tzid: row.get(7)?,
+        end_tzid: row.get(8)?,
+        floating: row.get::<_, i32>(9)? != 0,
+        ical_uid: row.get(10)?,
+        created: row.get(11)?,
+        updated: row.get(12)?,
+        source: row.get(13)?,
+        authority: row.get(14)?,
+        derived_from: row.get(15)?,
+        recurrence_unexpanded: row.get::<_, i32>(16)? != 0,
+        file_path: row.get(17)?,
     })
 }
 

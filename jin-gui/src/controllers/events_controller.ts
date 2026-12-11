@@ -42,7 +42,7 @@ import {
   type EventsTemplates,
   renderEventDetail,
 } from '../lib/events/render';
-import type { InvitationResponseChoice } from '../lib/events/invitation';
+import { invitationResponseFeedback, type InvitationResponseChoice } from '../lib/events/invitation';
 import { initIcons } from '../lib/icons';
 import { ConfirmDialog } from '../lib/ui/confirm_dialog';
 import { eventMessage, resolveEventLocale } from '../lib/events/locale';
@@ -57,6 +57,27 @@ import {
 import { EventCompanion, type CompanionSaveResult } from '../lib/ui/companion';
 import type { SupportedRecurrenceScope } from '../lib/events/recurrence_scope';
 import { createEventRemovalDialog } from '../lib/events/removal';
+
+function invitationResponseStatus(detail: EventDetailDto): { message: string; tone: 'pending' | 'success' | 'error' } {
+  const invitation = detail.capabilities.collaboration?.invitation;
+  if (!invitation) return { message: 'Google response state was updated.', tone: 'error' };
+  const response = invitation.provider_response === 'accepted' ? 'Accepted'
+    : invitation.provider_response === 'tentative' ? 'Maybe'
+      : invitation.provider_response === 'declined' ? 'Declined' : null;
+  if (invitation.state === 'confirmed' && response) return { message: `Google confirmed: ${response}.`, tone: 'success' };
+  if ((invitation.state === 'queued' || invitation.state === 'sending') && invitation.requested_response) {
+    return { message: 'Response is pending Google confirmation.', tone: 'pending' };
+  }
+  return { message: 'Google has not confirmed your response yet.', tone: 'error' };
+}
+
+function invitationResponseErrorMessage(error: unknown): string {
+  if (isJinErrorDto(error)) return error.message || 'Response needs review.';
+  if (error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string') {
+    return (error as { message: string }).message || 'Response needs review.';
+  }
+  return 'Could not send your response.';
+}
 
 export default class EventsController extends Controller {
   // ── Targets ───────────────────────────────────────────────────────────────
@@ -239,21 +260,53 @@ export default class EventsController extends Controller {
     if (!invitation || !invitation.can_respond) return;
     const allControls = this.detailContentTarget.querySelectorAll<HTMLButtonElement>('[data-response]');
     const submit = async (scope: 'this_occurrence' | 'entire_series' | null): Promise<void> => {
+      allControls.forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.response === choice));
+      });
       allControls.forEach(button => { button.disabled = true; });
+      const group = this.detailContentTarget.querySelector<HTMLElement>('[aria-label="Invitation response"]');
+      group?.setAttribute('aria-busy', 'true');
+      const state = this.detailContentTarget.querySelector<HTMLElement>('.invitation-response__state');
+      const sendingMessage = choice === 'allow'
+        ? 'Sending your acceptance to Google Calendar…'
+        : choice === 'maybe'
+          ? 'Sending your Maybe response to Google Calendar…'
+          : 'Sending your decline to Google Calendar…';
+      if (state) {
+        state.textContent = sendingMessage;
+        state.dataset.responseState = 'sending';
+        state.closest<HTMLElement>('.invitation-response')?.setAttribute('data-response-state', 'sending');
+      }
+      this.showOperationStatus(sendingMessage, 'pending');
       try {
-        await respondCalendarInvitation({
+        const response = await respondCalendarInvitation({
           item_id: invitation.action_ref.notification_item_id,
           expected_item_version: invitation.action_ref.expected_item_version,
           operation_id: newOperationId('calendar-rsvp'),
           response: choice,
           recurrence_scope: scope,
         });
-        await this.loadDetail(detail.event.id);
-        this.dispatch('events-mutated', { prefix: 'jin', bubbles: true });
-        this.showOperationStatus('Response queued.');
+        // Calendar peers refresh from this mutation while this detail retains
+        // its just-settled cue through the background detail refresh below.
+        this.dispatch('events-mutated', { detail: { source: 'events' }, prefix: 'jin', bubbles: true });
+        if (this.currentDetail?.event.id !== detail.event.id) return;
+        const feedback = invitationResponseFeedback(response, choice);
+        this.showOperationStatus(feedback.message, feedback.tone);
+        await this.loadDetail(detail.event.id, undefined, true);
+        // The detail may have changed while the provider request was in flight.
+        // Never put the old event's result onto whichever event is now open.
+        if (this.currentDetail?.event.id !== detail.event.id) return;
+        const renderedFeedback = invitationResponseStatus(this.currentDetail);
+        this.showOperationStatus(
+          renderedFeedback.message,
+          renderedFeedback.tone,
+          feedback.animate && renderedFeedback.tone === 'success',
+        );
       } catch (error: unknown) {
-        this.showOperationStatus(isJinErrorDto(error) ? error.message || 'Response needs review.' : 'Could not queue your response.');
-        allControls.forEach(button => { button.disabled = false; });
+        if (this.currentDetail?.event.id !== detail.event.id) return;
+        await this.loadDetail(detail.event.id, undefined, true);
+        if (this.currentDetail?.event.id !== detail.event.id) return;
+        this.showOperationStatus(invitationResponseErrorMessage(error), 'error');
       }
     };
     if (invitation.recurrence_scopes.length > 1) {
@@ -485,11 +538,25 @@ export default class EventsController extends Controller {
     this.removalDialog.open();
   }
 
-  private showOperationStatus(message: string): void {
+  private showOperationStatus(
+    message: string,
+    tone: 'neutral' | 'pending' | 'success' | 'error' = 'neutral',
+    animate = false,
+  ): void {
     const status = this.detailContentTarget.querySelector<HTMLElement>('.event-detail__operation-status');
     if (!status) return;
     status.textContent = message;
     status.classList.remove('hidden');
+    status.dataset.feedbackTone = tone;
+    status.dataset.state = tone;
+    if (!animate) {
+      status.classList.remove('jin-action-feedback--arrived');
+      return;
+    }
+    status.classList.remove('jin-action-feedback--arrived');
+    void status.offsetWidth;
+    status.classList.add('jin-action-feedback--arrived');
+    window.setTimeout(() => status.classList.remove('jin-action-feedback--arrived'), 320);
   }
 
 

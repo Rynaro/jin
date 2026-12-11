@@ -1,0 +1,26 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: scoped schedule hiding and restoration work in Today and Calendar. Native and browser checks cover a single event, source calendar, focus and counts, and revised metadata.",
+  "context_delta": {
+    "evidence": [
+      ".artifacts/playwright-mcp/personal-schedule-today-badges-390-final.png",
+      ".artifacts/playwright-mcp/personal-schedule-calendar-day-390.png",
+      ".artifacts/playwright-mcp/personal-schedule-keyboard-hide.yml",
+      ".artifacts/playwright-mcp/personal-schedule-calendar-august.yml",
+      ".artifacts/playwright-mcp/personal-schedule-today-forced-colors-390.png",
+      ".artifacts/storage/personal-schedule-workspace.log",
+      ".artifacts/storage/personal-schedule-final-agenda.log",
+      ".artifacts/storage/personal-schedule-calendar-projection.log",
+      ".artifacts/storage/personal-schedule-clippy.log"
+    ],
+    "fresh_context": false,
+    "transcript_access": "inherited"
+  }
+}

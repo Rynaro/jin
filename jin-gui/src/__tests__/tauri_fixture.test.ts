@@ -264,8 +264,8 @@ describe('deterministic Tauri visual-QA fixture', () => {
       },
     }) as Record<string, unknown>;
     expect(responded).toMatchObject({
-      status: 'action_pending', requested_action: 'allow', action_state: 'queued',
-      provider_response_status: 'needsAction',
+      status: 'acted', requested_action: 'allow', action_state: 'succeeded',
+      provider_response_status: 'accepted',
     });
 
     await expect(bridge.invoke('set_notification_read', {
@@ -318,6 +318,21 @@ describe('deterministic Tauri visual-QA fixture', () => {
     expect(projection.flexible_tasks).toEqual([]);
     expect(projection.active_events).toEqual([]);
     expect(projection.next_event).toBeNull();
+  });
+
+  it('applies personal Today visibility input without changing the fixture source data', async () => {
+    const bridge = loadFixture({ today: 'sparse' });
+    const hidden = await bridge.invoke('today_projection', {
+      date: '2026-08-20',
+      visibility: {
+        hidden_event_ids: ['e8'],
+        hidden_calendars: [],
+      },
+    }) as Record<string, any>;
+    expect(hidden.agenda.timed_events).toEqual([]);
+
+    const restored = await bridge.invoke('today_projection', { date: '2026-08-20' }) as Record<string, any>;
+    expect(restored.agenda.timed_events.map((event: Record<string, unknown>) => event.id)).toEqual(['e8']);
   });
 
   it('supports dense Calendar and Today scenarios without changing their defaults', async () => {

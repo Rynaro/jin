@@ -96,6 +96,33 @@
 .jin-status-message[data-state='failed'] { color: var(--feedback-danger-text); font-weight: 600; }
 .jin-status-message[data-state='paused'] { color: var(--feedback-warning-text); font-weight: 600; }
 
+/* A controller adds this only for a mutation that has just settled. The route
+ * retains the text and border after the one-shot motion finishes. */
+.jin-action-feedback--arrived { animation: jin-action-feedback-arrive var(--duration-fast) var(--ease-standard); }
+.jin-action-feedback[data-feedback-tone='success']::before {
+  display: inline-block;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-inline-end: var(--space-half);
+  vertical-align: middle;
+  background: var(--feedback-success-text);
+  content: '';
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cmask id='check'%3E%3Crect width='20' height='20' fill='white'/%3E%3Cpath d='M5.6 10l2.9 2.9 5.9-6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Ccircle cx='10' cy='10' r='9' fill='white' mask='url(%23check)'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cmask id='check'%3E%3Crect width='20' height='20' fill='white'/%3E%3Cpath d='M5.6 10l2.9 2.9 5.9-6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Ccircle cx='10' cy='10' r='9' fill='white' mask='url(%23check)'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .jin-action-feedback[data-feedback-tone='success']::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+@keyframes jin-action-feedback-arrive {
+  0% { opacity: .7; transform: translateY(calc(-1 * var(--space-half))); }
+  70% { opacity: 1; transform: translateY(1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
 /* Workspace list headers share an inset and a single transition into their
  * ledger. A combined header owns its divider directly; paired identity and
  * controls rows place it only after the controls row. This keeps route

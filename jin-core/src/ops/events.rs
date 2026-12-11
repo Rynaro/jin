@@ -727,11 +727,19 @@ fn collaboration_capabilities(
         }
         .to_string()
     });
+    let confirmed = matches!(
+        (item.status, item.action_state, requested_response.as_deref()),
+        (
+            crate::notification_center::NotificationStatus::Acted,
+            Some(crate::notification_center::ActionAttemptState::Succeeded),
+            Some(response),
+        ) if payload.provider_response_status == response
+    );
     let state = if item.status == crate::notification_center::NotificationStatus::ActionPending {
         "queued"
     } else if item.action_error.is_some() {
         "failed"
-    } else if requested_response.is_some() {
+    } else if confirmed {
         "confirmed"
     } else {
         "idle"
@@ -745,7 +753,8 @@ fn collaboration_capabilities(
         provider_response: payload.provider_response_status,
         requested_response,
         state,
-        can_respond: payload.capabilities.can_respond,
+        can_respond: item.status == crate::notification_center::NotificationStatus::Active
+            && payload.capabilities.can_respond,
         recurrence_scopes: payload
             .capabilities
             .recurrence_scopes
@@ -839,6 +848,7 @@ pub(crate) fn build_event(params: CreateEventParams, fixed_id: Option<String>) -
         updated: now,
         transparency: None,
         visibility: None,
+        event_type: None,
         organizer: None,
         attendees: params.attendees,
         attendees_omitted: None,

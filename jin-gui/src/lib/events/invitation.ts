@@ -1,11 +1,21 @@
 /** Shared RSVP control contract for Event detail and Notification Center. */
 
+import type { NotificationItemDto } from '../../types/dto';
+
 export type InvitationResponseChoice = 'allow' | 'maybe' | 'refuse';
+
+export type InvitationResponseFeedback = {
+  message: string;
+  tone: 'pending' | 'success' | 'error';
+  animate: boolean;
+};
 
 export interface InvitationResponseControlState {
   confirmedResponse: string;
   requestedResponse: string | null;
   pending: boolean;
+  /** A request dispatched during this rendered interaction, not a durable queue. */
+  sending?: boolean;
   available: boolean;
   disabledReason?: string | null;
 }
@@ -31,6 +41,41 @@ function responseLabel(response: string): string {
   }
 }
 
+function responseSubmissionLabel(response: string): string {
+  switch (response) {
+    case 'accepted': return 'acceptance';
+    case 'tentative': return 'Maybe response';
+    case 'declined': return 'decline';
+    default: return 'response';
+  }
+}
+
+/** Provider-authoritative terminal feedback shared by both RSVP surfaces. */
+export function invitationResponseFeedback(
+  item: NotificationItemDto,
+  choice: InvitationResponseChoice,
+  includeTitle = false,
+): InvitationResponseFeedback {
+  const expected = choice === 'allow' ? 'accepted' : choice === 'maybe' ? 'tentative' : 'declined';
+  if (
+    item.kind === 'calendar_invitation'
+    && item.status === 'acted'
+    && item.action_state === 'succeeded'
+    && item.provider_response_status === expected
+  ) {
+    const label = expected === 'accepted' ? 'Accepted' : expected === 'tentative' ? 'Maybe' : 'Declined';
+    return {
+      message: `Google confirmed: ${label}${includeTitle ? ` for ${item.title}` : ''}.`,
+      tone: 'success',
+      animate: true,
+    };
+  }
+  if (item.kind === 'calendar_invitation' && (item.status === 'action_pending' || item.action_state === 'queued' || item.action_state === 'sending')) {
+    return { message: 'Response is pending Google confirmation.', tone: 'pending', animate: false };
+  }
+  return { message: 'Google has not confirmed your response yet.', tone: 'error', animate: false };
+}
+
 /**
  * Render one truthful RSVP group. The parent owns dispatch and recurrence
  * scope selection; this primitive owns labels, selected state and pending copy.
@@ -41,6 +86,10 @@ export function renderInvitationResponseControls(
 ): HTMLElement {
   const section = document.createElement('section');
   section.className = 'invitation-response';
+  const responseState = state.sending ? 'sending'
+    : state.pending ? 'queued'
+      : state.confirmedResponse === 'needsAction' ? 'idle' : 'confirmed';
+  section.dataset.responseState = responseState;
   const heading = document.createElement('h3');
   heading.className = 'invitation-response__title';
   heading.textContent = 'Respond';
@@ -49,7 +98,8 @@ export function renderInvitationResponseControls(
   group.className = 'notifications-rsvp-actions invitation-response__actions';
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Invitation response');
-  group.setAttribute('aria-busy', String(state.pending));
+  const busy = state.pending || state.sending === true;
+  group.setAttribute('aria-busy', String(busy));
   for (const item of choices) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -57,19 +107,25 @@ export function renderInvitationResponseControls(
     button.textContent = item.label;
     button.dataset.notificationAction = `${options.actionPrefix ?? 'respond'}-${item.choice}`;
     button.dataset.response = item.choice;
-    const selected = state.requestedResponse === item.response || (!state.pending && state.confirmedResponse === item.response);
+    // An attempted response is only selected while it is actively in flight
+    // or durably queued. Once it has failed or completed, provider truth wins.
+    const selected = ((state.sending === true || state.pending) && state.requestedResponse === item.response)
+      || (!state.pending && state.sending !== true && state.confirmedResponse === item.response);
     button.setAttribute('aria-pressed', String(selected));
-    button.disabled = !state.available || state.pending;
+    button.disabled = !state.available || busy;
     button.addEventListener('click', () => options.onRespond?.(item.choice, button));
     group.appendChild(button);
   }
   section.appendChild(group);
   const copy = document.createElement('p');
   copy.className = 'invitation-response__state';
+  copy.dataset.responseState = responseState;
   copy.setAttribute('role', 'status');
   copy.setAttribute('aria-live', 'polite');
-  if (state.pending && state.requestedResponse) {
-    copy.textContent = `Queued: ${responseLabel(state.requestedResponse)}. Google confirms ${responseLabel(state.confirmedResponse)}.`;
+  if (state.sending && state.requestedResponse) {
+    copy.textContent = `Sending your ${responseSubmissionLabel(state.requestedResponse)} to Google Calendar. Awaiting confirmation.`;
+  } else if (state.pending && state.requestedResponse) {
+    copy.textContent = `Response queued: ${responseLabel(state.requestedResponse)}. Awaiting Google confirmation.`;
   } else if (state.disabledReason) {
     copy.textContent = `Response unavailable: ${state.disabledReason}`;
   } else {

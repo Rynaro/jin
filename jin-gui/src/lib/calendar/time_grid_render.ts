@@ -1,5 +1,6 @@
 import type { EventDto } from '../../types/dto';
 import { eventMessage, type EventLocaleKey } from '../events/locale';
+import { isGoogleWorkingLocation } from '../events/transform';
 import {
   buildTimeGrid,
   EARLY_NIGHT_END,
@@ -96,11 +97,27 @@ function eventRangeLabel(segment: TimedSegment, locale: EventLocaleKey): string 
 
 function eventAccessibleName(event: EventDto, time: string, locale: EventLocaleKey): string {
   const parts = [event.title, time, calendarEventSourceLabel(event, locale)];
+  if (isGoogleWorkingLocation(event)) parts.push(eventMessage('workingLocation', locale));
   if (event.derived_from) parts.push(eventMessage('timeBlock', locale));
   return parts.join(', ');
 }
 
+function addWorkingLocationIcon(target: HTMLElement, event: EventDto): void {
+  if (!isGoogleWorkingLocation(event)) return;
+  const icon = document.createElement('i');
+  icon.className = 'calendar-working-location-icon';
+  icon.setAttribute('data-lucide', 'map-pin');
+  icon.setAttribute('aria-hidden', 'true');
+  target.appendChild(icon);
+}
+
 function addIdentity(target: HTMLElement, event: EventDto, locale: EventLocaleKey): void {
+  if (isGoogleWorkingLocation(event)) {
+    const kind = document.createElement('span');
+    kind.className = 'calendar-timegrid__kind calendar-timegrid__kind--working-location jin-badge';
+    kind.textContent = eventMessage('workingLocation', locale);
+    target.appendChild(kind);
+  }
   const source = document.createElement('span');
   source.className = 'calendar-timegrid__source jin-badge';
   source.dataset.source = calendarProviderForEvent(event);
@@ -145,6 +162,7 @@ function buildEventButton(
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'calendar-timegrid__event';
+  if (isGoogleWorkingLocation(event)) button.classList.add('calendar-timegrid__event--working-location');
   button.dataset.eventId = event.id;
   const membership = calendarMembershipIdentity(event, eventMessage('jinCalendarName', locale));
   button.dataset.source = membership.provider;
@@ -152,7 +170,11 @@ function buildEventButton(
   button.setAttribute('aria-label', eventAccessibleName(event, time, locale));
   const title = document.createElement('span');
   title.className = 'calendar-timegrid__event-title';
-  title.textContent = event.title;
+  addWorkingLocationIcon(title, event);
+  const titleText = document.createElement('span');
+  titleText.className = 'calendar-timegrid__event-title-text';
+  titleText.textContent = event.title;
+  title.appendChild(titleText);
   const range = document.createElement('span');
   range.className = 'calendar-timegrid__event-time';
   range.textContent = time;
@@ -172,6 +194,7 @@ function buildAllDayButton(
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'calendar-timegrid__all-day-event';
+  if (isGoogleWorkingLocation(span.event)) button.classList.add('calendar-timegrid__all-day-event--working-location');
   button.dataset.eventId = span.event.id;
   {
     const membership = calendarMembershipIdentity(span.event, eventMessage('jinCalendarName', locale));
@@ -191,7 +214,12 @@ function buildAllDayButton(
   ));
   const title = document.createElement('span');
   title.className = 'calendar-timegrid__all-day-title';
-  title.textContent = `${span.continuesBefore ? '← ' : ''}${span.event.title}${span.continuesAfter ? ' →' : ''}`;
+  title.append(span.continuesBefore ? '← ' : '');
+  addWorkingLocationIcon(title, span.event);
+  const titleText = document.createElement('span');
+  titleText.className = 'calendar-timegrid__all-day-title-text';
+  titleText.textContent = span.event.title;
+  title.append(titleText, span.continuesAfter ? ' →' : '');
   const identity = document.createElement('span');
   identity.className = 'calendar-timegrid__identity';
   addIdentity(identity, span.event, locale);
@@ -419,7 +447,28 @@ export function renderTimeGrid(options: TimeGridRenderOptions): RenderedTimeGrid
     item.className = 'calendar-timegrid__agenda-item tap-target';
     item.setAttribute('role', 'listitem');
     item.dataset.eventId = segment.event.id;
-    item.textContent = `${segment.date} ${minuteLabel(segment.semanticStartMinute, options.locale)} · ${segment.event.title}`;
+    const when = `${segment.date} ${minuteLabel(segment.semanticStartMinute, options.locale)}`;
+    if (isGoogleWorkingLocation(segment.event)) {
+      item.classList.add('calendar-timegrid__agenda-item--working-location');
+      item.setAttribute('aria-label', `${when} · ${eventMessage('workingLocation', options.locale)}, ${segment.event.title}`);
+
+      const whenEl = document.createElement('span');
+      whenEl.className = 'calendar-timegrid__agenda-when';
+      whenEl.textContent = when;
+      const title = document.createElement('span');
+      title.className = 'calendar-timegrid__agenda-title';
+      addWorkingLocationIcon(title, segment.event);
+      const titleText = document.createElement('span');
+      titleText.className = 'calendar-timegrid__agenda-title-text';
+      titleText.textContent = segment.event.title;
+      title.appendChild(titleText);
+      const kind = document.createElement('span');
+      kind.className = 'calendar-timegrid__agenda-kind jin-badge';
+      kind.textContent = eventMessage('workingLocation', options.locale);
+      item.append(whenEl, title, kind);
+    } else {
+      item.textContent = `${when} · ${segment.event.title}`;
+    }
     item.addEventListener('click', () => {
       (options.onAgendaSelect ?? ((id: string) => options.onEvent(id, item)))(segment.event.id);
     });

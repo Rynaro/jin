@@ -1975,9 +1975,12 @@
         try {
           var responseMutation = requireNotificationInput(options);
           if (responseMutation.item.kind !== 'calendar_invitation' || responseMutation.item.status !== 'active' || !responseMutation.item.capabilities.can_respond) throw new Error('Notification cannot be answered');
-          responseMutation.item.status = 'action_pending';
+          responseMutation.item.status = 'acted';
           responseMutation.item.requested_action = responseMutation.input.response;
-          responseMutation.item.action_state = 'queued';
+          responseMutation.item.action_state = 'succeeded';
+          responseMutation.item.provider_response_status = responseMutation.input.response === 'allow' ? 'accepted'
+            : responseMutation.input.response === 'maybe' ? 'tentative' : 'declined';
+          responseMutation.item.capabilities.can_respond = false;
           responseMutation.item.version += 1;
           responseMutation.item.updated_at = NOW;
           return Promise.resolve(clone(responseMutation.item));
@@ -2072,6 +2075,33 @@
           projection.agenda.all_day_events = projection.agenda.all_day_events.filter(function allDayForDate(event) { return event.start <= requestedDate && requestedDate < event.end; });
           projection.agenda.timed_events = projection.agenda.timed_events.filter(function timedForDate(event) { return event.start.slice(0, 10) === requestedDate; });
         }
+        var visibility = options.visibility || {};
+        var hiddenEventIds = Array.isArray(visibility.hidden_event_ids) ? visibility.hidden_event_ids : [];
+        var hiddenCalendars = Array.isArray(visibility.hidden_calendars) ? visibility.hidden_calendars : [];
+        function calendarForTodayEvent(event) {
+          if (event.sync_context && event.sync_context.provider === 'google') {
+            return { provider: 'google', account_id: event.sync_context.account_id, calendar_id: event.sync_context.calendar_id };
+          }
+          return { provider: String(event.source || 'jin').toLowerCase() };
+        }
+        function hiddenTodayEvent(event) {
+          if (hiddenEventIds.indexOf(event.id) !== -1) return true;
+          var membership = calendarForTodayEvent(event);
+          return hiddenCalendars.some(function hiddenMembership(exclusion) {
+            if (!exclusion || exclusion.provider !== membership.provider) return false;
+            if (membership.account_id && membership.calendar_id) {
+              return (exclusion.account_id === membership.account_id && exclusion.calendar_id === membership.calendar_id)
+                || (!exclusion.account_id && !exclusion.calendar_id);
+            }
+            return !exclusion.account_id && !exclusion.calendar_id;
+          });
+        }
+        projection.agenda.all_day_events = projection.agenda.all_day_events.filter(function visibleAllDay(event) { return !hiddenTodayEvent(event); });
+        projection.agenda.timed_events = projection.agenda.timed_events.filter(function visibleTimed(event) { return !hiddenTodayEvent(event); });
+        var visibleEventIds = projection.agenda.all_day_events.concat(projection.agenda.timed_events)
+          .map(function visibleId(event) { return event.id; });
+        projection.active_events = projection.active_events.filter(function visibleActive(event) { return visibleEventIds.indexOf(event.event_id) !== -1; });
+        if (projection.next_event && visibleEventIds.indexOf(projection.next_event.event_id) === -1) projection.next_event = null;
         return Promise.resolve(projection);
       }
       if (cmd === 'notification_status') return Promise.resolve(clone(notificationState));

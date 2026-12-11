@@ -51,6 +51,22 @@ CREATE TABLE IF NOT EXISTS calendar_sync_v2 (
     PRIMARY KEY(provider, account_id, calendar_id)
 );
 
+-- Completion is scoped by the same unambiguous provider/account/calendar
+-- identity as the sync cursor.  It deliberately has no remote side effects:
+-- callers may retry an incomplete read-only reconciliation safely.
+CREATE TABLE IF NOT EXISTS working_location_backfill_v1 (
+    provider     TEXT NOT NULL,
+    account_id   TEXT NOT NULL,
+    calendar_id  TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    PRIMARY KEY(provider, account_id, calendar_id)
+);
+
+CREATE TABLE IF NOT EXISTS legacy_working_location_backfill_v1 (
+    calendar_id  TEXT PRIMARY KEY,
+    completed_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS event_sync_map_v2 (
     provider        TEXT NOT NULL,
     account_id      TEXT NOT NULL,
@@ -246,6 +262,7 @@ pub fn get_sync_token(conn: &Connection, calendar_id: &str) -> crate::Result<Opt
 
 /// Persist `next_sync_token` for `calendar_id`.
 pub fn set_sync_token(conn: &Connection, calendar_id: &str, token: &str) -> crate::Result<()> {
+    let initializing_current_cursor = get_sync_token(conn, calendar_id)?.is_none();
     conn.execute(
         "INSERT INTO calendar_sync(calendar_id, sync_token)
          VALUES(?1, ?2)
@@ -253,6 +270,12 @@ pub fn set_sync_token(conn: &Connection, calendar_id: &str, token: &str) -> crat
         params![calendar_id, token],
     )
     .map_err(JinError::Index)?;
+    // A token first written by this version follows a successful bootstrap
+    // whose resources already carried eventType.  Old cursors predate this
+    // table and are never reclassified merely by advancing them.
+    if initializing_current_cursor {
+        mark_legacy_working_location_backfill_completed(conn, calendar_id)?;
+    }
     Ok(())
 }
 
@@ -450,6 +473,8 @@ pub fn set_scoped_sync_token(
     destination: &SyncDestination,
     token: Option<&str>,
 ) -> crate::Result<()> {
+    let initializing_current_cursor =
+        token.is_some() && get_scoped_sync_token(conn, destination)?.is_none();
     conn.execute(
         "INSERT INTO calendar_sync_v2(provider, account_id, calendar_id, sync_token)
          VALUES(?1, ?2, ?3, ?4)
@@ -460,6 +485,78 @@ pub fn set_scoped_sync_token(
             destination.calendar_id,
             token
         ],
+    )
+    .map_err(JinError::Index)?;
+    if initializing_current_cursor {
+        mark_working_location_backfill_completed(conn, destination)?;
+    }
+    Ok(())
+}
+
+/// Whether the read-only Google working-location reconciliation completed for
+/// this exact sync destination.
+pub fn working_location_backfill_completed(
+    conn: &Connection,
+    destination: &SyncDestination,
+) -> crate::Result<bool> {
+    conn.query_row(
+        "SELECT 1 FROM working_location_backfill_v1
+         WHERE provider=?1 AND account_id=?2 AND calendar_id=?3",
+        params![
+            destination.provider,
+            destination.account_id,
+            destination.calendar_id
+        ],
+        |_| Ok(()),
+    )
+    .optional()
+    .map_err(JinError::Index)
+    .map(|row| row.is_some())
+}
+
+/// Mark only a fully completed read-only reconciliation.  An interrupted
+/// paginated scan leaves no marker and is retried on the next pull.
+pub fn mark_working_location_backfill_completed(
+    conn: &Connection,
+    destination: &SyncDestination,
+) -> crate::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO working_location_backfill_v1(
+             provider, account_id, calendar_id, completed_at)
+         VALUES(?1, ?2, ?3, ?4)",
+        params![
+            destination.provider,
+            destination.account_id,
+            destination.calendar_id,
+            chrono::Utc::now().to_rfc3339(),
+        ],
+    )
+    .map_err(JinError::Index)?;
+    Ok(())
+}
+
+pub fn legacy_working_location_backfill_completed(
+    conn: &Connection,
+    calendar_id: &str,
+) -> crate::Result<bool> {
+    conn.query_row(
+        "SELECT 1 FROM legacy_working_location_backfill_v1 WHERE calendar_id=?1",
+        params![calendar_id],
+        |_| Ok(()),
+    )
+    .optional()
+    .map_err(JinError::Index)
+    .map(|row| row.is_some())
+}
+
+pub fn mark_legacy_working_location_backfill_completed(
+    conn: &Connection,
+    calendar_id: &str,
+) -> crate::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO legacy_working_location_backfill_v1(calendar_id, completed_at)
+         VALUES(?1, ?2)",
+        params![calendar_id, chrono::Utc::now().to_rfc3339()],
     )
     .map_err(JinError::Index)?;
     Ok(())

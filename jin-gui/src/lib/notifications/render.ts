@@ -35,6 +35,7 @@ export function notificationSourceErrorSummary(
 export interface NotificationRenderOptions {
   selectedId?: string | null;
   busyItemId?: string | null;
+  pendingInvitationChoice?: 'allow' | 'maybe' | 'refuse' | null;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -194,23 +195,35 @@ function renderInvitationMetadata(item: CalendarInvitationNotificationDto): HTML
 function renderInvitationActions(
   item: CalendarInvitationNotificationDto,
   busy: boolean,
+  pendingChoice: NotificationRenderOptions['pendingInvitationChoice'],
+  mutationsLocked: boolean,
 ): HTMLElement {
+  const requestedResponse = busy && pendingChoice === 'allow' ? 'accepted'
+    : busy && pendingChoice === 'maybe' ? 'tentative'
+      : busy && pendingChoice === 'refuse' ? 'declined'
+        : item.requested_action === 'allow' ? 'accepted'
+          : item.requested_action === 'maybe' ? 'tentative'
+            : item.requested_action === 'refuse' ? 'declined' : null;
   const section = renderInvitationResponseControls({
     confirmedResponse: item.provider_response_status,
-    requestedResponse: item.requested_action === 'allow' ? 'accepted'
-      : item.requested_action === 'maybe' ? 'tentative'
-        : item.requested_action === 'refuse' ? 'declined' : null,
-    pending: busy || item.status === 'action_pending',
-    available: (item.status === 'active' || item.status === 'acted') && item.capabilities.can_respond,
+    requestedResponse,
+    pending: item.status === 'action_pending',
+    sending: busy,
+    // An acted item is historical even if a stale capability projection still
+    // says it can respond. Do not show an enabled button the controller cannot run.
+    available: !mutationsLocked && item.status === 'active' && item.capabilities.can_respond,
     disabledReason: item.capabilities.disabled_reason,
   });
   section.classList.add('notifications-detail__section');
   if (item.capabilities.recurrence_scopes.length > 1) {
     section.querySelectorAll<HTMLButtonElement>('[data-notification-action]').forEach(button => { button.dataset.requiresScope = 'true'; });
   }
+  if (item.capabilities.recurrence_scopes.length === 1 && item.capabilities.recurrence_scopes[0] === 'entire_series') {
+    section.append(element('p', 'invitation-response__scope', 'Applies to the entire series.'));
+  }
   if (item.status === 'active' && item.action_error?.retryable) {
     const retry = actionButton('Retry', 'retry-rsvp', 'btn-primary');
-    retry.disabled = busy || !item.capabilities.can_respond;
+    retry.disabled = mutationsLocked || !item.capabilities.can_respond;
     section.append(retry);
   }
   return section;
@@ -286,6 +299,7 @@ export function renderNotificationDetail(
   }
 
   const busy = options.busyItemId === item.id;
+  const mutationsLocked = options.busyItemId != null;
   const article = element('article', 'notifications-detail');
   article.dataset.notificationItemId = item.id;
   article.setAttribute('aria-busy', String(busy));
@@ -314,9 +328,9 @@ export function renderNotificationDetail(
     const sourceActions = element('div', 'notifications-source-actions');
     sourceActions.append(source);
     article.append(sourceActions);
-    article.append(renderInvitationActions(item, busy));
+    article.append(renderInvitationActions(item, busy, options.pendingInvitationChoice, mutationsLocked));
   } else {
-    article.append(renderTaskBody(item, busy));
+    article.append(renderTaskBody(item, mutationsLocked));
   }
 
   if (item.action_error) {
@@ -325,6 +339,6 @@ export function renderNotificationDetail(
     error.setAttribute('role', 'status');
     article.append(error);
   }
-  appendCommonActions(article, item, busy);
+  appendCommonActions(article, item, mutationsLocked);
   container.replaceChildren(article);
 }

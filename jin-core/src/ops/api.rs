@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::dto::{
     AgendaDto, DanglingEdgeDto, EventDetailCapabilitiesDto, EventDetailDto, EventDto, FolderDto,
-    ListDto, NoteDto, TagDto, TaskDto, TodayProjectionDto,
+    ListDto, NoteDto, TagDto, TaskDto, TodayProjectionDto, TodayVisibilityExclusionsDto,
 };
 use crate::index::{self, query, rebuild};
 use crate::store::{fs, history};
@@ -391,6 +391,16 @@ pub fn today_projection_for_date(
 ) -> Result<TodayProjectionDto> {
     recover_before_read(root)?;
     super::agenda::today_projection_for_date(root, date)
+}
+
+/// Build Today with transient, device-local schedule visibility choices.
+/// These exclusions are presentation input only and are never persisted here.
+pub fn today_projection_for_date_with_visibility(
+    root: &Path,
+    date: Option<chrono::NaiveDate>,
+    exclusions: TodayVisibilityExclusionsDto,
+) -> Result<TodayProjectionDto> {
+    super::agenda::today_projection_for_date_with_visibility(root, date, exclusions)
 }
 
 pub fn list_dangling(root: &Path) -> Result<Vec<DanglingEdgeDto>> {

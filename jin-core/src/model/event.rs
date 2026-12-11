@@ -299,6 +299,11 @@ pub struct EventFrontmatter {
     pub transparency: Option<String>,
     #[serde(default)]
     pub visibility: Option<String>,
+    /// Google Calendar's provider-defined event class, for example
+    /// `workingLocation`. This is absent for Jin events and ordinary Google
+    /// events, whose API `eventType` is `default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_type: Option<String>,
 
     // --- meeting metadata (Google Calendar event resource) ---
     #[serde(default, skip_serializing_if = "Option::is_none")]

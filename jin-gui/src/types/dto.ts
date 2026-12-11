@@ -392,6 +392,8 @@ export interface EventDto {
   end_tzid: string | null;
   floating: boolean;
   status: string;
+  /** Google status-event type, absent for Jin and ordinary Google events. */
+  event_type?: string | null;
   source: string;
   authority: string;
   ical_uid: string | null;

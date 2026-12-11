@@ -1,0 +1,77 @@
+{
+  "esl_version": "1.1",
+  "change_id": "calendar-sidebar-long-names",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "atlas",
+  "acceptance_checks": [
+    {
+      "id": "AC-CALNAME-01",
+      "given": "a calendar identity has a label and an account alias",
+      "when": "the Calendar visibility filter renders the row",
+      "then": "the row SHALL present the complete calendar label as primary text with the complete account alias as secondary text",
+      "verify_method": "focused DOM assertions in `calendar_filter.test.ts` plus a 1280x800 Calendar screenshot"
+    },
+    {
+      "id": "AC-CALNAME-02",
+      "given": "a calendar identity has no account alias",
+      "when": "the Calendar visibility filter renders the row",
+      "then": "the row SHALL reserve no empty secondary-text line",
+      "verify_method": "focused DOM assertion plus a browser row-height check showing a short local name has no reserved metadata gap"
+    },
+    {
+      "id": "AC-CALNAME-03",
+      "given": "two calendar identities share the same calendar label across different accounts",
+      "when": "the visibility filter renders their controls",
+      "then": "each checkbox SHALL have an accessible name that contains its calendar label and its own account alias",
+      "verify_method": "role/name queries in `calendar_filter.test.ts` for duplicate-label fixtures"
+    },
+    {
+      "id": "AC-CALNAME-04",
+      "given": "a calendar label or account alias exceeds the available text-track width",
+      "when": "the row lays out at supported sidebar widths",
+      "then": "the complete identity text SHALL wrap naturally without ellipsis, line clamping, or clipping",
+      "verify_method": "owning CSS review plus 390px browser screenshots with long and unbroken fixture values"
+    },
+    {
+      "id": "AC-CALNAME-05",
+      "given": "the repository accessibility text-scale state is active",
+      "when": "the visibility filter renders at 390px",
+      "then": "every calendar row SHALL grow to contain its full identity text without document-level horizontal overflow",
+      "verify_method": "accessibility-scale screenshot and browser scroll-width check at 390px"
+    },
+    {
+      "id": "AC-CALNAME-06",
+      "given": "a calendar row spans multiple text lines",
+      "when": "the filter renders the row at desktop or compact width",
+      "then": "its checkbox and color swatch SHALL remain in a stable leading track without shrinking or overlapping the text",
+      "verify_method": "computed-style review and screenshots at desktop and compact widths"
+    },
+    {
+      "id": "AC-CALNAME-07",
+      "given": "duplicate labels have distinct stable calendar keys",
+      "when": "either checkbox is toggled",
+      "then": "only the selected calendar identity SHALL change visibility",
+      "verify_method": "independent-toggle assertions in `calendar_filter.test.ts`"
+    },
+    {
+      "id": "AC-CALNAME-08",
+      "given": "a calendar checkbox is toggled",
+      "when": "the existing filter change handler completes",
+      "then": "the GUI-only visibility update SHALL perform no Tauri bridge write",
+      "verify_method": "preserve or extend the no-bridge-write assertion in `calendar_filter.test.ts`"
+    },
+    {
+      "id": "AC-CALNAME-09",
+      "given": "the filter rerenders after its identity signature changes",
+      "when": "a calendar checkbox previously held keyboard focus",
+      "then": "focus SHALL return to the checkbox with the same stable calendar key",
+      "verify_method": "existing focused behavior test or focused code review plus a keyboard browser check"
+    }
+  ],
+  "spec_ref": ".spectra/changes/calendar-sidebar-long-names/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-10-calendar-sidebar-long-names",
+  "has_code": true
+}

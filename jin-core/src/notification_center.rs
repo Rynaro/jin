@@ -1957,13 +1957,23 @@ impl NotificationCenter {
         operation_id: &str,
         now: DateTime<Utc>,
     ) -> Result<NotificationItem> {
-        self.finish_attempt(
+        let attempt = self
+            .action_attempt(operation_id)?
+            .ok_or_else(|| JinError::NotFound(format!("notification action/{operation_id}")))?;
+        let confirmed_response = match attempt.requested_action {
+            NotificationAction::Allow => Some("accepted"),
+            NotificationAction::Maybe => Some("tentative"),
+            NotificationAction::Refuse => Some("declined"),
+            NotificationAction::CompleteTask => None,
+        };
+        self.finish_attempt_with_observed(
             operation_id,
             ActionAttemptState::Succeeded,
             NotificationStatus::Acted,
             None,
             None,
             Some(ResolutionOrigin::Jin),
+            confirmed_response,
             now,
         )
     }
@@ -2665,6 +2675,41 @@ impl NotificationCenter {
         let attempt = self
             .action_attempt(operation_id)?
             .ok_or_else(|| JinError::NotFound(format!("notification action/{operation_id}")))?;
+        let item = self.get_item(&attempt.item_id)?;
+        let item_source_revision_for_update = match &item.payload {
+            // A newer needs-action projection is a new response cycle. Keep
+            // it actionable while finalising this older attempt in its audit
+            // record. Any answered provider projection is safe to terminalize.
+            NotificationPayload::CalendarInvitation(payload)
+                if item.source_revision != attempt.source_revision
+                    && payload.provider_response_status == "needsAction" =>
+            {
+                attempt.source_revision.clone()
+            }
+            _ => item.source_revision.clone(),
+        };
+        // The provider result belongs to this source revision.  A late result
+        // must not overwrite a newer invitation cycle already projected into
+        // the same notification.
+        let payload_json = if item.source_revision == attempt.source_revision {
+            match (&item.payload, observed_response) {
+                (NotificationPayload::CalendarInvitation(payload), Some(response_status)) => {
+                    let mut payload = (**payload).clone();
+                    payload.provider_response_status = response_status.to_string();
+                    Some(
+                        serde_json::to_string(&NotificationPayload::CalendarInvitation(Box::new(
+                            payload,
+                        )))
+                        .map_err(|error| {
+                            JinError::Integrity(format!("serialize invitation response: {error}"))
+                        })?,
+                    )
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
         let tx = self.conn.transaction().map_err(JinError::Index)?;
         tx.execute(
             "UPDATE notification_action_attempts SET state=?1,error_code=?2,error_message=?3,\n\
@@ -2682,7 +2727,8 @@ impl NotificationCenter {
         tx.execute(
             "UPDATE notification_items SET status=?1,read_at=CASE WHEN ?1='active' THEN NULL ELSE read_at END,\n\
                action_error_code=?2,action_error_message=?3,resolved_at=CASE WHEN ?4 THEN ?5 ELSE NULL END,\n\
-               resolution_origin=?6,updated_at=?5,version=version+1 WHERE id=?7",
+               resolution_origin=?6,kind_payload_json=COALESCE(?7,kind_payload_json),updated_at=?5,version=version+1\n\
+             WHERE id=?8 AND source_revision=?9",
             params![
                 item_status.as_str(),
                 error_code,
@@ -2690,7 +2736,9 @@ impl NotificationCenter {
                 item_status.is_terminal(),
                 now.to_rfc3339(),
                 resolution_origin.map(ResolutionOrigin::as_str),
-                attempt.item_id
+                payload_json,
+                attempt.item_id,
+                item_source_revision_for_update,
             ],
         )
         .map_err(JinError::Index)?;
@@ -3962,10 +4010,11 @@ fn item_matches_filter(
     }
     match request.filter {
         NotificationFilter::All => !terminal && !deferred,
+        // The caller-owned include flags above determine whether terminal or
+        // deferred invitations are visible. Event detail deliberately opts
+        // in so it can show a confirmed RSVP after it leaves the inbox.
         NotificationFilter::Invitations => {
-            !terminal
-                && !deferred
-                && matches!(item.payload, NotificationPayload::CalendarInvitation(_))
+            matches!(item.payload, NotificationPayload::CalendarInvitation(_))
         }
         NotificationFilter::Reminders => {
             !terminal && !deferred && matches!(item.payload, NotificationPayload::TaskReminder(_))
@@ -4169,6 +4218,9 @@ fn invitation_action_snapshot(
                 "Google series master is missing canonical route ownership".to_string(),
             )
         })?;
+    // Resolve the portable sidecar's verified identity to this device's
+    // credential slot. The resulting target, rather than the portable marker,
+    // is retained in the action snapshot below.
     let master_target = crate::google::route_ownership::resolve_local_binding(
         &config.events_dir(),
         &master_id,
@@ -4228,8 +4280,8 @@ fn invitation_action_snapshot(
         )
     })?;
     Ok(InvitationActionSnapshot {
-        account_id: ownership.account_id.as_str().to_string(),
-        calendar_id: ownership.calendar_id,
+        account_id: master_target.account_id.as_str().to_string(),
+        calendar_id: master_target.calendar_id,
         canonical_event_id: master_id,
         google_event_id: mapping.google_event_id.ok_or_else(|| {
             JinError::Integrity("Google series master mapping has no event id".to_string())

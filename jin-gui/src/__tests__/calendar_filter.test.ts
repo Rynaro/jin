@@ -218,6 +218,52 @@ describe('calendar route display filter (AC-CALX-041/042)', () => {
     expect(invoke.addGoogleAccount).not.toHaveBeenCalled();
   });
 
+  it('keeps long duplicate calendar names distinct and readable by account', async () => {
+    const name = 'Holidays in Brazil and neighbouring regions with observances';
+    mocks.listEvents.mockResolvedValue([
+      makeEvent({
+        id: 'google-work',
+        sync_context: {
+          provider: 'google', account_id: 'work', account_alias: 'Work account',
+          calendar_id: 'holidays', calendar_name: name, access_role: 'reader',
+          writable: false, state: 'synced', allowed_conference_solution_types: [],
+        },
+      }),
+      makeEvent({
+        id: 'google-personal',
+        sync_context: {
+          provider: 'google', account_id: 'personal', account_alias: 'Personal account',
+          calendar_id: 'holidays', calendar_name: name, access_role: 'reader',
+          writable: false, state: 'synced', allowed_conference_solution_types: [],
+        },
+      }),
+    ]);
+    mocks.listGoogleAccounts.mockResolvedValue([]);
+
+    await controller.loadCalendar();
+    await flush();
+
+    const rows = [...document.querySelectorAll<HTMLElement>('.calendar-filter__row')]
+      .filter(row => row.querySelector('.calendar-filter__name')?.textContent === name);
+    expect(rows).toHaveLength(2);
+    expect(rows.map(row => row.querySelector('.calendar-filter__account')?.textContent).sort())
+      .toEqual(['Personal account', 'Work account']);
+    expect(rows.map(row => row.querySelector('input')?.getAttribute('aria-label')).sort())
+      .toEqual([`${name} Personal account`, `${name} Work account`]);
+
+    const workInput = document.querySelector<HTMLInputElement>(
+      `.calendar-filter input[data-calendar-key="${googleCalendarKey('work', 'holidays')}"]`,
+    )!;
+    workInput.click();
+    await flush();
+
+    expect(document.querySelector('[data-event-id="google-work"]')).toBeNull();
+    expect(document.querySelector('[data-event-id="google-personal"]')).toBeTruthy();
+    expect(document.querySelector(
+      `.calendar-filter input[data-calendar-key="${JIN_CALENDAR_KEY}"]`,
+    )?.parentElement?.querySelector('.calendar-filter__account')).toBeNull();
+  });
+
   it('shows all-hidden empty state and Reset restores visibility', async () => {
     for (const key of [JIN_CALENDAR_KEY, googleCalendarKey('personal', 'primary')]) {
       const input = document.querySelector<HTMLInputElement>(`.calendar-filter input[data-calendar-key="${key}"]`)!;

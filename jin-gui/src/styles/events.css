@@ -187,6 +187,11 @@
 /* The title is focused programmatically so assistive technology announces the
  * preview. It is not an editable field, so do not make it resemble one. */
 .event-preview__title:focus { outline: none; }
+.event-preview__kind--working-location {
+  inline-size: fit-content;
+  background: var(--fill-secondary);
+  color: var(--label-secondary);
+}
 
 .event-preview__actions {
   display: flex;
@@ -218,7 +223,7 @@
   padding-block-start: var(--space-1);
   border-block-start: 1px solid var(--separator);
 }
-.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full) {
+.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full, .event-preview__hide-event, .event-preview__hide-calendar) {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -368,15 +373,15 @@
   .event-removal-dialog .action-dialog__footer { flex-wrap: wrap; }
   .event-removal-dialog .action-dialog__footer > * { flex: 1 1 auto; }
 }
-.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full):hover {
+.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full, .event-preview__hide-event, .event-preview__hide-calendar):hover {
   background: var(--fill-tertiary);
   color: var(--label);
 }
-.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full):focus-visible {
+.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full, .event-preview__hide-event, .event-preview__hide-calendar):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full) > :is(i, svg) {
+.event-preview__secondary-actions :is(.event-preview__new-prep, .event-preview__open-full, .event-preview__hide-event, .event-preview__hide-calendar) > :is(i, svg) {
   inline-size: 0.9rem;
   block-size: 0.9rem;
   flex: 0 0 0.9rem;
@@ -798,6 +803,10 @@
 }
 
 .event-detail__kind-badge { color: var(--label-secondary); }
+.event-detail__kind-badge--working-location {
+  background-color: var(--fill-secondary);
+  color: var(--label-secondary);
+}
 .event-detail__source-context {
   display: grid;
   justify-items: start;
@@ -814,6 +823,20 @@
   border-radius: var(--radius-md);
   background: var(--fill-secondary);
   color: var(--label-secondary);
+}
+.event-detail__operation-status[data-feedback-tone="pending"] {
+  border-inline-start: 3px solid var(--agenda-indigo);
+  color: var(--agenda-indigo);
+}
+.event-detail__operation-status[data-feedback-tone="success"] {
+  border-inline-start: 3px solid var(--feedback-success-text);
+  background: color-mix(in srgb, var(--feedback-success-text) 10%, var(--fill-secondary));
+  color: var(--label);
+}
+.event-detail__operation-status[data-feedback-tone="error"] {
+  border-inline-start: 3px solid var(--feedback-danger-text);
+  background: color-mix(in srgb, var(--feedback-danger-text) 8%, var(--fill-secondary));
+  color: var(--label);
 }
 .event-detail__privacy p { margin: var(--space-half) 0 0; }
 .event-detail__context-search { margin-block: var(--space-1); }

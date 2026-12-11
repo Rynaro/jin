@@ -151,6 +151,7 @@ fn seed_google_event(root: &Path, title: &str, date: &str, wall_time: &str, tzid
         updated: now,
         transparency: None,
         visibility: None,
+        event_type: None,
         organizer: None,
         attendees: None,
         attendees_omitted: None,

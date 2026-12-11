@@ -1,0 +1,70 @@
+{
+  "esl_version": "1.1",
+  "change_id": "invitation-rsvp-immediate-feedback",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "AC-RSVP-01",
+      "given": "an eligible invitation awaits a response",
+      "when": "the person activates Accept, Maybe, or Decline",
+      "then": "Jin SHALL immediately show the chosen response as sending, disable duplicate response actions, and expose the progress through visible inline text and a polite live region",
+      "verify_method": "Notification Center and Event detail controller tests covering mouse and keyboard activation before the native promise resolves"
+    },
+    {
+      "id": "AC-RSVP-02",
+      "given": "a response intent has been persisted for a routed Google invitation",
+      "when": "the native response command continues",
+      "then": "Jin SHALL deliver only that operation to its exact account, calendar, event, recurrence identity, and route generation without draining unrelated outbox work",
+      "verify_method": "scripted HTTP integration with a second pending operation on the same event and another destination"
+    },
+    {
+      "id": "AC-RSVP-03",
+      "given": "Google acknowledges the requested RSVP and a follow-up provider read contains the matching self-attendee response",
+      "when": "the command completes",
+      "then": "Jin SHALL import the confirmed provider state, mark the action succeeded, return the refreshed acted notification, and show the confirmed response across Notification Center and Event detail",
+      "verify_method": "scripted PATCH and confirmation-read test plus cross-surface DTO/render assertions"
+    },
+    {
+      "id": "AC-RSVP-04",
+      "given": "the RSVP is durably queued but Google cannot be reached or has not confirmed the requested response",
+      "when": "delivery returns offline, retryable, or mismatched state",
+      "then": "Jin SHALL NOT claim Accepted, Maybe, or Declined as confirmed and SHALL show that confirmation failed or remains queued with a usable Retry action when eligible",
+      "verify_method": "offline, non-2xx, mismatched-response, and retry-success tests asserting returned structured item state and inline copy"
+    },
+    {
+      "id": "AC-RSVP-05",
+      "given": "the invitation version, ETag, credential generation, route generation, self attendee, recurrence identity, or provider response changes during delivery",
+      "when": "Jin validates or reconciles the operation",
+      "then": "Jin SHALL preserve the established conflict and eligibility guards, display the latest truthful response or actionable error, and leave unrelated canonical and outbox state unchanged",
+      "verify_method": "stale-version, 412, reauthentication, changed-route, cancelled or ended invitation, and superseded-response scripted regressions"
+    },
+    {
+      "id": "AC-RSVP-06",
+      "given": "a recurring invitation supports more than one response scope",
+      "when": "the person chooses a response",
+      "then": "Jin SHALL require an explicit occurrence-or-series choice before enqueueing and SHALL restore focus without sending when the dialog is cancelled",
+      "verify_method": "mouse and keyboard dialog tests for confirm, cancel, Escape, and focus return"
+    },
+    {
+      "id": "AC-RSVP-07",
+      "given": "the same operation is retried or activated twice",
+      "when": "Jin processes its operation ID and current item state",
+      "then": "Jin SHALL remain idempotent, prevent duplicate provider writes, and keep controls unavailable after an acted response until a new provider response cycle exists",
+      "verify_method": "duplicate-operation, concurrent-activation, acted-item, and new-response-cycle tests"
+    },
+    {
+      "id": "AC-RSVP-08",
+      "given": "response delivery succeeds, fails, or remains retryable while the person changes notification selection or filter",
+      "when": "the asynchronous result arrives",
+      "then": "Jin SHALL update the correct invitation, preserve valid selection and focus, and expose zero silent failures or stale success messages",
+      "verify_method": "controller race tests, accessibility snapshot, responsive browser pass, and console inspection"
+    }
+  ],
+  "spec_ref": ".spectra/changes/invitation-rsvp-immediate-feedback/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-invitation-rsvp-immediate-feedback",
+  "has_code": true
+}

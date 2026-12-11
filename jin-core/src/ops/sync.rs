@@ -573,6 +573,62 @@ pub fn sync_event_with_http<H: HttpClient>(
     Ok(pushed)
 }
 
+/// Deliver one durable invitation response immediately after the person chose
+/// it in the Notification Center.  The selected operation is the entire
+/// provider-write scope: another pending edit on this event remains untouched.
+///
+/// `drain_invitation_response_operation` imports Google's confirmed attendee
+/// state before completing the outbox row, so the returned notification is
+/// immediately grounded in provider acknowledgement without whole-vault work.
+pub fn deliver_invitation_response_with_http<H: HttpClient>(
+    root: &Path,
+    event_id: &str,
+    operation_id: &str,
+    http: &H,
+) -> crate::Result<u32> {
+    let cfg = Config::load(root)?;
+    let target = crate::google::route_ownership::resolve_local(
+        &cfg.events_dir(),
+        event_id,
+        &cfg.google_registry,
+        true,
+    )?;
+    let (tokens, auth_generation) =
+        load_or_refresh_account_tokens_default(root, &target.account_id, http)?;
+    let cfg = Config::load(root)?;
+    let calendar = cfg
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| {
+            calendar.account_id == target.account_id
+                && calendar.calendar_id == target.calendar_id
+                && calendar.enabled
+                && calendar.available
+                && calendar.access_role.can_write()
+        })
+        .ok_or_else(|| {
+            JinError::InvalidInput("Google calendar is unavailable or read-only".to_string())
+        })?;
+    let conn = crate::sync::state::open_sync_db(&cfg.sync_dir())?;
+    let pushed = crate::google::multi_sync::drain_invitation_response_operation(
+        root,
+        &conn,
+        &target,
+        auth_generation,
+        calendar.route_generation,
+        &tokens,
+        http,
+        event_id,
+        operation_id,
+    )?;
+    // `drain_invitation_response_operation` has already imported the exact
+    // confirmed provider state and updated its durable notification attempt.
+    // Do not run the whole-vault derived-index rebuild here: it can recover
+    // unrelated work and delay a person waiting for this acknowledgement.
+    Ok(pushed)
+}
+
 pub fn sync_all_with_http<H: HttpClient>(
     root: &Path,
     cfg: &Config,

@@ -130,10 +130,22 @@ describe('Notification Center rendering', () => {
     renderNotificationDetail(container, pending);
 
     expect(container.textContent).toContain('Pending sync: Accept');
-    expect(container.textContent).toContain('Queued: Accepted. Google confirms Awaiting your response.');
+    expect(container.textContent).toContain('Response queued: Accepted. Awaiting Google confirmation.');
     expect(container.querySelector('[aria-label="Invitation response"]')?.getAttribute('aria-busy')).toBe('true');
+    expect(container.querySelector<HTMLElement>('.invitation-response')?.dataset.responseState).toBe('queued');
     expect(container.querySelector<HTMLButtonElement>('[data-notification-action="defer"]')?.disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>('[data-notification-action="dismiss"]')?.disabled).toBe(true);
+  });
+
+  it('does not attach an interaction cue when a confirmed invitation is first rendered', () => {
+    const acted = invitationFixture({
+      status: 'acted', action_state: 'succeeded', requested_action: 'allow',
+      provider_response_status: 'accepted', capabilities: { ...invitationFixture().capabilities, can_respond: false },
+    });
+    renderNotificationDetail(container, acted);
+
+    expect(container.querySelector<HTMLElement>('.invitation-response')?.dataset.responseState).toBe('confirmed');
+    expect(container.querySelector('.notifications-feedback--arrived')).toBeNull();
   });
 
   it('offers Retry only for an active retryable invitation failure', () => {
@@ -153,6 +165,26 @@ describe('Notification Center rendering', () => {
     expect(container.querySelector('[data-notification-action="retry-rsvp"]')).toBeNull();
   });
 
+  it('does not leave a failed attempted RSVP pressed over the provider response', () => {
+    renderNotificationDetail(container, invitationFixture({
+      requested_action: 'allow',
+      action_state: 'failed_retryable',
+      action_error: { code: 'provider_failed', message: 'Try again', retryable: true },
+      provider_response_status: 'needsAction',
+    }));
+    expect(container.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(container.textContent).toContain('Current response: Awaiting your response.');
+  });
+
+  it('discloses a single recurring-master scope without opening a choice', () => {
+    renderNotificationDetail(container, invitationFixture({
+      recurrence: { type: 'series_master', master_google_event_id: 'master-1' },
+      capabilities: { ...invitationFixture().capabilities, recurrence_scopes: ['entire_series'] },
+    }));
+    expect(container.textContent).toContain('Applies to the entire series.');
+    expect(container.querySelector('[data-notification-action="respond-allow"]')?.getAttribute('data-requires-scope')).toBeNull();
+  });
+
   it('disables invalid historical and busy mutations', () => {
     renderNotificationDetail(container, taskReminderFixture({ status: 'acted' }));
     expect(container.querySelector<HTMLButtonElement>('[data-notification-action="complete-task"]')?.disabled).toBe(true);
@@ -169,6 +201,17 @@ describe('Notification Center rendering', () => {
     for (const action of mutationActions) {
       expect(container.querySelector<HTMLButtonElement>(`[data-notification-action="${action}"]`)?.disabled).toBe(true);
     }
+
+    renderNotificationDetail(container, invitationFixture({
+      status: 'acted',
+      action_state: 'succeeded',
+      provider_response_status: 'accepted',
+      capabilities: { ...invitationFixture().capabilities, can_respond: true },
+    }));
+    for (const action of ['respond-allow', 'respond-maybe', 'respond-refuse']) {
+      expect(container.querySelector<HTMLButtonElement>(`[data-notification-action="${action}"]`)?.disabled).toBe(true);
+    }
+    expect(container.textContent).toContain('Current response: Accepted.');
   });
 
   it('state labels carry failed superseded and disabled meaning in text', () => {

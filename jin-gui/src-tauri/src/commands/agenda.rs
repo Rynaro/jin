@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use jin_core::dto::{AgendaDto, TodayProjectionDto};
+use jin_core::dto::{AgendaDto, TodayProjectionDto, TodayVisibilityExclusionsDto};
 use jin_core::ops::api;
 
 use crate::error::JinErrorDto;
@@ -33,6 +33,7 @@ pub fn today_agenda_fn(root: &Path, date: Option<String>) -> Result<AgendaDto, J
 pub fn today_projection_fn(
     root: &Path,
     date: Option<String>,
+    visibility: Option<TodayVisibilityExclusionsDto>,
 ) -> Result<TodayProjectionDto, JinErrorDto> {
     let naive_date = date
         .map(|s| {
@@ -45,7 +46,12 @@ pub fn today_projection_fn(
             })
         })
         .transpose()?;
-    jin_core::ops::api::today_projection_for_date(root, naive_date).map_err(JinErrorDto::from)
+    jin_core::ops::api::today_projection_for_date_with_visibility(
+        root,
+        naive_date,
+        visibility.unwrap_or_default(),
+    )
+    .map_err(JinErrorDto::from)
 }
 
 /// Tauri command: today_agenda(date?: string) -> AgendaDto
@@ -62,6 +68,7 @@ pub async fn today_agenda(
 pub async fn today_projection(
     state: tauri::State<'_, AppState>,
     date: Option<String>,
+    visibility: Option<TodayVisibilityExclusionsDto>,
 ) -> Result<TodayProjectionDto, JinErrorDto> {
-    today_projection_fn(&state.root, date)
+    today_projection_fn(&state.root, date, visibility)
 }

@@ -1,0 +1,77 @@
+{
+  "esl_version": "1.1",
+  "change_id": "invitation-response-motion",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "AC-MOTION-01",
+      "given": "an enabled RSVP choice is visible in Notification Center or Event detail",
+      "when": "the person activates Accept, Maybe, or Decline",
+      "then": "Jin SHALL immediately render the chosen control as pressed with a visible in-progress cue",
+      "verify_method": "controller DOM test with a deferred native promise before resolution"
+    },
+    {
+      "id": "AC-MOTION-02",
+      "given": "an RSVP operation is waiting for provider confirmation",
+      "when": "the pending state is rendered",
+      "then": "Jin SHALL display a compact activity cue beside text that names the requested response as awaiting confirmation",
+      "verify_method": "shared invitation-render test plus desktop and 390-pixel browser snapshots"
+    },
+    {
+      "id": "AC-MOTION-03",
+      "given": "Google returns a matching confirmed attendee response",
+      "when": "the RSVP operation resolves",
+      "then": "Jin SHALL present one transient completion cue that names the confirmed response and originating invitation",
+      "verify_method": "delayed scripted-success controller test after the acted invitation leaves the current list"
+    },
+    {
+      "id": "AC-MOTION-04",
+      "given": "a persisted invitation was completed before the current view opened",
+      "when": "Notification Center or Event detail renders that stored state",
+      "then": "Jin SHALL NOT replay the transient completion motion",
+      "verify_method": "initial-render regression for an acted provider-confirmed invitation"
+    },
+    {
+      "id": "AC-MOTION-05",
+      "given": "an RSVP remains queued or fails before provider confirmation",
+      "when": "the operation settles",
+      "then": "Jin SHALL retain the last provider-confirmed response with static queued or error feedback",
+      "verify_method": "offline and retryable-error controller tests asserting no completion state or animation marker"
+    },
+    {
+      "id": "AC-MOTION-06",
+      "given": "Mark read, Defer, Dismiss, Mark done, or Retry is invoked from Notification Center",
+      "when": "the shared mutation path succeeds",
+      "then": "Jin SHALL use the same one-shot completion treatment with action-specific text",
+      "verify_method": "parameterized Notification Center controller tests across the shared action classes"
+    },
+    {
+      "id": "AC-MOTION-07",
+      "given": "the originating notification disappears or a different row is selected while an action runs",
+      "when": "its result arrives",
+      "then": "Jin SHALL keep the completion or failure message attributed to the originating title without changing the current selection",
+      "verify_method": "delayed-result race test using real row and filter interactions"
+    },
+    {
+      "id": "AC-MOTION-08",
+      "given": "reduced motion is enabled through the operating system or Jin preference",
+      "when": "pending or completion feedback is shown",
+      "then": "Jin SHALL replace transform and continuous animation with an immediate static state cue",
+      "verify_method": "computed-style browser check for both reduced-motion mechanisms"
+    },
+    {
+      "id": "AC-MOTION-09",
+      "given": "keyboard navigation, large text, forced colors, or a 390-pixel viewport",
+      "when": "action feedback is rendered",
+      "then": "Jin SHALL preserve readable status text, visible focus, accessible names, and horizontal containment",
+      "verify_method": "Playwright accessibility and geometry pass with console inspection"
+    }
+  ],
+  "spec_ref": ".spectra/changes/invitation-response-motion/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-invitation-response-motion",
+  "has_code": true
+}

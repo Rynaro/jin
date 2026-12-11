@@ -4,9 +4,10 @@ use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use jin_core::notification_center::{
-    CompleteNotificationTaskRequest, NotificationCenter, NotificationCenterPage,
-    NotificationCenterSummary, NotificationCommandError, NotificationItem, NotificationListRequest,
-    RespondInvitationRequest, RetryInvitationRequest,
+    ActionAttemptState, CompleteNotificationTaskRequest, NotificationCenter,
+    NotificationCenterPage, NotificationCenterSummary, NotificationCommandError, NotificationItem,
+    NotificationListRequest, NotificationPayload, NotificationStatus, RespondInvitationRequest,
+    RetryInvitationRequest,
 };
 use serde::Deserialize;
 
@@ -103,12 +104,152 @@ pub fn respond_calendar_invitation_fn(
     open(root)?.respond_to_invitation(root, &input, now)
 }
 
+/// Queue, send, and provider-confirm a single RSVP before returning it to the
+/// WebView.  A response is never presented as accepted while it is merely in
+/// the local outbox.
+pub fn respond_calendar_invitation_with_http_fn<H: jin_core::google::client::HttpClient>(
+    root: &Path,
+    input: RespondInvitationRequest,
+    now: DateTime<Utc>,
+    http: &H,
+) -> Result<NotificationItem, NotificationCommandError> {
+    let queued = open(root)?.respond_to_invitation(root, &input, now)?;
+    deliver_invitation_response(root, &queued, &input.operation_id, http)
+}
+
 pub fn retry_calendar_invitation_fn(
     root: &Path,
     input: RetryInvitationRequest,
     now: DateTime<Utc>,
 ) -> Result<NotificationItem, NotificationCommandError> {
     open(root)?.retry_invitation(root, &input, now)
+}
+
+pub fn retry_calendar_invitation_with_http_fn<H: jin_core::google::client::HttpClient>(
+    root: &Path,
+    input: RetryInvitationRequest,
+    now: DateTime<Utc>,
+    http: &H,
+) -> Result<NotificationItem, NotificationCommandError> {
+    let queued = open(root)?.retry_invitation(root, &input, now)?;
+    deliver_invitation_response(root, &queued, &input.operation_id, http)
+}
+
+fn deliver_invitation_response<H: jin_core::google::client::HttpClient>(
+    root: &Path,
+    queued: &NotificationItem,
+    operation_id: &str,
+    http: &H,
+) -> Result<NotificationItem, NotificationCommandError> {
+    let NotificationPayload::CalendarInvitation(_) = &queued.payload else {
+        return Ok(queued.clone());
+    };
+    if queued.status == NotificationStatus::Acted
+        && queued.action_state == Some(ActionAttemptState::Succeeded)
+        && queued
+            .requested_action
+            .is_some_and(|action| invitation_response_matches(queued, action))
+    {
+        // The operation ID is idempotent.  Never make a fresh credential or
+        // network check turn a previously acknowledged RSVP into an error.
+        return Ok(queued.clone());
+    }
+    if queued.status == NotificationStatus::Acted
+        && queued.action_state == Some(ActionAttemptState::Succeeded)
+    {
+        return Err(unconfirmed_invitation_response(queued));
+    }
+    // The detail payload describes the occurrence a person was viewing.  For
+    // an entire-series response, however, the durable action snapshot is
+    // deliberately routed to the canonical master.  Delivery must use that
+    // snapshot rather than accidentally skipping the valid master operation.
+    let attempt = open(root)?
+        .action_attempt(operation_id)
+        .map_err(NotificationCommandError::from_jin)?
+        .ok_or_else(|| NotificationCommandError {
+            code: "not_found".to_string(),
+            message: "The invitation response is no longer available.".to_string(),
+            retryable: false,
+            item: Some(Box::new(queued.clone())),
+        })?;
+    let canonical_event_id =
+        attempt
+            .canonical_event_id
+            .ok_or_else(|| NotificationCommandError {
+                code: "invalid_action".to_string(),
+                message: "The invitation response has no canonical calendar route.".to_string(),
+                retryable: false,
+                item: Some(Box::new(queued.clone())),
+            })?;
+    let delivery = jin_core::ops::sync::deliver_invitation_response_with_http(
+        root,
+        &canonical_event_id,
+        operation_id,
+        http,
+    );
+    let latest = open(root).and_then(|center| {
+        center
+            .get_item(&queued.id)
+            .map_err(NotificationCommandError::from_jin)
+    });
+    match (delivery, latest) {
+        (Ok(_), Ok(item))
+            if item.status == NotificationStatus::Acted
+                && item.action_state == Some(ActionAttemptState::Succeeded)
+                && item
+                    .requested_action
+                    .is_some_and(|action| invitation_response_matches(&item, action)) =>
+        {
+            Ok(item)
+        }
+        (Ok(_), Ok(item)) => {
+            let error = item.action_error.as_ref();
+            Err(NotificationCommandError {
+                code: error
+                    .map(|error| error.code.clone())
+                    .unwrap_or_else(|| "provider_failed".to_string()),
+                message: error.map(|error| error.message.clone()).unwrap_or_else(|| {
+                    "Google did not confirm the invitation response.".to_string()
+                }),
+                retryable: error.is_some_and(|error| error.retryable),
+                item: Some(Box::new(item)),
+            })
+        }
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), latest) => {
+            let mut command_error = NotificationCommandError::from_jin(error);
+            if let Ok(item) = latest {
+                command_error.item = Some(Box::new(item));
+            }
+            Err(command_error)
+        }
+    }
+}
+
+fn invitation_response_matches(
+    item: &NotificationItem,
+    action: jin_core::notification_center::NotificationAction,
+) -> bool {
+    let NotificationPayload::CalendarInvitation(payload) = &item.payload else {
+        return false;
+    };
+    payload.provider_response_status
+        == match action {
+            jin_core::notification_center::NotificationAction::Allow => "accepted",
+            jin_core::notification_center::NotificationAction::Maybe => "tentative",
+            jin_core::notification_center::NotificationAction::Refuse => "declined",
+            jin_core::notification_center::NotificationAction::CompleteTask => return false,
+        }
+}
+
+fn unconfirmed_invitation_response(item: &NotificationItem) -> NotificationCommandError {
+    NotificationCommandError {
+        code: "provider_failed".to_string(),
+        message: "Google's confirmed invitation response differs from the selected action."
+            .to_string(),
+        retryable: false,
+        item: Some(Box::new(item.clone())),
+    }
 }
 
 pub fn complete_notification_task_fn(
@@ -171,7 +312,16 @@ pub async fn respond_calendar_invitation(
     state: tauri::State<'_, AppState>,
     input: RespondInvitationRequest,
 ) -> Result<NotificationItem, NotificationCommandError> {
-    respond_calendar_invitation_fn(&state.root, input, Utc::now())
+    let root = state.root.clone();
+    run_invitation_response_blocking(move || {
+        respond_calendar_invitation_with_http_fn(
+            &root,
+            input,
+            Utc::now(),
+            &jin_core::google::client::ReqwestClient,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -179,7 +329,31 @@ pub async fn retry_calendar_invitation(
     state: tauri::State<'_, AppState>,
     input: RetryInvitationRequest,
 ) -> Result<NotificationItem, NotificationCommandError> {
-    retry_calendar_invitation_fn(&state.root, input, Utc::now())
+    let root = state.root.clone();
+    run_invitation_response_blocking(move || {
+        retry_calendar_invitation_with_http_fn(
+            &root,
+            input,
+            Utc::now(),
+            &jin_core::google::client::ReqwestClient,
+        )
+    })
+    .await
+}
+
+async fn run_invitation_response_blocking<T, F>(work: F) -> Result<T, NotificationCommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, NotificationCommandError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| NotificationCommandError {
+            code: "provider_failed".to_string(),
+            message: format!("Calendar response worker stopped before confirmation: {error}"),
+            retryable: true,
+            item: None,
+        })?
 }
 
 #[tauri::command]
@@ -200,7 +374,10 @@ mod tests {
     use jin_core::google::account::{
         DiscoveredCalendar, EventSyncTarget, GoogleAccessRole, GOOGLE_ISSUER,
     };
+    use jin_core::google::client::{HttpClient, HttpResponse, MockHttpClient};
+    use jin_core::google::config::GoogleOAuthMode;
     use jin_core::google::mapping::google_to_jin;
+    use jin_core::google::secrets::{save_tokens_for_account, TokenSet};
     use jin_core::notification_center::{
         CalendarInvitationPayload, InvitationRecurrenceIdentity, InvitationRecurrenceScope,
         InvitationResponse, NotificationCapabilities, NotificationFilter, NotificationItem,
@@ -210,7 +387,74 @@ mod tests {
     use jin_core::sync::state::{
         self, ScopedEventSyncEntry, SyncDestination, MASTER_RECURRENCE_KEY,
     };
+    use std::ffi::OsString;
+    use std::sync::{Mutex, MutexGuard};
     use tempfile::TempDir;
+
+    static PASSPHRASE_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Test-only process-environment guard. The production bridge reads the
+    /// encrypted account token through this variable, so tests must serialise
+    /// its mutation and restore the caller's value even if an assertion panics.
+    struct PassphraseGuard {
+        prior: Option<OsString>,
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    impl PassphraseGuard {
+        fn set(value: &str) -> Self {
+            let lock = PASSPHRASE_ENV_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let prior = std::env::var_os("JIN_TOKEN_PASSPHRASE");
+            unsafe { std::env::set_var("JIN_TOKEN_PASSPHRASE", value) };
+            Self { prior, _lock: lock }
+        }
+    }
+
+    impl Drop for PassphraseGuard {
+        fn drop(&mut self) {
+            match &self.prior {
+                Some(value) => unsafe { std::env::set_var("JIN_TOKEN_PASSPHRASE", value) },
+                None => unsafe { std::env::remove_var("JIN_TOKEN_PASSPHRASE") },
+            }
+        }
+    }
+
+    struct OfflineHttp;
+
+    impl HttpClient for OfflineHttp {
+        fn get(&self, _: &str, _: &str) -> jin_core::Result<HttpResponse> {
+            Err(jin_core::JinError::Offline("offline cassette".to_string()))
+        }
+
+        fn post_json(
+            &self,
+            _: &str,
+            _: &str,
+            _: &serde_json::Value,
+        ) -> jin_core::Result<HttpResponse> {
+            Err(jin_core::JinError::Offline("offline cassette".to_string()))
+        }
+
+        fn patch_json(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+            _: &serde_json::Value,
+        ) -> jin_core::Result<HttpResponse> {
+            Err(jin_core::JinError::Offline("offline cassette".to_string()))
+        }
+
+        fn delete(&self, _: &str, _: &str, _: Option<&str>) -> jin_core::Result<HttpResponse> {
+            Err(jin_core::JinError::Offline("offline cassette".to_string()))
+        }
+
+        fn post_form(&self, _: &str, _: &[(&str, &str)]) -> jin_core::Result<serde_json::Value> {
+            Err(jin_core::JinError::Offline("offline cassette".to_string()))
+        }
+    }
 
     fn setup() -> (TempDir, DateTime<Utc>, NotificationItem) {
         let tmp = TempDir::new().unwrap();
@@ -279,6 +523,9 @@ mod tests {
             .with_timezone(&Utc);
         let mut config = jin_core::Config::load(tmp.path()).unwrap();
         config.token_backend = "file".to_string();
+        config.google.oauth_mode = Some(GoogleOAuthMode::Sovereign);
+        config.google.client_id = Some("test.apps.googleusercontent.com".to_string());
+        config.google.client_secret = Some("test-secret".to_string());
         let account_id = config.google_registry.add_pending_account("Work").unwrap();
         config
             .google_registry
@@ -331,10 +578,21 @@ mod tests {
         master.frontmatter.recurrence = vec!["RRULE:FREQ=WEEKLY".to_string()];
         jin_core::store::fs::write_event(&config.events_dir(), &occurrence).unwrap();
         jin_core::store::fs::write_event(&config.events_dir(), &master).unwrap();
-        jin_core::google::route_ownership::write(&config.events_dir(), "jin-instance", &target)
-            .unwrap();
-        jin_core::google::route_ownership::write(&config.events_dir(), "jin-master", &target)
-            .unwrap();
+        let portable_account = config.google_registry.account(&target.account_id).unwrap();
+        jin_core::google::route_ownership::write_bound(
+            &config.events_dir(),
+            "jin-instance",
+            &target,
+            portable_account,
+        )
+        .unwrap();
+        jin_core::google::route_ownership::write_bound(
+            &config.events_dir(),
+            "jin-master",
+            &target,
+            portable_account,
+        )
+        .unwrap();
         let destination = SyncDestination::google(
             target.account_id.as_str().to_string(),
             target.calendar_id.clone(),
@@ -473,6 +731,255 @@ mod tests {
         assert_eq!(operation.jin_id, "jin-master");
         assert_eq!(operation.google_event_id.as_deref(), Some("google-master"));
         assert_eq!(operation.base_etag.as_deref(), Some("etag-master"));
+
+        // Exercise the public bridge seam with only a mock provider.  The
+        // occurrence view is routed to the master operation, and the returned
+        // DTO is the confirmed provider state rather than a queued overlay.
+        let _passphrase = PassphraseGuard::set("tauri-rsvp-test-passphrase");
+        save_tokens_for_account(
+            tmp.path(),
+            &config,
+            &target.account_id,
+            &TokenSet {
+                access_token: "access".to_string(),
+                refresh_token: Some("refresh".to_string()),
+                expires_at: i64::MAX,
+                scope: "calendar".to_string(),
+                client_id: "test.apps.googleusercontent.com".to_string(),
+                account: None,
+            },
+        )
+        .unwrap();
+        let mut confirmed = resource.clone();
+        confirmed["id"] = serde_json::json!("google-master");
+        confirmed["etag"] = serde_json::json!("etag-master-confirmed");
+        confirmed["attendees"][0]["responseStatus"] = serde_json::json!("declined");
+        confirmed["recurrence"] = serde_json::json!(["RRULE:FREQ=WEEKLY"]);
+        confirmed
+            .as_object_mut()
+            .unwrap()
+            .remove("originalStartTime");
+        confirmed
+            .as_object_mut()
+            .unwrap()
+            .remove("recurringEventId");
+        let http = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            etag: Some("etag-master-confirmed".to_string()),
+            body: confirmed,
+        }]);
+        let delivered = respond_calendar_invitation_with_http_fn(
+            tmp.path(),
+            RespondInvitationRequest {
+                item_id: item.id.clone(),
+                expected_item_version: item.version,
+                operation_id: "tauri-entire-series".to_string(),
+                response: InvitationResponse::Refuse,
+                recurrence_scope: Some(InvitationRecurrenceScope::EntireSeries),
+            },
+            now,
+            &http,
+        )
+        .unwrap();
+        assert_eq!(delivered.status, NotificationStatus::Acted);
+        assert_eq!(delivered.action_state, Some(ActionAttemptState::Succeeded));
+        let NotificationPayload::CalendarInvitation(delivered_payload) = delivered.payload else {
+            panic!("expected calendar invitation");
+        };
+        assert_eq!(delivered_payload.canonical_event_id, "jin-instance");
+        assert_eq!(delivered_payload.provider_response_status, "declined");
+        assert_eq!(http.requested_patches().len(), 1);
+
+        // A duplicate idempotency key returns the confirmed state and cannot
+        // send a second provider PATCH.
+        let duplicate = respond_calendar_invitation_with_http_fn(
+            tmp.path(),
+            RespondInvitationRequest {
+                item_id: item.id,
+                expected_item_version: 0,
+                operation_id: "tauri-entire-series".to_string(),
+                response: InvitationResponse::Refuse,
+                recurrence_scope: Some(InvitationRecurrenceScope::EntireSeries),
+            },
+            now,
+            &http,
+        )
+        .unwrap();
+        assert_eq!(duplicate.action_state, Some(ActionAttemptState::Succeeded));
+        assert_eq!(http.requested_patches().len(), 1);
+
+        // A fresh recurring-series master offers only an entire-series action.
+        // Start it offline, then use its same durable operation to prove the
+        // bridge reports pending provider state before it can report Accepted.
+        let mut fresh_master_resource = resource.clone();
+        fresh_master_resource["id"] = serde_json::json!("google-fresh-master");
+        fresh_master_resource["etag"] = serde_json::json!("etag-fresh-master");
+        fresh_master_resource["recurrence"] = serde_json::json!(["RRULE:FREQ=WEEKLY"]);
+        fresh_master_resource
+            .as_object_mut()
+            .unwrap()
+            .remove("originalStartTime");
+        fresh_master_resource
+            .as_object_mut()
+            .unwrap()
+            .remove("recurringEventId");
+        let fresh_master = jin_core::model::event::Event {
+            frontmatter: google_to_jin(
+                &fresh_master_resource,
+                "jin-fresh-master",
+                &target.calendar_id,
+            )
+            .unwrap(),
+            body: String::new(),
+        };
+        jin_core::store::fs::write_event(&config.events_dir(), &fresh_master).unwrap();
+        jin_core::google::route_ownership::write_bound(
+            &config.events_dir(),
+            "jin-fresh-master",
+            &target,
+            account,
+        )
+        .unwrap();
+        jin_core::google::route_ownership::bind_remote(
+            &config.events_dir(),
+            "jin-fresh-master",
+            &target,
+            &config.google_registry,
+            "google-fresh-master",
+            MASTER_RECURRENCE_KEY,
+        )
+        .unwrap();
+        state::upsert_scoped_entry(
+            &sync,
+            &ScopedEventSyncEntry {
+                destination: destination.clone(),
+                jin_id: "jin-fresh-master".to_string(),
+                recurrence_key: MASTER_RECURRENCE_KEY.to_string(),
+                google_event_id: Some("google-fresh-master".to_string()),
+                ical_uid: Some("series-fresh@example.com".to_string()),
+                etag: Some("etag-fresh-master".to_string()),
+                google_updated: Some("2026-09-02T10:00:00Z".to_string()),
+                last_synced_at: Some(now.to_rfc3339()),
+            },
+        )
+        .unwrap();
+        jin_core::ops::api::refresh(tmp.path()).unwrap();
+        let mut center = NotificationCenter::open(&config.notification_center_path()).unwrap();
+        let offline_item = center
+            .upsert_source(
+                &NotificationSource {
+                    source_key: "google/work/primary/google-fresh-master/master".to_string(),
+                    source_revision: "etag-fresh-master".to_string(),
+                    request_native_signal: false,
+                    new_response_cycle: false,
+                    payload: NotificationPayload::CalendarInvitation(Box::new(
+                        CalendarInvitationPayload {
+                            schema_version: NOTIFICATION_PAYLOAD_SCHEMA_VERSION,
+                            account_id: target.account_id.to_string(),
+                            account_alias: "Work".to_string(),
+                            calendar_id: target.calendar_id.clone(),
+                            calendar_name: "Primary".to_string(),
+                            canonical_event_id: "jin-fresh-master".to_string(),
+                            google_event_id: "google-fresh-master".to_string(),
+                            recurrence: InvitationRecurrenceIdentity::SeriesMaster {
+                                master_google_event_id: "google-fresh-master".to_string(),
+                            },
+                            title: "Recurring review".to_string(),
+                            organizer_name: None,
+                            organizer_email: Some("organizer@example.com".to_string()),
+                            start: "2099-09-03T10:00:00".to_string(),
+                            end: "2099-09-03T11:00:00".to_string(),
+                            all_day: false,
+                            timezone: Some("UTC".to_string()),
+                            location: None,
+                            self_email: "self@example.com".to_string(),
+                            provider_response_status: "needsAction".to_string(),
+                            etag: "etag-fresh-master".to_string(),
+                            provider_subject: "subject-work".to_string(),
+                            auth_generation: account.auth_generation,
+                            route_generation: calendar.route_generation,
+                            capabilities: NotificationCapabilities {
+                                can_respond: true,
+                                recurrence_scopes: vec![InvitationRecurrenceScope::EntireSeries],
+                                ..Default::default()
+                            },
+                        },
+                    )),
+                },
+                now,
+            )
+            .unwrap()
+            .unwrap();
+        drop(center);
+        let no_confirmation = OfflineHttp;
+        let error = respond_calendar_invitation_with_http_fn(
+            tmp.path(),
+            RespondInvitationRequest {
+                item_id: offline_item.id.clone(),
+                expected_item_version: offline_item.version,
+                operation_id: "tauri-master-offline".to_string(),
+                response: InvitationResponse::Allow,
+                recurrence_scope: Some(InvitationRecurrenceScope::EntireSeries),
+            },
+            now,
+            &no_confirmation,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "provider_failed");
+        let queued = error.item.expect("returned durable queued item");
+        assert_eq!(queued.status, NotificationStatus::ActionPending);
+        assert_eq!(queued.action_state, Some(ActionAttemptState::Queued));
+        let NotificationPayload::CalendarInvitation(queued_payload) = queued.payload else {
+            panic!("expected calendar invitation");
+        };
+        assert_eq!(queued_payload.provider_response_status, "needsAction");
+
+        let mut fresh_confirmed = fresh_master_resource;
+        fresh_confirmed["etag"] = serde_json::json!("etag-fresh-master-confirmed");
+        fresh_confirmed["attendees"][0]["responseStatus"] = serde_json::json!("accepted");
+        let fresh_http = MockHttpClient::new(vec![HttpResponse {
+            status: 200,
+            etag: Some("etag-fresh-master-confirmed".to_string()),
+            body: fresh_confirmed,
+        }]);
+        let accepted = respond_calendar_invitation_with_http_fn(
+            tmp.path(),
+            RespondInvitationRequest {
+                item_id: offline_item.id,
+                expected_item_version: offline_item.version,
+                operation_id: "tauri-master-offline".to_string(),
+                response: InvitationResponse::Allow,
+                recurrence_scope: Some(InvitationRecurrenceScope::EntireSeries),
+            },
+            now,
+            &fresh_http,
+        )
+        .unwrap();
+        assert_eq!(accepted.status, NotificationStatus::Acted);
+        assert_eq!(accepted.action_state, Some(ActionAttemptState::Succeeded));
+        let NotificationPayload::CalendarInvitation(accepted_payload) = accepted.payload else {
+            panic!("expected calendar invitation");
+        };
+        assert_eq!(accepted_payload.provider_response_status, "accepted");
+        assert_eq!(fresh_http.requested_patches().len(), 1);
+        let detail = jin_core::ops::api::get_event_detail(tmp.path(), "jin-fresh-master").unwrap();
+        let attendee = detail
+            .event
+            .attendees
+            .as_deref()
+            .expect("event detail attendees")
+            .iter()
+            .find(|attendee| attendee.is_self == Some(true))
+            .expect("event detail self attendee");
+        assert_eq!(attendee.response_status.as_deref(), Some("accepted"));
+        let invitation = detail
+            .capabilities
+            .collaboration
+            .invitation
+            .expect("event detail invitation");
+        assert_eq!(invitation.provider_response, "accepted");
+        assert_eq!(invitation.state, "confirmed");
+        assert!(!invitation.can_respond);
     }
 
     #[test]

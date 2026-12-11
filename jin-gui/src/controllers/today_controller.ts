@@ -70,6 +70,12 @@ import { createEventRemovalDialog } from '../lib/events/removal';
 import { ConfirmDialog } from '../lib/ui/confirm_dialog';
 import type { SupportedRecurrenceScope } from '../lib/events/recurrence_scope';
 import { eventMessage, resolveEventLocale } from '../lib/events/locale';
+import {
+  setCalendarVisible,
+  setEventVisible,
+  todayVisibilityExclusions,
+} from '../lib/calendar/visibility';
+import { calendarKeyForEvent } from '../lib/calendar/colors';
 
 class TodayPreviewModal extends JinModal {
   constructor(title: string, private readonly afterClose: () => void) {
@@ -193,6 +199,7 @@ export default class TodayController extends Controller {
     // value asks core to resolve its authoritative current date.
     this.followsCurrentDay = !this.dateValue;
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    window.addEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChange);
     this.sectionObserver = new MutationObserver(() => {
       if (!this.isActiveSection()) {
         // Router visibility is class-based, so a controller stays connected
@@ -211,6 +218,7 @@ export default class TodayController extends Controller {
     this.connected = false;
     this.requestSequence += 1;
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    window.removeEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChange);
     this.sectionObserver?.disconnect();
     this.sectionObserver = null;
     this.cancelMinuteRefresh();
@@ -295,7 +303,10 @@ export default class TodayController extends Controller {
     this.agendaRequestPending = true;
 
     try {
-      const dto = await todayProjection(date);
+      const visibility = todayVisibilityExclusions();
+      const dto = visibility
+        ? await todayProjection(date, visibility)
+        : await todayProjection(date);
       if (request !== this.requestSequence || !this.connected || !this.isActiveSection()) return;
       hideLoading(el);
       this.element.setAttribute('aria-busy', 'false');
@@ -595,6 +606,14 @@ export default class TodayController extends Controller {
     }
     if (this.isActiveSection() && this.lastProjectionIsCurrentDate) {
       void this.loadAgenda(this.automaticAgendaDate());
+    }
+  };
+
+  /** Calendar preferences are personal presentation choices. Re-read the
+   * backend projection so counts, connected work, and focus stay authoritative. */
+  private readonly handleScheduleVisibilityChange = (): void => {
+    if (this.isActiveSection()) {
+      void this.loadAgenda((this.requestedDate ?? this.dateValue) || undefined);
     }
   };
 
@@ -967,11 +986,33 @@ export default class TodayController extends Controller {
         this.navigateDirect('events', eventId);
       },
       onRemove: (detail, invoker) => this.confirmPreviewRemoval(detail, invoker),
+      onHideEvent: detail => this.hideEventFromSchedule(detail),
+      onHideCalendar: detail => this.hideCalendarFromSchedule(detail),
       onSave: async (draft) => this.saveEventCompanionDraft(draft),
       onClose: () => {
         this.afterEventCompanionClose();
         this.eventCompanion = null;
       },
+    });
+  }
+
+  private hideEventFromSchedule(detail: EventDetailDto): void {
+    setEventVisible(detail.event, false);
+    this.closePreview(false);
+    this.refreshScheduleVisibility();
+  }
+
+  private hideCalendarFromSchedule(detail: EventDetailDto): void {
+    setCalendarVisible(calendarKeyForEvent(detail.event), false);
+    this.closePreview(false);
+    this.refreshScheduleVisibility();
+  }
+
+  private refreshScheduleVisibility(): void {
+    window.dispatchEvent(new CustomEvent('jin:schedule-visibility-changed'));
+    queueMicrotask(() => {
+      this.dateLabelTarget.setAttribute('tabindex', '-1');
+      this.dateLabelTarget.focus();
     });
   }
 

@@ -236,7 +236,9 @@ describe('CalendarViewController safety and mode invariants', () => {
     const key = googleCalendarKey('account-work', 'team');
     const row = document.querySelector<HTMLInputElement>(`.calendar-filter input[data-calendar-key="${key}"]`);
     expect(row?.checked).toBe(true);
-    expect(row?.parentElement?.textContent).toContain('Team · Work');
+    expect(row?.getAttribute('aria-label')).toBe('Team Work');
+    expect(row?.parentElement?.querySelector('.calendar-filter__name')?.textContent).toBe('Team');
+    expect(row?.parentElement?.querySelector('.calendar-filter__account')?.textContent).toBe('Work');
   });
 
   it('reloads once after the native initial Google import settles', async () => {
@@ -282,8 +284,13 @@ describe('CalendarViewController safety and mode invariants', () => {
     }]);
     await loading;
 
-    expect(document.querySelector('.calendar-filter')?.textContent).toContain('Current · Fresh');
-    expect(document.querySelector('.calendar-filter')?.textContent).not.toContain('Old · Stale');
+    const current = document.querySelector<HTMLInputElement>(
+      `.calendar-filter input[data-calendar-key="${googleCalendarKey('fresh', 'current')}"]`,
+    );
+    expect(current?.getAttribute('aria-label')).toBe('Current Fresh');
+    expect(current?.parentElement?.querySelector('.calendar-filter__name')?.textContent).toBe('Current');
+    expect(current?.parentElement?.querySelector('.calendar-filter__account')?.textContent).toBe('Fresh');
+    expect(document.querySelector('.calendar-filter')?.textContent).not.toContain('Old');
   });
 
   it('unsubscribes when the Calendar route disconnects before the native listener resolves', async () => {
@@ -625,6 +632,181 @@ describe('CalendarViewController safety and mode invariants', () => {
     expect(mocks.getEventDetailById).toHaveBeenCalledWith('event-1');
     expect(document.querySelector('.event-preview, .event-companion')).toBeTruthy();
     expect(document.querySelector('[data-calendar-view-target="monthView"]')?.classList.contains('hidden')).toBe(false);
+  });
+
+  it('hides one event locally and restores it from the Calendar sidebar', async () => {
+    const event = makeEvent({ title: 'Team appointment' });
+    mocks.listEvents.mockResolvedValue([event]);
+    mockProjectionFromListEvents();
+    await controller.loadCalendar();
+
+    document.querySelector<HTMLButtonElement>('.calendar-event-chip')!.click();
+    await flush();
+    await flush();
+    document.querySelector<HTMLButtonElement>('.event-preview__hide-event')!.click();
+    await flush();
+
+    expect(JSON.parse(localStorage.getItem('jin:event-visibility:v1') ?? '{}')).toEqual({
+      'event-1': { title: 'Team appointment', calendar_key: 'jin' },
+    });
+    expect(document.querySelector('.calendar-event-chip')).toBeNull();
+    const show = document.querySelector<HTMLButtonElement>('.calendar-hidden-events__show')!;
+    expect(show.getAttribute('aria-label')).toBe('Show event: Team appointment');
+    show.click();
+    await flush();
+
+    expect(localStorage.getItem('jin:event-visibility:v1')).toBe('{}');
+    expect(document.querySelector<HTMLButtonElement>('.calendar-event-chip')?.dataset.eventId).toBe('event-1');
+  });
+
+  it('hides a source calendar from the preview without changing its connection', async () => {
+    const event = makeEvent({
+      source: 'google',
+      authority: 'google',
+      sync_context: {
+        provider: 'google', account_id: 'work', account_alias: 'Work',
+        calendar_id: 'hr', calendar_name: 'HR - Vacation and Sick',
+      },
+    });
+    mocks.listEvents.mockResolvedValue([event]);
+    mockProjectionFromListEvents();
+    await controller.loadCalendar();
+
+    document.querySelector<HTMLButtonElement>('.calendar-event-chip')!.click();
+    await flush();
+    await flush();
+    const hide = document.querySelector<HTMLButtonElement>('.event-preview__hide-calendar')!;
+    expect(hide.textContent).toBe('Hide all events from HR - Vacation and Sick in Jin');
+    hide.click();
+    await flush();
+
+    expect(JSON.parse(localStorage.getItem('jin:calendar-visibility:v1') ?? '{}')).toEqual({
+      [googleCalendarKey('work', 'hr')]: false,
+    });
+    expect(document.querySelector('.calendar-event-chip')).toBeNull();
+    expect(document.querySelector('.calendar-hidden-events__row')).toBeNull();
+  });
+
+  it('honors a visibility change made while Calendar remains connected', async () => {
+    localStorage.setItem('jin:event-visibility:v1', JSON.stringify({
+      'event-1': { title: 'Overnight workshop', calendar_key: 'jin' },
+    }));
+    window.dispatchEvent(new CustomEvent('jin:schedule-visibility-changed'));
+    await flush();
+
+    expect(document.querySelector('.calendar-event-chip')).toBeNull();
+    expect(document.querySelector('.calendar-hidden-events__title')?.textContent).toBe('Overnight workshop');
+  });
+
+  it('renders Google working locations as a quiet, named status in month, day, and preview', async () => {
+    mocks.listEvents.mockResolvedValue([
+      makeEvent({
+        id: 'working-location-all-day', title: 'Home', source: 'google', authority: 'google',
+        event_type: 'workingLocation', is_all_day: true, floating: false,
+        start: '2026-08-20', end: '2026-08-21',
+      }),
+      makeEvent({
+        id: 'working-location-timed', title: 'Home', source: 'google', authority: 'google',
+        event_type: 'workingLocation', start: '2026-08-20T14:00:00', end: '2026-08-20T15:00:00',
+      }),
+      makeEvent({
+        id: 'ordinary-home', title: 'Home', source: 'google', authority: 'google',
+        event_type: null, start: '2026-08-20T16:00:00', end: '2026-08-20T17:00:00',
+      }),
+    ]);
+    mockProjectionFromListEvents();
+    await controller.loadCalendar();
+    await flush();
+
+    const monthLocation = document.querySelector<HTMLButtonElement>('[data-event-id="working-location-all-day"]')!;
+    const ordinaryHome = document.querySelector<HTMLButtonElement>('[data-event-id="ordinary-home"]')!;
+    expect(monthLocation.classList.contains('calendar-event-chip--working-location')).toBe(true);
+    expect(monthLocation.textContent).toContain('Home');
+    expect(monthLocation.querySelector('i[data-lucide="map-pin"]')).toBeTruthy();
+    expect(monthLocation.getAttribute('aria-label')).toContain('Working location, Home');
+    expect(ordinaryHome.classList.contains('calendar-event-chip--working-location')).toBe(false);
+
+    controller.selectDate('2026-08-20');
+    const dayView = document.querySelector<HTMLElement>('[data-calendar-view-target="dayView"]')!;
+    const allDayLocation = dayView.querySelector<HTMLButtonElement>('[data-event-id="working-location-all-day"]')!;
+    const timedLocation = dayView.querySelector<HTMLButtonElement>('[data-event-id="working-location-timed"]')!;
+    expect(allDayLocation.classList.contains('calendar-timegrid__all-day-event--working-location')).toBe(true);
+    expect(timedLocation.classList.contains('calendar-timegrid__event--working-location')).toBe(true);
+    expect(allDayLocation.querySelector('i[data-lucide="map-pin"]')).toBeTruthy();
+    expect(timedLocation.querySelector('i[data-lucide="map-pin"]')).toBeTruthy();
+    expect(timedLocation.getAttribute('aria-label')).toContain('Working location');
+
+    const agendaLocation = dayView.querySelector<HTMLButtonElement>('[data-event-id="working-location-timed"].calendar-timegrid__agenda-item')!;
+    const agendaOrdinaryHome = dayView.querySelector<HTMLButtonElement>('[data-event-id="ordinary-home"].calendar-timegrid__agenda-item')!;
+    expect(agendaLocation.classList.contains('calendar-timegrid__agenda-item--working-location')).toBe(true);
+    expect(agendaLocation.querySelector('i[data-lucide="map-pin"]')).toBeTruthy();
+    expect(agendaLocation.querySelector('.calendar-timegrid__agenda-kind')?.textContent).toBe('Working location');
+    expect(agendaLocation.getAttribute('aria-label')).toContain('Working location, Home');
+    expect(agendaOrdinaryHome.classList.contains('calendar-timegrid__agenda-item--working-location')).toBe(false);
+    expect(agendaOrdinaryHome.textContent).toContain('Home');
+    expect(agendaOrdinaryHome.textContent).not.toContain('Working location');
+
+    allDayLocation.click();
+    await flush();
+    await flush();
+    expect(document.querySelector('.event-preview__kind--working-location')?.textContent).toBe('Working location');
+    expect(document.querySelector('.event-preview__title')?.textContent).toBe('Home');
+
+    localStorage.setItem('jin:event-locale', 'pt-BR');
+    controller.localeChanged();
+    expect(dayView.querySelector<HTMLButtonElement>('[data-event-id="working-location-all-day"]')?.getAttribute('aria-label'))
+      .toContain('Local de trabalho');
+  });
+
+  it('keeps a working location identifiable after Month overflow opens its Day detail', async () => {
+    mocks.listEvents.mockResolvedValue([
+      makeEvent({ id: 'first', title: 'First', start: '2026-08-20T09:00:00', end: '2026-08-20T10:00:00' }),
+      makeEvent({ id: 'second', title: 'Second', start: '2026-08-20T10:00:00', end: '2026-08-20T11:00:00' }),
+      makeEvent({ id: 'third', title: 'Third', start: '2026-08-20T11:00:00', end: '2026-08-20T12:00:00' }),
+      makeEvent({
+        id: 'overflow-working-location', title: 'Home', source: 'google', authority: 'google',
+        event_type: 'workingLocation', start: '2026-08-20T13:00:00', end: '2026-08-20T14:00:00',
+      }),
+    ]);
+    mockProjectionFromListEvents();
+    await controller.loadCalendar();
+    await flush();
+
+    const more = document.querySelector<HTMLButtonElement>('[data-date="2026-08-20"]')!
+      .closest('.calendar-day-cell')!.querySelector<HTMLButtonElement>('.calendar-event-more')!;
+    more.click();
+
+    const location = document.querySelector<HTMLElement>('[data-calendar-view-target="dayView"]')!
+      .querySelector<HTMLButtonElement>('[data-event-id="overflow-working-location"]')!;
+    expect(location.classList.contains('calendar-timegrid__event--working-location')).toBe(true);
+    expect(location.querySelector('i[data-lucide="map-pin"]')).toBeTruthy();
+    expect(location.getAttribute('aria-label')).toContain('Working location');
+  });
+
+  it('lets Enter activate a focused all-day working location instead of opening the empty-slot composer', async () => {
+    mocks.listEvents.mockResolvedValue([makeEvent({
+      id: 'keyboard-working-location', title: 'Home', source: 'google', authority: 'google',
+      event_type: 'workingLocation', is_all_day: true, floating: false,
+      start: '2026-08-20', end: '2026-08-21',
+    })]);
+    mockProjectionFromListEvents();
+    await controller.loadCalendar();
+    controller.selectDate('2026-08-20');
+
+    const location = document.querySelector<HTMLElement>('[data-calendar-view-target="dayView"]')!
+      .querySelector<HTMLButtonElement>('[data-event-id="keyboard-working-location"]')!;
+    location.focus();
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    location.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+
+    // jsdom does not synthesize a button click for Enter, so mirror the browser's
+    // native activation after confirming the timeline shortcut yielded to it.
+    location.click();
+    await flush();
+    await flush();
+    expect(document.querySelector('.event-preview__kind--working-location')).toBeTruthy();
+    expect(document.querySelector('#event-composer-title')).toBeNull();
   });
 
   it('keeps every month event control mounted while showing a truthful overflow', async () => {

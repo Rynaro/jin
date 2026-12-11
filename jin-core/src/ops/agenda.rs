@@ -29,8 +29,9 @@ use std::path::Path;
 use std::str::FromStr;
 
 use crate::dto::agenda::{
-    AgendaDto, AgendaEventDto, AgendaTaskDto, LinkedNoteRef, LinkedTaskRef, TodayFocusEventDto,
-    TodayProjectionDto,
+    AgendaDto, AgendaEventDto, AgendaTaskDto, LinkedNoteRef, LinkedTaskRef,
+    TodayCalendarExclusionDto, TodayFocusEventDto, TodayProjectionDto,
+    TodayVisibilityExclusionsDto,
 };
 use crate::index::query::EventRow;
 use crate::index::{self, query};
@@ -47,7 +48,8 @@ use crate::{Config, JinError, Result};
 pub fn agenda_for_date(root: &Path, date: Option<NaiveDate>) -> Result<AgendaDto> {
     let cfg = Config::load(root)?;
     let conn = index::open(&cfg.index_path())?;
-    agenda_and_rows_from_connection(&cfg, &conn, date).map(|(agenda, _)| agenda)
+    agenda_and_rows_from_connection(&cfg, &conn, date, &TodayVisibilityExclusionsDto::default())
+        .map(|(agenda, _)| agenda)
 }
 
 /// Internal shared agenda builder. The Today projection uses this with its
@@ -58,6 +60,7 @@ fn agenda_and_rows_from_connection(
     cfg: &Config,
     conn: &rusqlite::Connection,
     date: Option<NaiveDate>,
+    exclusions: &TodayVisibilityExclusionsDto,
 ) -> Result<(AgendaDto, Vec<EventRow>)> {
     let sync_conn = crate::sync::state::open_sync_db(&cfg.sync_dir()).ok();
 
@@ -76,6 +79,8 @@ fn agenda_and_rows_from_connection(
     let matching: Vec<EventRow> = rows
         .into_iter()
         .filter(|e| event_falls_on_date(e, &target_date, &display_tz_str))
+        .filter(|e| !is_google_working_location(e))
+        .filter(|e| event_is_visible(e, &cfg.google_registry, sync_conn.as_ref(), exclusions))
         .collect();
 
     let mut all_day: Vec<(String, AgendaEventDto)> = Vec::new();
@@ -186,7 +191,18 @@ pub fn today_projection_for_date(
     root: &Path,
     date: Option<NaiveDate>,
 ) -> Result<TodayProjectionDto> {
-    today_projection_for_date_at(root, date, Utc::now())
+    today_projection_for_date_with_visibility(root, date, TodayVisibilityExclusionsDto::default())
+}
+
+/// Build Today after applying the caller's transient, personal schedule
+/// choices. The choices are intentionally supplied for this read only and do
+/// not modify canonical event files, provider state, or sync behavior.
+pub fn today_projection_for_date_with_visibility(
+    root: &Path,
+    date: Option<NaiveDate>,
+    exclusions: TodayVisibilityExclusionsDto,
+) -> Result<TodayProjectionDto> {
+    today_projection_for_date_at_with_visibility(root, date, Utc::now(), &exclusions)
 }
 
 /// Deterministic seam for Today projection tests. All calendar-date decisions
@@ -195,6 +211,20 @@ pub fn today_projection_for_date_at(
     root: &Path,
     date: Option<NaiveDate>,
     now_utc: DateTime<Utc>,
+) -> Result<TodayProjectionDto> {
+    today_projection_for_date_at_with_visibility(
+        root,
+        date,
+        now_utc,
+        &TodayVisibilityExclusionsDto::default(),
+    )
+}
+
+fn today_projection_for_date_at_with_visibility(
+    root: &Path,
+    date: Option<NaiveDate>,
+    now_utc: DateTime<Utc>,
+    exclusions: &TodayVisibilityExclusionsDto,
 ) -> Result<TodayProjectionDto> {
     let cfg = Config::load(root)?;
     let display_tz_str = cfg.display_tz.clone();
@@ -209,7 +239,8 @@ pub fn today_projection_for_date_at(
     // One read transaction makes agenda events, task lanes, relationships, and
     // focus a single coherent index snapshot.
     let tx = conn.transaction().map_err(JinError::Index)?;
-    let (agenda, focus_rows) = agenda_and_rows_from_connection(&cfg, &tx, Some(selected_date))?;
+    let (agenda, focus_rows) =
+        agenda_and_rows_from_connection(&cfg, &tx, Some(selected_date), exclusions)?;
     let is_current_date = selected_date == current_date;
     let represented: HashSet<&str> = agenda
         .all_day_events
@@ -409,6 +440,92 @@ fn focus_event(
     }
 }
 
+/// Google models working locations as status events rather than appointments.
+/// They remain available to Calendar projections, while Today deliberately
+/// omits them from its agenda and focus lanes.
+fn is_google_working_location(row: &EventRow) -> bool {
+    row.source == "google" && row.event_type.as_deref() == Some("workingLocation")
+}
+
+/// Match the same membership semantics as the Calendar route. Routed Google
+/// events belong to their exact account/calendar pair. An older, un-routed
+/// Google mirror keeps Calendar's existing provider-only fallback.
+fn event_is_visible(
+    row: &EventRow,
+    registry: &crate::google::account::GoogleRegistry,
+    sync_conn: Option<&rusqlite::Connection>,
+    exclusions: &TodayVisibilityExclusionsDto,
+) -> bool {
+    if exclusions.hidden_event_ids.iter().any(|id| id == &row.id) {
+        return false;
+    }
+    if exclusions.hidden_calendars.is_empty() {
+        return true;
+    }
+
+    let destination = sync_conn
+        .and_then(|conn| crate::sync::state::latest_destination_for_jin_id(conn, &row.id).ok())
+        .flatten();
+    let hidden = match destination {
+        Some(destination)
+            if destination.provider == "google"
+                && registered_google_calendar(
+                    registry,
+                    &destination.account_id,
+                    &destination.calendar_id,
+                ) =>
+        {
+            exclusions.hidden_calendars.iter().any(|excluded| {
+                calendar_is_excluded(
+                    excluded,
+                    "google",
+                    Some(&destination.account_id),
+                    Some(&destination.calendar_id),
+                )
+            })
+        }
+        _ => exclusions
+            .hidden_calendars
+            .iter()
+            .any(|excluded| calendar_is_excluded(excluded, row.source.as_str(), None, None)),
+    };
+    !hidden
+}
+
+fn registered_google_calendar(
+    registry: &crate::google::account::GoogleRegistry,
+    account_id: &str,
+    calendar_id: &str,
+) -> bool {
+    registry
+        .accounts
+        .iter()
+        .any(|account| account.id.as_str() == account_id)
+        && registry.calendars.iter().any(|calendar| {
+            calendar.account_id.as_str() == account_id && calendar.calendar_id == calendar_id
+        })
+}
+
+fn calendar_is_excluded(
+    excluded: &TodayCalendarExclusionDto,
+    provider: &str,
+    account_id: Option<&str>,
+    calendar_id: Option<&str>,
+) -> bool {
+    if excluded.provider != provider {
+        return false;
+    }
+    match (account_id, calendar_id) {
+        (Some(account_id), Some(calendar_id)) => {
+            (excluded.account_id.as_deref() == Some(account_id)
+                && excluded.calendar_id.as_deref() == Some(calendar_id))
+                // Calendar's legacy `google` key has no destination identity.
+                || (excluded.account_id.is_none() && excluded.calendar_id.is_none())
+        }
+        _ => excluded.account_id.is_none() && excluded.calendar_id.is_none(),
+    }
+}
+
 // ── Private helpers ───────────────────────────────────────────────────────────
 
 /// Half-open intersection with the requested display-timezone day.
@@ -523,9 +640,11 @@ fn parse_naive_dt(s: &str) -> Option<NaiveDateTime> {
 #[cfg(test)]
 mod today_projection_tests {
     use super::*;
-    use crate::model::{AgendaBucket, DueDate, TaskStatus, TemporalValue, ValueType};
+    use crate::google::account::{DiscoveredCalendar, GoogleAccessRole};
+    use crate::model::{AgendaBucket, DueDate, EventSource, TaskStatus, TemporalValue, ValueType};
     use crate::ops::{api, events, init, tasks};
     use crate::store::fs;
+    use crate::sync::state::{self, ScopedEventSyncEntry, SyncDestination, MASTER_RECURRENCE_KEY};
     use tempfile::TempDir;
 
     fn event(id: &str, start: &str, end: &str) -> EventRow {
@@ -533,6 +652,7 @@ mod today_projection_tests {
             id: id.to_string(),
             title: id.to_string(),
             status: "confirmed".to_string(),
+            event_type: None,
             start: start.to_string(),
             end_time: end.to_string(),
             is_all_day: false,
@@ -604,6 +724,12 @@ mod today_projection_tests {
         .unwrap()
     }
 
+    fn mark_google_working_location(event: &mut crate::model::Event) {
+        event.frontmatter.source = EventSource::Google;
+        event.frontmatter.authority = EventSource::Google;
+        event.frontmatter.event_type = Some("workingLocation".to_string());
+    }
+
     fn utc(value: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(value)
             .unwrap()
@@ -662,6 +788,172 @@ mod today_projection_tests {
         let (active, _) = project_focus(&[row], now, "UTC");
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].minutes, 150);
+    }
+
+    #[test]
+    fn calendar_exclusions_keep_google_memberships_exact_and_support_the_legacy_fallback() {
+        let exact = TodayCalendarExclusionDto {
+            provider: "google".to_string(),
+            account_id: Some("work account".to_string()),
+            calendar_id: Some("company@example.com".to_string()),
+        };
+        assert!(calendar_is_excluded(
+            &exact,
+            "google",
+            Some("work account"),
+            Some("company@example.com"),
+        ));
+        assert!(!calendar_is_excluded(
+            &exact,
+            "google",
+            Some("personal account"),
+            Some("company@example.com"),
+        ));
+
+        let fallback = TodayCalendarExclusionDto {
+            provider: "google".to_string(),
+            account_id: None,
+            calendar_id: None,
+        };
+        assert!(calendar_is_excluded(
+            &fallback,
+            "google",
+            Some("any account"),
+            Some("any calendar"),
+        ));
+        assert!(!calendar_is_excluded(&fallback, "jin", None, None));
+    }
+
+    #[test]
+    fn personal_event_exclusions_apply_before_today_focus_and_counts() {
+        let root = root_with_display_tz("UTC");
+        let hidden = timed_event(
+            root.path(),
+            "company-wide appointment",
+            "2026-06-27T12:00:00",
+            "2026-06-27T13:00:00",
+            false,
+        );
+        let next = timed_event(
+            root.path(),
+            "personal planning",
+            "2026-06-27T14:00:00",
+            "2026-06-27T15:00:00",
+            false,
+        );
+        api::refresh(root.path()).unwrap();
+
+        let projection = today_projection_for_date_at_with_visibility(
+            root.path(),
+            None,
+            utc("2026-06-27T11:30:00Z"),
+            &TodayVisibilityExclusionsDto {
+                hidden_event_ids: vec![hidden.id().to_string()],
+                hidden_calendars: Vec::new(),
+            },
+        )
+        .unwrap();
+
+        assert!(projection
+            .agenda
+            .timed_events
+            .iter()
+            .all(|event| event.id != hidden.id()));
+        assert_eq!(projection.agenda.timed_events.len(), 1);
+        assert!(projection.active_events.is_empty());
+        assert_eq!(projection.next_event.unwrap().event_id, next.id());
+    }
+
+    #[test]
+    fn personal_calendar_exclusion_keeps_the_same_named_calendar_on_another_account() {
+        let root = root_with_display_tz("UTC");
+        let mut config = Config::load(root.path()).unwrap();
+        let company = config
+            .google_registry
+            .add_pending_account("Company")
+            .unwrap();
+        let consulting = config
+            .google_registry
+            .add_pending_account("Consulting")
+            .unwrap();
+        for account_id in [&company, &consulting] {
+            config
+                .google_registry
+                .reconcile_calendars(
+                    account_id,
+                    vec![DiscoveredCalendar {
+                        calendar_id: "company-wide".to_string(),
+                        name: "Company-wide schedule".to_string(),
+                        primary: false,
+                        access_role: GoogleAccessRole::Reader,
+                        allowed_conference_solution_types: Vec::new(),
+                    }],
+                )
+                .unwrap();
+        }
+        config.save().unwrap();
+
+        let mut company_event = timed_event(
+            root.path(),
+            "Team appointment",
+            "2026-06-27T12:00:00",
+            "2026-06-27T13:00:00",
+            false,
+        );
+        company_event.frontmatter.source = EventSource::Google;
+        company_event.frontmatter.authority = EventSource::Google;
+        fs::write_event(&root.path().join("events"), &company_event).unwrap();
+        let mut consulting_event = timed_event(
+            root.path(),
+            "Team appointment",
+            "2026-06-27T14:00:00",
+            "2026-06-27T15:00:00",
+            false,
+        );
+        consulting_event.frontmatter.source = EventSource::Google;
+        consulting_event.frontmatter.authority = EventSource::Google;
+        fs::write_event(&root.path().join("events"), &consulting_event).unwrap();
+        api::refresh(root.path()).unwrap();
+
+        let sync = state::open_sync_db(&config.sync_dir()).unwrap();
+        for (event, account_id) in [(&company_event, &company), (&consulting_event, &consulting)] {
+            state::upsert_scoped_entry(
+                &sync,
+                &ScopedEventSyncEntry {
+                    destination: SyncDestination::google(account_id.as_str(), "company-wide"),
+                    jin_id: event.id().to_string(),
+                    recurrence_key: MASTER_RECURRENCE_KEY.to_string(),
+                    google_event_id: Some(format!("remote-{}", event.id())),
+                    ical_uid: None,
+                    etag: Some("etag".to_string()),
+                    google_updated: None,
+                    last_synced_at: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let projection = today_projection_for_date_at_with_visibility(
+            root.path(),
+            None,
+            utc("2026-06-27T11:30:00Z"),
+            &TodayVisibilityExclusionsDto {
+                hidden_event_ids: Vec::new(),
+                hidden_calendars: vec![TodayCalendarExclusionDto {
+                    provider: "google".to_string(),
+                    account_id: Some(company.as_str().to_string()),
+                    calendar_id: Some("company-wide".to_string()),
+                }],
+            },
+        )
+        .unwrap();
+
+        assert_eq!(projection.agenda.timed_events.len(), 1);
+        assert_eq!(projection.agenda.timed_events[0].id, consulting_event.id());
+        assert_eq!(
+            projection.next_event.unwrap().event_id,
+            consulting_event.id()
+        );
     }
 
     #[test]
@@ -825,5 +1117,68 @@ mod today_projection_tests {
             next.is_none(),
             "invalid and already-ended intervals cannot become next focus"
         );
+    }
+
+    #[test]
+    fn today_omits_google_working_locations_but_keeps_events_named_home() {
+        let root = root_with_display_tz("UTC");
+        let ordinary_home = timed_event(
+            root.path(),
+            "Home",
+            "2026-06-27T15:00:00",
+            "2026-06-27T16:00:00",
+            false,
+        );
+
+        let mut all_day_location = events::create_event(
+            &root.path().join("events"),
+            events::CreateEventParams {
+                title: "Home".to_string(),
+                body: String::new(),
+                start: TemporalValue::Date(NaiveDate::from_ymd_opt(2026, 6, 27).unwrap()),
+                end: TemporalValue::Date(NaiveDate::from_ymd_opt(2026, 6, 28).unwrap()),
+                start_value_type: ValueType::Date,
+                end_value_type: ValueType::Date,
+                is_all_day: true,
+                start_tzid: None,
+                end_tzid: None,
+                floating: false,
+                ical_uid: None,
+                description: None,
+                location: None,
+                attendees: None,
+                conference_data: None,
+                reminders: None,
+            },
+        )
+        .unwrap();
+        mark_google_working_location(&mut all_day_location);
+        fs::write_event(&root.path().join("events"), &all_day_location).unwrap();
+
+        let mut active_location = timed_event(
+            root.path(),
+            "Home",
+            "2026-06-27T12:00:00",
+            "2026-06-27T13:00:00",
+            false,
+        );
+        mark_google_working_location(&mut active_location);
+        fs::write_event(&root.path().join("events"), &active_location).unwrap();
+        api::refresh(root.path()).unwrap();
+
+        let projection =
+            today_projection_for_date_at(root.path(), None, utc("2026-06-27T12:30:00Z")).unwrap();
+        assert!(projection.agenda.all_day_events.is_empty());
+        assert_eq!(
+            projection
+                .agenda
+                .timed_events
+                .iter()
+                .map(|event| event.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![ordinary_home.id()]
+        );
+        assert!(projection.active_events.is_empty());
+        assert_eq!(projection.next_event.unwrap().event_id, ordinary_home.id());
     }
 }

@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass: visible, provider-confirmed invitation and notification action feedback with reduced-motion equivalents",
+  "context_delta": {
+    "evidence": [
+      "Independent browser checks used synthetic RSVP send, confirmed, queued and failure states plus Mark read. Success names the originating item after row removal, and browsing retains selection.",
+      "1280x800 and 390px results include no horizontal overflow. Both operating-system and in-app reduced motion showed a static indicator. The browser console recorded 0 warnings and 0 errors.",
+      "Event detail browser trace captured the sending spinner and a single visible arrival after provider confirmation. The static text and checkmark persist after the animation.",
+      "Evidence in .artifacts/playwright-mcp/invitation-motion-confirmed-final-1280.yml, event-detail-invitation-motion-confirmed-final-1280.png, invitation-motion-console-final.txt and invitation-response-preview.gif."
+    ],
+    "fresh_context": false,
+    "transcript_access": "inherited"
+  }
+}

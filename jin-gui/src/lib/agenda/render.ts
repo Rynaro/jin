@@ -13,7 +13,7 @@
 
 import type { AgendaEventDto, AgendaTaskDto, TodayFocusEventDto } from '../../types/dto';
 import type { AgendaRowPresentation, GroupedAgenda } from './transform';
-import { calendarMembershipIdentity } from '../calendar/colors';
+import { applyCalendarColor, calendarMembershipIdentity } from '../calendar/colors';
 import { eventMessage } from '../events/locale';
 import { sourceBadgeLabel, sourceBadgeIcon, isRecurring } from './transform';
 import { formatTaskDueCompact } from '../tasks/transform';
@@ -387,21 +387,36 @@ function buildEventRow(
     titleEl.addEventListener('click', () => onNavigate('events', event.id));
   }
   const typeEl = row.querySelector('.today-event-row__type');
-  if (typeEl) typeEl.textContent = event.originating_task ? 'Task time block' : 'Event';
+  if (typeEl) {
+    const kind = event.originating_task ? 'Task time block' : '';
+    typeEl.textContent = kind;
+    typeEl.classList.toggle('hidden', !kind);
+  }
 
   // ── Source badge — text label + icon (NEVER color-only) ───────────────────
   const badgeEl = row.querySelector('.today-event-row__source-badge') as HTMLElement | null;
   const badgeLabelEl = row.querySelector('.today-event-row__source-label');
   const badgeIconEl = row.querySelector('.today-event-row__source-icon');
+  const badgeSwatchEl = row.querySelector('.today-event-row__calendar-swatch') as HTMLElement | null;
   if (badgeEl && badgeLabelEl && badgeIconEl) {
     const membership = calendarMembershipIdentity(event, eventMessage('jinCalendarName'));
     const route = event.sync_context?.provider === 'google' ? event.sync_context : null;
-    const label = route ? `Google · ${membership.label}` : sourceBadgeLabel(event.source);
+    const hasNamedCalendar = route !== null || membership.provider !== 'google';
+    const label = hasNamedCalendar ? membership.label : sourceBadgeLabel(event.source);
+    const provenance = route
+      ? `Google calendar · ${route.account_alias} · ${membership.label}`
+      : `Source: ${label}`;
     badgeLabelEl.textContent = label;
+    badgeIconEl.classList.toggle('hidden', hasNamedCalendar);
     badgeIconEl.setAttribute('data-lucide', sourceBadgeIcon(membership.provider));
-    badgeEl.setAttribute('aria-label', route ? label : `Source: ${label}`);
+    badgeEl.setAttribute('aria-label', provenance);
+    badgeEl.title = provenance;
     // data-source is a supplementary CSS hook for colour (NOT the primary identifier)
     badgeEl.dataset.source = membership.provider;
+    if (badgeSwatchEl) {
+      badgeSwatchEl.classList.toggle('hidden', !hasNamedCalendar);
+      if (hasNamedCalendar) applyCalendarColor(badgeSwatchEl, membership.color);
+    }
   }
 
   // ── Recurring flag ────────────────────────────────────────────────────────

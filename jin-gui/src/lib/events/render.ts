@@ -24,6 +24,7 @@ import type {
 import {
   sourceBadgeLabel,
   sourceBadgeIcon,
+  isGoogleWorkingLocation,
   formatEventTime,
   formatEventDate,
 } from './transform';
@@ -219,6 +220,13 @@ export function renderEventDetail(
   sourceBadgeEl.appendChild(sourceLabelEl);
   metaEl.appendChild(sourceBadgeEl);
 
+  if (isGoogleWorkingLocation(event)) {
+    const kind = document.createElement('span');
+    kind.className = 'event-detail__kind-badge event-detail__kind-badge--working-location jin-badge';
+    kind.textContent = eventMessage('workingLocation', locale);
+    metaEl.appendChild(kind);
+  }
+
   if (detail.capabilities.display_kind === 'time-block') {
     const kind = document.createElement('span');
     kind.className = 'event-detail__kind-badge jin-badge';
@@ -357,18 +365,26 @@ export function renderEventDetail(
   article.appendChild(timeSection);
 
   const invitation = detail.capabilities.collaboration?.invitation;
+  let operationStatus: HTMLParagraphElement | null = null;
   if (invitation) {
     const rsvp = renderInvitationResponseControls({
       confirmedResponse: invitation.provider_response,
       requestedResponse: invitation.requested_response,
       pending: invitation.state === 'queued' || invitation.state === 'sending',
-      available: invitation.can_respond,
+      // Keep rendered capability aligned with the controller guard. A confirmed
+      // or obsolete invitation is history, not a second response opportunity.
+      available: invitation.can_respond && (invitation.state === 'idle' || invitation.state === 'failed'),
       disabledReason: invitation.disabled_reason,
     }, {
       onRespond: (choice, control) => options.onRespondInvitation?.(detail, choice, control),
     });
     rsvp.classList.add('event-detail__rsvp');
     article.appendChild(rsvp);
+    operationStatus = document.createElement('p');
+    operationStatus.className = 'event-detail__operation-status jin-status-message jin-action-feedback hidden';
+    operationStatus.setAttribute('role', 'status');
+    operationStatus.setAttribute('aria-live', 'polite');
+    article.appendChild(operationStatus);
   }
 
   if (event.location) {
@@ -466,13 +482,15 @@ export function renderEventDetail(
   more.appendChild(moreBody);
   article.appendChild(more);
 
-  const status = document.createElement('p');
-  status.className = 'event-detail__operation-status hidden';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  const syncButton = article.querySelector('.event-detail__sync');
-  if (syncButton) syncButton.insertAdjacentElement('afterend', status);
-  else article.appendChild(status);
+  if (!operationStatus) {
+    operationStatus = document.createElement('p');
+    operationStatus.className = 'event-detail__operation-status jin-status-message jin-action-feedback hidden';
+    operationStatus.setAttribute('role', 'status');
+    operationStatus.setAttribute('aria-live', 'polite');
+    const syncButton = article.querySelector('.event-detail__sync');
+    if (syncButton) syncButton.insertAdjacentElement('afterend', operationStatus);
+    else article.appendChild(operationStatus);
+  }
 
   el.detailContent.appendChild(article);
 }

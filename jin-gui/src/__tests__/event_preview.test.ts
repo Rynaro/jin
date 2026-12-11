@@ -88,4 +88,46 @@ describe('event quick preview', () => {
     );
     expect(pending.querySelector('.event-preview__sync--routine')).toBeNull();
   });
+
+  it('offers personal schedule controls without changing the event provider', () => {
+    const hideEvent = vi.fn();
+    const hideCalendar = vi.fn();
+    const event = eventFixture({ title: 'Team appointment' });
+    const preview = renderEventPreview(detailFixture(event), {
+      onHideEvent: hideEvent,
+      onHideCalendar: hideCalendar,
+    }, { locale: 'en' });
+
+    const hideEventButton = preview.querySelector<HTMLButtonElement>('.event-preview__hide-event')!;
+    const hideCalendarButton = preview.querySelector<HTMLButtonElement>('.event-preview__hide-calendar')!;
+    expect(hideEventButton.textContent).toBe('Hide this event in Jin');
+    expect(hideCalendarButton.textContent).toBe('Hide all events from Família in Jin');
+    hideEventButton.click();
+    hideCalendarButton.click();
+
+    expect(hideEvent).toHaveBeenCalledWith(event);
+    expect(hideCalendar).toHaveBeenCalledWith(event);
+  });
+
+  it('only offers event hiding for a legacy Google event without a calendar route', () => {
+    const preview = renderEventPreview(detailFixture(eventFixture({ sync_context: undefined })), {
+      onHideEvent: vi.fn(),
+      onHideCalendar: vi.fn(),
+    }, { locale: 'en' });
+
+    expect(preview.querySelector('.event-preview__hide-event')).toBeTruthy();
+    expect(preview.querySelector('.event-preview__hide-calendar')).toBeNull();
+  });
+
+  it('uses the calendar name verbatim without repeating its suffix', () => {
+    const preview = renderEventPreview(detailFixture(eventFixture({
+      sync_context: {
+        ...eventFixture().sync_context!,
+        calendar_name: 'Team Calendar',
+      },
+    })), { onHideCalendar: vi.fn() }, { locale: 'en' });
+
+    expect(preview.querySelector('.event-preview__hide-calendar')?.textContent)
+      .toBe('Hide all events from Team Calendar in Jin');
+  });
 });

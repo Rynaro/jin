@@ -15,8 +15,9 @@ pub mod tag;
 pub mod task;
 
 pub use agenda::{
-    AgendaDto, AgendaEventDto, AgendaTaskDto, LinkedNoteRef, LinkedTaskRef, TodayFocusEventDto,
-    TodayProjectionDto,
+    AgendaDto, AgendaEventDto, AgendaTaskDto, LinkedNoteRef, LinkedTaskRef,
+    TodayCalendarExclusionDto, TodayFocusEventDto, TodayProjectionDto,
+    TodayVisibilityExclusionsDto,
 };
 pub use dangling::DanglingEdgeDto;
 pub use event::{

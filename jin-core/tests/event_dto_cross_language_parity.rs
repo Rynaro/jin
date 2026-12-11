@@ -16,6 +16,7 @@ fn provider_event_serialization_matches_cross_language_fixture() {
         end_tzid: Some("America/Sao_Paulo".into()),
         floating: false,
         status: "confirmed".into(),
+        event_type: None,
         source: "google".into(),
         authority: "external".into(),
         ical_uid: Some("google-event-123@example.com".into()),

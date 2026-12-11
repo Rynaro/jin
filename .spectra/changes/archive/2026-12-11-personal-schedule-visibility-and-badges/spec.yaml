@@ -1,0 +1,75 @@
+change_id: personal-schedule-visibility-and-badges
+eidolon: ramza
+version: 1
+kind: spec
+status: ready-for-implementation
+tier: full
+executor: vivi
+checker: vigil
+objective: >
+  Let each user hide exact events or provider calendars from Today and Calendar
+  through reversible device-local preferences, keep Today projection authoritative,
+  and refine Today calendar/recurrence metadata into Jin's calm native language.
+scope:
+  include:
+    - shared device-local calendar and event visibility preferences
+    - exact provider/account/calendar identity across the Today bridge
+    - backend filtering before Today agenda, active, next, count, and connected-work outcomes
+    - Calendar month, week, day, Agenda, overflow, preview, and restore controls
+    - Today-owned source and recurrence metadata styling
+    - English and Portuguese control copy
+  exclude:
+    - Google event mutation, RSVP, deletion, unsubscribe, or sync enablement
+    - canonical event schema changes for visibility
+    - workspace export of device-local visibility preferences
+    - series-wide hiding through iCalUID
+    - global badge-system redesign
+storage:
+  calendar_visibility_key: "jin:calendar-visibility:v1"
+  event_visibility: "versioned local preference keyed by exact Jin event ID with inert restore metadata"
+  default: visible
+  corruption_policy: fail_open
+identity:
+  event: exact_jin_event_id
+  google_calendar: [provider, account_id, calendar_id]
+  jin_calendar: local_jin_calendar
+  forbidden: [calendar_name_matching, title_matching]
+today_contract:
+  authoritative_owner: jin-core
+  filter_stage: before_agenda_and_focus_projection
+  affected_outputs: [all_day_events, timed_events, active_events, next_event, displayed_count, connected_work]
+  missing_filter: preserve_existing_behavior
+ui_contract:
+  actions: [hide_this_event, hide_this_calendar, show_event, show_calendar, reset_all]
+  restoration_owner: calendar_visibility_manager
+  badge_direction: quiet_neutral_calendar_cue_and_recurring_status
+  omit_generic_event_label: true
+  retain_meaningful_kinds: [task_time_block, overlap]
+  working_location_contract: "excluded from Today; distinct in Calendar"
+acceptance_checks:
+  - AC-VIS-01
+  - AC-VIS-02
+  - AC-VIS-03
+  - AC-VIS-04
+  - AC-VIS-05
+  - AC-VIS-06
+  - AC-VIS-07
+  - AC-VIS-08
+  - AC-VIS-09
+  - AC-VIS-10
+  - AC-VIS-11
+  - AC-VIS-12
+  - AC-VIS-13
+verification:
+  - focused visibility preference parser and controller tests
+  - core Today projection exact-event and exact-calendar regressions
+  - Tauri bridge payload parity tests
+  - calendar month/week/day/Agenda/overflow visibility tests
+  - Today row semantic and style assertions
+  - npm --prefix jin-gui test
+  - npm --prefix jin-gui run lint:css
+  - npm --prefix jin-gui run build
+  - cargo fmt --all -- --check
+  - cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+  - cargo test --locked --workspace
+  - responsive Playwright evidence plus native Tauri owner check

@@ -55,11 +55,22 @@ pub fn google_to_jin(
     jin_id: &str,
     calendar_id: &str,
 ) -> crate::Result<EventFrontmatter> {
+    let event_type = resource
+        .get("eventType")
+        .and_then(|v| v.as_str())
+        .filter(|value| *value != "default")
+        .map(str::to_string);
+
     let title = resource
         .get("summary")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let title = if title.trim().is_empty() && event_type.as_deref() == Some("workingLocation") {
+        working_location_label(resource).unwrap_or_else(|| "Working location".to_string())
+    } else {
+        title
+    };
 
     let description = resource
         .get("description")
@@ -92,6 +103,11 @@ pub fn google_to_jin(
         .get("visibility")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+
+    // `eventType` distinguishes provider status records such as a working
+    // location from ordinary events. Google omits it for the normal `default`
+    // type, so retain only non-default values to keep older Jin records
+    // backwards compatible.
 
     // ── Meeting metadata ─────────────────────────────────────────────────────
     let organizer = parse_optional_object::<EventOrganizer>(resource, "organizer")?;
@@ -196,6 +212,7 @@ pub fn google_to_jin(
         updated,
         transparency,
         visibility,
+        event_type,
         organizer,
         attendees,
         attendees_omitted,
@@ -211,6 +228,28 @@ pub fn google_to_jin(
         calendar_id: calendar_id.to_string(),
         derived_from: None,
     })
+}
+
+pub(crate) fn working_location_label(resource: &serde_json::Value) -> Option<String> {
+    let properties = resource.get("workingLocationProperties")?;
+    match properties.get("type").and_then(|value| value.as_str())? {
+        "homeOffice" => Some("Home".to_string()),
+        "officeLocation" => properties
+            .get("officeLocation")
+            .and_then(|value| value.get("label"))
+            .and_then(|value| value.as_str())
+            .filter(|label| !label.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| Some("Office".to_string())),
+        "customLocation" => properties
+            .get("customLocation")
+            .and_then(|value| value.get("label"))
+            .and_then(|value| value.as_str())
+            .filter(|label| !label.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| Some("Working location".to_string())),
+        _ => Some("Working location".to_string()),
+    }
 }
 
 // ── jin_to_google ─────────────────────────────────────────────────────────────
@@ -813,6 +852,88 @@ mod tests {
     }
 
     #[test]
+    fn working_location_keeps_google_type_and_supplies_home_when_summary_is_absent() {
+        let resource = serde_json::json!({
+            "id": "working-home", "iCalUID": "working-home@example.com",
+            "status": "confirmed", "eventType": "workingLocation",
+            "workingLocationProperties": { "type": "homeOffice" },
+            "start": { "date": "2026-12-14" },
+            "end": { "date": "2026-12-19" },
+            "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"
+        });
+
+        let event = google_to_jin(&resource, "01JWORKHOME", "primary").unwrap();
+        assert_eq!(event.event_type.as_deref(), Some("workingLocation"));
+        assert_eq!(event.title, "Home");
+        assert!(event.is_all_day);
+    }
+
+    #[test]
+    fn working_location_uses_google_office_and_custom_labels_without_summary() {
+        for (properties, expected) in [
+            (
+                serde_json::json!({ "type": "officeLocation", "officeLocation": { "label": "HQ" } }),
+                "HQ",
+            ),
+            (
+                serde_json::json!({ "type": "customLocation", "customLocation": { "label": "Library" } }),
+                "Library",
+            ),
+        ] {
+            let resource = serde_json::json!({
+                "id": "working-location", "status": "confirmed", "eventType": "workingLocation",
+                "workingLocationProperties": properties,
+                "start": { "date": "2026-12-14" }, "end": { "date": "2026-12-15" },
+                "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"
+            });
+            assert_eq!(
+                google_to_jin(&resource, "01JWORKLABEL", "primary")
+                    .unwrap()
+                    .title,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn working_location_without_a_label_uses_a_cozy_nonblank_fallback() {
+        let office = serde_json::json!({
+            "id": "office", "status": "confirmed", "eventType": "workingLocation",
+            "workingLocationProperties": { "type": "officeLocation", "officeLocation": {} },
+            "start": { "date": "2026-12-14" }, "end": { "date": "2026-12-15" },
+            "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"
+        });
+        let custom = serde_json::json!({
+            "id": "custom", "status": "confirmed", "eventType": "workingLocation",
+            "summary": "   ",
+            "workingLocationProperties": { "type": "customLocation", "customLocation": {} },
+            "start": { "date": "2026-12-14" }, "end": { "date": "2026-12-15" },
+            "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"
+        });
+        assert_eq!(
+            google_to_jin(&office, "01JOFFICE", "primary")
+                .unwrap()
+                .title,
+            "Office"
+        );
+        assert_eq!(
+            google_to_jin(&custom, "01JCUSTOM", "primary")
+                .unwrap()
+                .title,
+            "Working location"
+        );
+    }
+
+    #[test]
+    fn ordinary_home_does_not_gain_a_provider_event_type() {
+        let mut resource = sample_google_event();
+        resource["summary"] = serde_json::json!("Home");
+        let event = google_to_jin(&resource, "01JORDINARYHOME", "primary").unwrap();
+        assert_eq!(event.title, "Home");
+        assert_eq!(event.event_type, None);
+    }
+
+    #[test]
     fn reminder_defaults_and_explicit_no_reminders_remain_distinct() {
         let mut defaults = sample_google_event();
         defaults["reminders"] = serde_json::json!({ "useDefault": true });
@@ -1117,6 +1238,7 @@ mod tests {
             updated: now,
             transparency: None,
             visibility: None,
+            event_type: None,
             organizer: None,
             attendees: None,
             attendees_omitted: None,
@@ -1171,6 +1293,7 @@ mod tests {
             updated: now,
             transparency: None,
             visibility: None,
+            event_type: None,
             organizer: None,
             attendees: None,
             attendees_omitted: None,

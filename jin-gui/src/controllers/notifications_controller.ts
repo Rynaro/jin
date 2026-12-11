@@ -35,11 +35,27 @@ import type {
   NotificationItemDto,
 } from '../types/dto';
 import { renderRecurrenceScope } from '../lib/events/recurrence_scope';
+import { invitationResponseFeedback } from '../lib/events/invitation';
 import { formatTaskDue } from '../lib/tasks/transform';
 import type TemporalEditorController from './temporal_editor_controller';
 import type { TemporalEditorCommit } from './temporal_editor_controller';
 
 type InvitationChoice = 'allow' | 'maybe' | 'refuse';
+type FeedbackTone = 'neutral' | 'pending' | 'success' | 'error';
+
+function invitationResponseSuccessMessage(item: NotificationItemDto): string {
+  if (item.kind !== 'calendar_invitation') return 'Response updated.';
+  const label = item.provider_response_status === 'accepted' ? 'Accepted'
+    : item.provider_response_status === 'tentative' ? 'Maybe'
+      : item.provider_response_status === 'declined' ? 'Declined' : null;
+  if (item.status === 'acted' && item.action_state === 'succeeded' && label) {
+    return `Google confirmed: ${label} for ${item.title}.`;
+  }
+  if (item.status === 'action_pending' || item.action_state === 'queued' || item.action_state === 'sending') {
+    return 'Response is pending Google confirmation.';
+  }
+  return 'Response changed. Check the current response before continuing.';
+}
 
 function isNotificationError(value: unknown): value is NotificationCommandErrorDto {
   if (!value || typeof value !== 'object') return false;
@@ -104,6 +120,7 @@ export default class NotificationsController extends Controller {
   private items: NotificationItemDto[] = [];
   private selectedId: string | null = null;
   private busyItemId: string | null = null;
+  private pendingInvitationChoice: InvitationChoice | null = null;
   private eventCompanion: EventCompanion | null = null;
   private filter: NotificationFilter = 'all';
   private loadGeneration = 0;
@@ -294,8 +311,10 @@ export default class NotificationsController extends Controller {
           expected_item_version: item.version,
           operation_id: newOperationId('calendar-rsvp-retry'),
         }),
-        'Invitation response queued for retry.',
+        invitationResponseSuccessMessage,
         control,
+        false,
+        item.requested_action as InvitationChoice,
       );
       return;
     }
@@ -316,10 +335,10 @@ export default class NotificationsController extends Controller {
             const updatedTask = await getTaskById(item.task_id);
             const effect = updatedTask.recurrence_effect;
             return effect?.next_occurrence_id && effect.next_due
-              ? `Task marked done. Next: ${formatTaskDue(effect.next_due)}` : 'Task marked done.';
+              ? `Marked “${item.title}” done. Next: ${formatTaskDue(effect.next_due)}` : `Marked “${item.title}” done.`;
           } catch {
             // Completion succeeded; a read failure must not recast it as an action failure.
-            return 'Task occurrence completed.';
+            return `Marked “${item.title}” done.`;
           }
         },
         control as HTMLElement,
@@ -331,7 +350,7 @@ export default class NotificationsController extends Controller {
       const read = !item.read_at;
       await this.runMutation(
         () => setNotificationRead({ item_id: item.id, read, expected_version: item.version }),
-        read ? 'Notification marked read.' : 'Notification marked unread.',
+        read ? `Marked “${item.title}” as read.` : `Marked “${item.title}” as unread.`,
         control as HTMLElement,
       );
       return;
@@ -350,12 +369,10 @@ export default class NotificationsController extends Controller {
       && item.capabilities.can_defer
     ) {
       let visibleAfter: Date;
-      let message = 'Notification deferred for one hour.';
       if (action === 'defer-tomorrow') {
         visibleAfter = new Date();
         visibleAfter.setDate(visibleAfter.getDate() + 1);
         visibleAfter.setHours(9, 0, 0, 0);
-        message = 'Notification deferred until tomorrow morning.';
       } else {
         visibleAfter = new Date(Date.now() + 60 * 60 * 1000);
       }
@@ -365,7 +382,9 @@ export default class NotificationsController extends Controller {
           visible_after: visibleAfter.toISOString(),
           expected_version: item.version,
         }),
-        message,
+        action === 'defer-tomorrow'
+          ? `Deferred “${item.title}” until tomorrow morning.`
+          : `Deferred “${item.title}” for one hour.`,
         control,
       );
       return;
@@ -373,7 +392,7 @@ export default class NotificationsController extends Controller {
     if (action === 'dismiss' && item.status === 'active' && item.capabilities.can_dismiss) {
       await this.runMutation(
         () => dismissNotificationItem({ item_id: item.id, expected_version: item.version }),
-        'Notification dismissed.',
+        `Dismissed “${item.title}”.`,
         control as HTMLElement,
       );
     }
@@ -409,7 +428,7 @@ export default class NotificationsController extends Controller {
             visible_after: visibleAfter.toISOString(),
             expected_version: item.version,
           }),
-          'Notification deferred until the selected time.',
+          `Deferred “${item.title}” until the selected time.`,
           control,
         );
       },
@@ -428,7 +447,6 @@ export default class NotificationsController extends Controller {
       || item.status !== 'active'
       || !item.capabilities.can_respond
     ) return;
-    const label = response === 'allow' ? 'allowed' : response === 'maybe' ? 'marked maybe' : 'refused';
     await this.runMutation(
       () => respondCalendarInvitation({
         item_id: item.id,
@@ -437,8 +455,10 @@ export default class NotificationsController extends Controller {
         response,
         recurrence_scope: scope,
       }),
-      `Invitation ${label}. Pending provider confirmation.`,
+      invitationResponseSuccessMessage,
       focus,
+      false,
+      response,
     );
   }
 
@@ -447,28 +467,46 @@ export default class NotificationsController extends Controller {
     successMessage: string | ((updated: NotificationItemDto) => string | Promise<string>),
     focus: HTMLElement | null,
     tasksChanged = false,
+    pendingInvitationChoice: InvitationChoice | null = null,
   ): Promise<void> {
     const item = this.selectedItem();
     if (!item) return;
+    const actedItemId = item.id;
     this.busyItemId = item.id;
+    this.pendingInvitationChoice = pendingInvitationChoice;
     this.render();
-    this.announce('Working…');
+    this.announce(pendingInvitationChoice === 'allow'
+      ? `Sending your acceptance for ${item.title} to Google Calendar…`
+      : pendingInvitationChoice === 'maybe'
+        ? `Sending your Maybe response for ${item.title} to Google Calendar…`
+        : pendingInvitationChoice === 'refuse'
+          ? `Sending your decline for ${item.title} to Google Calendar…`
+          : 'Working…', pendingInvitationChoice ? 'pending' : 'neutral');
     try {
       const updated = await mutate();
       this.replaceItem(updated);
       if (tasksChanged) this.dispatch('tasks-changed', { prefix: 'jin', bubbles: true });
+      const message = typeof successMessage === 'function' ? await successMessage(updated) : successMessage;
+      const feedback = pendingInvitationChoice
+        ? invitationResponseFeedback(updated, pendingInvitationChoice, true)
+        : { message, tone: 'success' as const, animate: true };
+      this.announce(feedback.message, feedback.tone, feedback.animate);
+      if (updated.kind === 'calendar_invitation' && updated.status === 'acted' && updated.action_state === 'succeeded') {
+        this.dispatch('events-mutated', { prefix: 'jin', bubbles: true });
+      }
       await this.refresh();
-      this.announce(typeof successMessage === 'function' ? await successMessage(updated) : successMessage);
     } catch (error: unknown) {
       if (isNotificationError(error) && error.item) this.replaceItem(error.item);
       await this.refresh();
       const message = isNotificationError(error) ? error.message : 'The action could not be completed.';
-      this.announce(`Action failed: ${message}`);
+      this.announce(`Action failed for ${item.title}: ${message}`, 'error');
     } finally {
       this.busyItemId = null;
+      this.pendingInvitationChoice = null;
       this.render();
       const action = focus?.dataset.notificationAction;
-      restoreNotificationFocus(this.detailTarget, action ?? null);
+      if (this.selectedId === actedItemId) restoreNotificationFocus(this.detailTarget, action ?? null);
+      else if (this.selectedId === null && this.isMobile()) this.activeFilterControl()?.focus();
     }
   }
 
@@ -476,7 +514,6 @@ export default class NotificationsController extends Controller {
     const index = this.items.findIndex((item) => item.id === updated.id);
     if (index >= 0) this.items[index] = updated;
     else this.items.unshift(updated);
-    this.selectedId = updated.id;
   }
 
   private render(): void {
@@ -485,10 +522,12 @@ export default class NotificationsController extends Controller {
     renderNotificationList(this.listTarget, this.items, {
       selectedId: this.selectedId,
       busyItemId: this.busyItemId,
+      pendingInvitationChoice: this.pendingInvitationChoice,
     });
     renderNotificationDetail(this.detailTarget, this.selectedItem(), {
       selectedId: this.selectedId,
       busyItemId: this.busyItemId,
+      pendingInvitationChoice: this.pendingInvitationChoice,
     });
     initIcons(this.element);
   }
@@ -527,8 +566,25 @@ export default class NotificationsController extends Controller {
     this.partialErrorTarget.classList.remove('hidden');
   }
 
-  private announce(message: string): void {
+  private announce(
+    message: string,
+    tone: FeedbackTone = 'neutral',
+    animate = false,
+  ): void {
     announceNotification(this.liveTarget, message);
+    this.liveTarget.classList.toggle('hidden', message.length === 0);
+    this.liveTarget.dataset.feedbackTone = tone;
+    this.liveTarget.dataset.state = tone;
+    if (!animate) {
+      this.liveTarget.classList.remove('jin-action-feedback--arrived');
+      return;
+    }
+    this.liveTarget.classList.remove('jin-action-feedback--arrived');
+    // Restart the one-shot cue for each completed action. The persisted item
+    // itself never determines this ephemeral presentation state.
+    void this.liveTarget.offsetWidth;
+    this.liveTarget.classList.add('jin-action-feedback--arrived');
+    window.setTimeout(() => this.liveTarget.classList.remove('jin-action-feedback--arrived'), 320);
   }
 
   private updateBadge(count: number): void {
@@ -572,7 +628,8 @@ export default class NotificationsController extends Controller {
   ): void {
     this.pendingResponse = response;
     this.pendingResponseButton = button;
-    this.scopeTitleTarget.textContent = `Apply ${response === 'allow' ? 'Allow' : response === 'maybe' ? 'Maybe' : 'Refuse'} to`;
+    const responseLabel = response === 'allow' ? 'accept' : response === 'maybe' ? 'mark maybe' : 'decline';
+    this.scopeTitleTarget.textContent = `Choose where to ${responseLabel}`;
 
     const supported = scopes.filter(
       (scope): scope is 'this_occurrence' | 'entire_series' =>
@@ -601,6 +658,7 @@ export default class NotificationsController extends Controller {
 
     if (typeof this.scopeDialogTarget.showModal === 'function') this.scopeDialogTarget.showModal();
     else this.scopeDialogTarget.setAttribute('open', '');
+    this.announce(`Choose whether to ${responseLabel} this occurrence or the entire series.`);
     const focusInput =
       fieldset.querySelector<HTMLInputElement>('input[value="this_occurrence"]')
       ?? this.scopeThisTarget;

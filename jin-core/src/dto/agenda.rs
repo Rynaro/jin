@@ -14,6 +14,30 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A personal, device-local Calendar membership excluded from Today.
+///
+/// The GUI owns persistence.  This DTO only carries its current selection into
+/// a single projection request, so it cannot alter provider sync or canonical
+/// events.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TodayCalendarExclusionDto {
+    pub provider: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<String>,
+}
+
+/// Personal schedule choices supplied by the GUI when it asks for Today.
+/// Missing values intentionally mean that every event remains visible.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TodayVisibilityExclusionsDto {
+    #[serde(default)]
+    pub hidden_event_ids: Vec<String>,
+    #[serde(default)]
+    pub hidden_calendars: Vec<TodayCalendarExclusionDto>,
+}
+
 /// A note referenced from an agenda event (e.g., a prep note).
 ///
 /// Carries both the id and title so the user can run `jin note show <id>`
