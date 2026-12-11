@@ -80,6 +80,11 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
                     state.root.clone(),
                     state.reminder_wake.clone(),
                 );
+                scheduler::spawn_calendar_watch(
+                    app.handle().clone(),
+                    state.root.clone(),
+                    state.reminder_wake.clone(),
+                );
             }
             Ok(())
         })
@@ -140,6 +145,8 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::notification_center::list_notification_items,
             commands::notification_center::get_notification_item,
             commands::notification_center::notification_center_summary,
+            commands::notification_center::invitation_notifications_enabled,
+            commands::notification_center::set_invitation_notifications_enabled,
             commands::notification_center::set_notification_read,
             commands::notification_center::defer_notification_item,
             commands::notification_center::dismiss_notification_item,

@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "orchestrator"
+  },
+  "performative": "INFORM",
+  "objective": "INFORM(verify_pass) VIGIL accepted the shared checkbox component and calendar invitation wording.",
+  "context_delta": {
+    "acceptance_checks": [
+      "calendar-invitation-copy",
+      "shared-native-checkbox",
+      "checkbox-state-accessibility"
+    ],
+    "change_id": "shared-checkbox-calendar-invitations",
+    "fresh_context": true,
+    "intent": "verify_pass",
+    "summary": "Review verified static and generated forms, programmatic controls, task and Notes indicator variants, accessible focus and alignment. Independent test selection passed 160/160.",
+    "verdict": "pass"
+  }
+}

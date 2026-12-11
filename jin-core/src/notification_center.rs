@@ -1087,14 +1087,19 @@ impl NotificationCenter {
                        resolved_at=CASE WHEN ?4 THEN NULL ELSE resolved_at END,\n\
                        resolution_origin=CASE WHEN ?4 THEN NULL ELSE resolution_origin END,\n\
                        source_reason=CASE WHEN ?4 THEN NULL ELSE source_reason END,\n\
-                       native_state=CASE WHEN native_state='not_requested' AND ?5 THEN 'pending' ELSE native_state END,\n\
-                       last_seen_at=?6,updated_at=?6,version=version+1 WHERE id=?7",
+                       native_state=CASE\n\
+                         WHEN native_state='not_requested' AND ?5 THEN 'pending'\n\
+                         WHEN native_state='suppressed' AND ?5 AND ?6 THEN 'pending'\n\
+                         ELSE native_state\n\
+                       END,\n\
+                       last_seen_at=?7,updated_at=?7,version=version+1 WHERE id=?8",
                     params![
                         source.source_revision,
                         payload_json,
                         status.as_str(),
                         reopen,
                         source.request_native_signal,
+                        source.new_response_cycle,
                         now_text,
                         item.id
                     ],
@@ -1270,6 +1275,18 @@ impl NotificationCenter {
         request: &NotificationListRequest,
         now: DateTime<Utc>,
     ) -> std::result::Result<NotificationCenterPage, NotificationCommandError> {
+        self.list_with_invitation_visibility(request, now, true)
+    }
+
+    /// Project the durable center through the user's invitation-notification
+    /// preference. The underlying invitation record remains available to the
+    /// Calendar RSVP flow; hiding it here must happen before cursor pagination.
+    pub fn list_with_invitation_visibility(
+        &mut self,
+        request: &NotificationListRequest,
+        now: DateTime<Utc>,
+        invitations_enabled: bool,
+    ) -> std::result::Result<NotificationCenterPage, NotificationCommandError> {
         let limit = request.limit.unwrap_or(50);
         if !(1..=100).contains(&limit) {
             return Err(NotificationCommandError::new(
@@ -1289,6 +1306,10 @@ impl NotificationCenter {
             .map_err(NotificationCommandError::from_jin)?
             .into_iter()
             .filter(|item| item.created_at <= watermark)
+            .filter(|item| {
+                invitations_enabled
+                    || !matches!(&item.payload, NotificationPayload::CalendarInvitation(_))
+            })
             .filter(|item| item_matches_filter(item, request, now))
             .collect::<Vec<_>>();
         items.sort_by_key(item_sort_key);
@@ -1308,28 +1329,46 @@ impl NotificationCenter {
         } else {
             None
         };
+        let mut partial_errors = self
+            .source_errors(20)
+            .map_err(NotificationCommandError::from_jin)?;
+        if !invitations_enabled {
+            partial_errors
+                .retain(|error| error.source_kind != NotificationSourceKind::CalendarInvitation);
+        }
         Ok(NotificationCenterPage {
             items,
             next_cursor,
             snapshot_watermark: watermark,
-            partial_errors: self
-                .source_errors(20)
-                .map_err(NotificationCommandError::from_jin)?,
+            partial_errors,
         })
     }
 
     pub fn summary(&mut self, now: DateTime<Utc>) -> Result<NotificationCenterSummary> {
+        self.summary_with_invitation_visibility(now, true)
+    }
+
+    /// Summary counterpart to `list_with_invitation_visibility`; badges must
+    /// reflect the same projection as the Notification Center list.
+    pub fn summary_with_invitation_visibility(
+        &mut self,
+        now: DateTime<Utc>,
+        invitations_enabled: bool,
+    ) -> Result<NotificationCenterSummary> {
         self.wake_deferred(now)?;
         let items = all_items(&self.conn)?;
         let visible = items.iter().filter(|item| {
-            matches!(
-                item.status,
-                NotificationStatus::Active | NotificationStatus::ActionPending
-            ) && item
-                .visible_after
-                .as_deref()
-                .and_then(|value| parse_time(value).ok())
-                .is_none_or(|instant| instant <= now)
+            (invitations_enabled
+                || !matches!(&item.payload, NotificationPayload::CalendarInvitation(_)))
+                && matches!(
+                    item.status,
+                    NotificationStatus::Active | NotificationStatus::ActionPending
+                )
+                && item
+                    .visible_after
+                    .as_deref()
+                    .and_then(|value| parse_time(value).ok())
+                    .is_none_or(|instant| instant <= now)
         });
         let mut summary = NotificationCenterSummary::default();
         for item in visible {
@@ -1344,7 +1383,8 @@ impl NotificationCenter {
                 summary.errors += 1;
             }
         }
-        summary.partial_error_count = self.source_error_count()?;
+        summary.partial_error_count =
+            self.source_error_count_with_invitation_visibility(invitations_enabled)?;
         Ok(summary)
     }
 
@@ -1786,8 +1826,29 @@ impl NotificationCenter {
         now: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<NotificationItem>> {
+        self.claim_native_deliveries_with_invitation_visibility(now, limit, true)
+    }
+
+    /// Muting invitations consumes existing pending/failed native work rather
+    /// than merely skipping it. Re-enabling therefore affects only new
+    /// invitations and cannot create a retroactive notification flood.
+    pub fn claim_native_deliveries_with_invitation_visibility(
+        &mut self,
+        now: DateTime<Utc>,
+        limit: u32,
+        invitations_enabled: bool,
+    ) -> Result<Vec<NotificationItem>> {
         let limit = limit.clamp(1, 100);
         let tx = self.conn.transaction().map_err(JinError::Index)?;
+        if !invitations_enabled {
+            tx.execute(
+                "UPDATE notification_items SET native_state='suppressed',native_next_attempt_at=NULL,\n\
+                   updated_at=?1,version=version+1\n\
+                 WHERE source_kind='calendar_invitation' AND native_state IN ('pending','failed')",
+                [now.to_rfc3339()],
+            )
+            .map_err(JinError::Index)?;
+        }
         tx.execute(
             "UPDATE notification_items SET native_state='suppressed',native_next_attempt_at=NULL,\n\
                updated_at=?1,version=version+1\n\
@@ -2391,6 +2452,24 @@ impl NotificationCenter {
             .conn
             .query_row(
                 "SELECT COUNT(*) FROM notification_source_errors",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(JinError::Index)?;
+        Ok(count.max(0) as u64)
+    }
+
+    fn source_error_count_with_invitation_visibility(
+        &self,
+        invitations_enabled: bool,
+    ) -> Result<u64> {
+        if invitations_enabled {
+            return self.source_error_count();
+        }
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM notification_source_errors WHERE source_kind != 'calendar_invitation'",
                 [],
                 |row| row.get(0),
             )
@@ -4452,6 +4531,103 @@ mod transactional_tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    fn invitation_payload() -> NotificationPayload {
+        NotificationPayload::CalendarInvitation(Box::new(CalendarInvitationPayload {
+            schema_version: NOTIFICATION_PAYLOAD_SCHEMA_VERSION,
+            account_id: "account".to_string(),
+            account_alias: "Personal".to_string(),
+            calendar_id: "calendar".to_string(),
+            calendar_name: "Calendar".to_string(),
+            canonical_event_id: "event".to_string(),
+            google_event_id: "google-event".to_string(),
+            recurrence: InvitationRecurrenceIdentity::Single,
+            title: "Invitation".to_string(),
+            organizer_name: None,
+            organizer_email: None,
+            start: "2026-09-03T11:00:00Z".to_string(),
+            end: "2026-09-03T12:00:00Z".to_string(),
+            all_day: false,
+            timezone: Some("UTC".to_string()),
+            location: None,
+            self_email: "self@example.com".to_string(),
+            provider_response_status: "needsAction".to_string(),
+            etag: "etag-1".to_string(),
+            provider_subject: "subject".to_string(),
+            auth_generation: 1,
+            route_generation: 1,
+            capabilities: NotificationCapabilities {
+                can_respond: true,
+                ..Default::default()
+            },
+        }))
+    }
+
+    #[test]
+    fn muted_projection_filters_invitations_before_pagination_and_badges() {
+        let tmp = TempDir::new().unwrap();
+        let mut center =
+            NotificationCenter::open(&tmp.path().join("notification-center.sqlite")).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 9, 3, 10, 0, 0).unwrap();
+        center
+            .upsert_source(
+                &NotificationSource {
+                    source_key: "calendar/invitation".to_string(),
+                    source_revision: "1".to_string(),
+                    request_native_signal: true,
+                    new_response_cycle: false,
+                    payload: invitation_payload(),
+                },
+                now,
+            )
+            .unwrap();
+        center
+            .upsert_source(
+                &NotificationSource {
+                    source_key: "task/reminder".to_string(),
+                    source_revision: "1".to_string(),
+                    request_native_signal: true,
+                    new_response_cycle: false,
+                    payload: NotificationPayload::TaskReminder(Box::new(TaskReminderPayload {
+                        schema_version: NOTIFICATION_PAYLOAD_SCHEMA_VERSION,
+                        occurrence_key: "occurrence".to_string(),
+                        task_id: "task".to_string(),
+                        title: "Task reminder".to_string(),
+                        scheduled_at: now.to_rfc3339(),
+                        list_name: None,
+                        project_name: None,
+                        task_edit_token: None,
+                        capabilities: Default::default(),
+                    })),
+                },
+                now,
+            )
+            .unwrap();
+
+        let page = center
+            .list_with_invitation_visibility(
+                &NotificationListRequest {
+                    limit: Some(1),
+                    ..Default::default()
+                },
+                now,
+                false,
+            )
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert!(matches!(
+            page.items[0].payload,
+            NotificationPayload::TaskReminder(_)
+        ));
+        assert!(
+            page.next_cursor.is_none(),
+            "filtered records must not create a page"
+        );
+        let summary = center
+            .summary_with_invitation_visibility(now, false)
+            .unwrap();
+        assert_eq!((summary.visible_total, summary.visible_unread), (1, 1));
+    }
 
     #[test]
     fn prepare_action_cas_loss_rolls_back_and_returns_current_item() {

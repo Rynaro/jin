@@ -1,0 +1,42 @@
+eidolon: vivi
+kind: spec
+version: 1.0.0
+created_at: 2026-12-11
+change_id: periodic-calendar-invite-watch
+esl_tier: lite
+status: in_progress
+maker: vivi
+checker: vigil
+spec_ref: .spectra/changes/periodic-calendar-invite-watch/spec.md
+change_ref: .spectra/changes/periodic-calendar-invite-watch/change.json
+intent_class: CHANGE
+intent: Keep meeting invitations timely through an inbound-only desktop watch.
+scope:
+  in:
+    - connected enabled Google calendar inbound pulls
+    - bounded background cadence and retry delay
+    - notification-center reconciliation and calendar refresh signal
+  out:
+    - provider push or automatic RSVP
+    - changes to event projection or temporal representation
+acceptance_checks:
+  - id: PCW-01
+    given: a connected enabled calendar
+    when: the desktop starts or one minute elapses after a successful check
+    then: Jin SHALL perform an inbound-only pull
+    verify_method: offline mock HTTP regression
+  - id: PCW-02
+    given: an imported or cancelled remote event
+    when: the watch completes
+    then: the open calendar SHALL refresh from persisted data
+    verify_method: calendar controller listener test
+  - id: PCW-03
+    given: pending local work or a pending invitation response
+    when: the watch runs
+    then: it SHALL make no provider mutation and SHALL reconcile invitations into the notification center
+    verify_method: offline mock HTTP regression
+  - id: PCW-04
+    given: a failed route and a successful route
+    when: the next interval occurs
+    then: the successful route SHALL remain on the one-minute cadence and failed all-route checks SHALL back off no longer than five minutes
+    verify_method: scheduler backoff unit test

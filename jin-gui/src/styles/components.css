@@ -312,6 +312,12 @@
 }
 
 .jin-check::before {
+  width: var(--check-visual-size);
+  height: var(--check-visual-size);
+}
+
+.jin-check::before,
+.jin-checkbox__mark {
   content: '';
   width: var(--check-visual-size);
   height: var(--check-visual-size);
@@ -323,7 +329,8 @@
     background-color var(--duration-fast) var(--ease-standard);
 }
 
-.jin-check::after {
+.jin-check::after,
+.jin-checkbox__mark::after {
   content: '';
   position: absolute;
   width: 5px;
@@ -365,6 +372,16 @@
   cursor: pointer;
 }
 
+.jin-checkbox:has(> input:disabled) {
+  cursor: not-allowed;
+  color: var(--label-tertiary);
+}
+
+.jin-checkbox > input:disabled + .jin-checkbox__mark {
+  border-color: var(--separator);
+  background: var(--fill-tertiary);
+}
+
 .jin-checkbox > input,
 .jin-switch > input {
   position: absolute;
@@ -377,16 +394,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
-}
-
-.jin-checkbox__mark {
-  position: relative;
-  width: var(--check-visual-size);
-  height: var(--check-visual-size);
-  border: 1.5px solid var(--label-tertiary);
-  border-radius: var(--radius-xs);
-  background: transparent;
-  flex-shrink: 0;
 }
 
 .jin-checkbox__mark::after {
@@ -402,6 +409,11 @@
   transform: rotate(45deg);
 }
 
+.jin-checkbox__mark {
+  position: relative;
+  flex-shrink: 0;
+}
+
 .jin-checkbox > input:checked + .jin-checkbox__mark {
   border-color: var(--ink-stroke);
   background: var(--ink-stroke);
@@ -411,11 +423,36 @@
   opacity: 1;
 }
 
+.jin-checkbox > input:indeterminate + .jin-checkbox__mark {
+  border-color: var(--ink-stroke);
+  background: var(--ink-stroke);
+}
+
+.jin-checkbox > input:indeterminate + .jin-checkbox__mark::after {
+  width: 8px;
+  height: 0;
+  inset-block-start: 7px;
+  inset-inline-start: 3px;
+  border-width: 0 0 1.5px;
+  opacity: 1;
+  transform: none;
+}
+
 .jin-checkbox > input:focus-visible + .jin-checkbox__mark,
+.jin-checkbox:has(> input:focus-visible) .jin-checkbox__mark,
 .jin-switch > input:focus-visible + .jin-switch__track,
 .jin-range > input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .jin-checkbox__mark { border-color: CanvasText; background: Canvas; forced-color-adjust: none; }
+  .jin-checkbox > input:checked + .jin-checkbox__mark,
+  .jin-checkbox > input:indeterminate + .jin-checkbox__mark { border-color: Highlight; background: Highlight; }
+  .jin-checkbox > input:disabled + .jin-checkbox__mark { border-color: GrayText; background: Canvas; }
+  .jin-checkbox > input:checked + .jin-checkbox__mark::after,
+  .jin-checkbox > input:indeterminate + .jin-checkbox__mark::after { border-color: HighlightText; }
 }
 
 .jin-switch {

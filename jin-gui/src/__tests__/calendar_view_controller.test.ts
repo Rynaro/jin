@@ -262,6 +262,22 @@ describe('CalendarViewController safety and mode invariants', () => {
     expect(document.querySelector('[data-event-id="native-import"]')?.textContent).toContain('Native import');
   });
 
+  it('reloads once after the periodic inbound calendar watch reports a change', async () => {
+    const callbacks: Array<(event: { payload: unknown }) => void> = [];
+    vi.mocked(listen).mockImplementation(async (_event, callback) => {
+      callbacks.push(callback as (event: { payload: unknown }) => void);
+      return () => {};
+    });
+    await (controller as unknown as { subscribeToCalendarWatch(): Promise<void> }).subscribeToCalendarWatch();
+    await flush();
+    const refresh = vi.spyOn(controller, 'loadCalendar');
+
+    callbacks.at(-1)!({ payload: null });
+    await flush();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps newer Google discovery when an older Calendar route read resolves late', async () => {
     let resolveOldAccounts!: (accounts: any[]) => void;
     const oldAccounts = new Promise<any[]>(resolve => { resolveOldAccounts = resolve; });

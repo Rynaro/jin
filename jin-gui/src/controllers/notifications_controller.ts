@@ -128,12 +128,15 @@ export default class NotificationsController extends Controller {
   private returnRowId: string | null = null;
   private pendingResponse: InvitationChoice | null = null;
   private pendingResponseButton: HTMLButtonElement | null = null;
+  private readonly refreshForNotificationPreference = (): void => { void this.refresh(); };
 
   connect(): void {
     void this.refresh();
+    window.addEventListener('jin:notifications-changed', this.refreshForNotificationPreference);
   }
 
   disconnect(): void {
+    window.removeEventListener('jin:notifications-changed', this.refreshForNotificationPreference);
     this.loadGeneration += 1;
     this.eventCompanion?.close(true);
     this.eventCompanion = null;

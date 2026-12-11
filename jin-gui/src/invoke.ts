@@ -1093,6 +1093,8 @@ export function getNotificationItem(itemId: string): Promise<NotificationItemDto
 export function notificationCenterSummary(): Promise<NotificationCenterSummaryDto> {
   return invoke<NotificationCenterSummaryDto>('notification_center_summary', {});
 }
+export function invitationNotificationsEnabled(): Promise<boolean> { return invoke<boolean>('invitation_notifications_enabled', {}); }
+export function setInvitationNotificationsEnabled(enabled: boolean): Promise<void> { return invoke<void>('set_invitation_notifications_enabled', { enabled }); }
 
 export function setNotificationRead(input: {
   item_id: string;

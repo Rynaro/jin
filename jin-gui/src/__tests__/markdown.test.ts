@@ -852,6 +852,7 @@ describe('G-TASK-LIST — `- [ ]` / `- [x]` render as inert checkboxes, not lite
     expect(cb, 'checkbox input must exist').not.toBeNull();
     expect(cb!.hasAttribute('disabled'), 'reading-view checkbox must be inert').toBe(true);
     expect(cb!.hasAttribute('checked'), 'unchecked marker must not be checked').toBe(false);
+    expect(cb!.classList.contains('jin-checkbox__mark'), 'reading-view checkbox uses the shared indicator').toBe(true);
   });
 
   it('the input survives sanitization with type="checkbox" (not stripped by ALLOWED_URI_REGEXP)', () => {

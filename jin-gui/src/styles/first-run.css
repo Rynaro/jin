@@ -41,8 +41,7 @@
 .first-run__choices [aria-pressed="true"] { background: var(--workspace-canvas); color: var(--label); box-shadow: 0 1px 3px var(--workspace-edge-shadow); font-weight: 600; }
 .first-run__range { display: grid; gap: .8rem; margin: 1.5rem 0; font-size: .9rem; font-weight: 600; }
 .first-run__range input { width: min(100%, 24rem); accent-color: var(--accent); }
-.first-run__toggle { display: flex; align-items: center; gap: .7rem; margin: 1.5rem 0; font-size: .9rem; font-weight: 600; }
-.first-run__toggle input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+.first-run__toggle { margin: 1.5rem 0; font-size: .9rem; font-weight: 600; }
 .first-run__review { margin: 2rem 0 0; border-top: 1px solid var(--separator); }
 .first-run__review > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 1rem; padding: .9rem 0; border-bottom: 1px solid var(--separator); }
 .first-run__review dt { color: var(--label-secondary); font-size: .875rem; }

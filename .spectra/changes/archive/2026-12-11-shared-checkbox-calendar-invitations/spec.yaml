@@ -1,0 +1,16 @@
+acceptance_checks:
+  - id: calendar-invitation-copy
+    given: the Notifications preference is rendered
+    when: a person reads its checkbox label
+    then: it SHALL describe calendar invitations rather than meeting invitations
+    verify_method: frontend unit test and DOM inspection
+  - id: shared-native-checkbox
+    given: a Jin ordinary boolean form choice is rendered statically or dynamically
+    when: it is inspected or operated with a keyboard
+    then: it SHALL use the shared native checkbox structure with a visible checked, disabled, and indeterminate state and preserved label/action wiring
+    verify_method: focused Vitest component and controller tests
+  - id: checkbox-state-accessibility
+    given: a shared checkbox is checked, disabled, indeterminate, focused, or forced-colors is active
+    when: its state changes or receives focus
+    then: it SHALL retain native semantics and expose a distinguishable visual state
+    verify_method: CSS lint and focused DOM tests

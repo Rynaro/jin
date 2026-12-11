@@ -337,6 +337,8 @@
 .event-removal-dialog .confirm-dialog__select,
 .event-removal-dialog .confirm-dialog__checkbox {
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-half);
   margin: 0;
   padding: var(--space-1) var(--space-2);

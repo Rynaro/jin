@@ -24,6 +24,7 @@ import { formatNaturalDateResult, naturalDateErrorMessage, parseNaturalDateTime,
 import { eventMessage, type EventLocaleKey } from './locale';
 import type { RecurrenceDraft } from '../../invoke';
 import { recurrenceDraftFromRrule } from './recurrence';
+import { createJinCheckbox } from '../ui/checkbox';
 
 export interface EventTemporalProjection {
   start_date: string; end_date: string; is_all_day: boolean; start_time: string; end_time: string;
@@ -325,16 +326,14 @@ export function renderEventEditor(target: HTMLElement, detail: EventDetailDto, d
       const weekdays = document.createElement('div'); weekdays.className = 'event-edit__weekdays'; weekdays.setAttribute('role', 'group'); weekdays.setAttribute('aria-label', 'Repeat on days');
       const dayValues = [['mo', 'Mon'], ['tu', 'Tue'], ['we', 'Wed'], ['th', 'Thu'], ['fr', 'Fri'], ['sa', 'Sat'], ['su', 'Sun']] as const;
       for (const [value, label] of dayValues) {
-        const check = document.createElement('input'); check.type = 'checkbox'; check.value = value; check.checked = draft.recurrence?.weekly_days.includes(value) ?? false;
+        const day = createJinCheckbox(label);
+        const check = day.input; check.value = value; check.checked = draft.recurrence?.weekly_days.includes(value) ?? false;
         check.addEventListener('change', () => {
           if (!draft.recurrence) return;
           draft.recurrence_changed = true;
           draft.recurrence.weekly_days = Array.from(weekdays.querySelectorAll<HTMLInputElement>('input:checked'), input => input.value as typeof value);
         });
-        const day = document.createElement('label'); day.className = 'jin-checkbox';
-        const mark = document.createElement('span'); mark.className = 'jin-checkbox__mark'; mark.setAttribute('aria-hidden', 'true');
-        const text = document.createElement('span'); text.textContent = label;
-        day.append(check, mark, text); weekdays.appendChild(day);
+        weekdays.appendChild(day.element);
       }
       if (draft.recurrence?.frequency === 'weekly') optionsRow.appendChild(weekdays);
       const ending = document.createElement('select'); ending.name = 'recurrence_end'; ending.className = 'form-input';
@@ -409,11 +408,9 @@ export function renderEventEditor(target: HTMLElement, detail: EventDetailDto, d
   when.appendChild(calendar);
   const summary = document.createElement('p'); summary.id = 'event-edit-when-summary'; summary.className = 'event-when__summary'; summary.setAttribute('aria-live', 'polite');
   summary.textContent = rangeSummary(draft, locale); when.appendChild(summary);
-  const allDay = document.createElement('input'); allDay.type = 'checkbox'; allDay.name = 'all_day'; allDay.checked = draft.is_all_day;
-  const allDayField = document.createElement('label'); allDayField.className = 'jin-checkbox event-edit__all-day';
-  const allDayMark = document.createElement('span'); allDayMark.className = 'jin-checkbox__mark'; allDayMark.setAttribute('aria-hidden', 'true');
-  const allDayText = document.createElement('span'); allDayText.textContent = eventMessage('allDay', locale);
-  allDayField.append(allDay, allDayMark, allDayText); when.appendChild(allDayField);
+  const allDayField = createJinCheckbox(eventMessage('allDay', locale), 'event-edit__all-day');
+  const allDay = allDayField.input; allDay.name = 'all_day'; allDay.checked = draft.is_all_day;
+  when.appendChild(allDayField.element);
   const times = document.createElement('div'); times.className = `event-edit__row event-edit__times${draft.is_all_day ? ' hidden' : ''}`;
   const start = document.createElement('input'); start.type = 'text'; start.inputMode = 'numeric'; start.name = 'start_time'; start.value = draft.start_time;
   start.placeholder = '09:00'; start.className = 'form-input'; start.setAttribute('aria-describedby', 'event-edit-feedback');
@@ -437,7 +434,7 @@ export function renderEventEditor(target: HTMLElement, detail: EventDetailDto, d
   whenBody.appendChild(timezoneField);
   // Keep the concise date line and clocks in view. The disclosure contains
   // the natural-language helper and calendar grid, which are useful on demand.
-  whenDetails.after(allDayField, times, timezoneField);
+  whenDetails.after(allDayField.element, times, timezoneField);
   const recurrenceDisclosure = form.querySelector<HTMLDetailsElement>('details.event-edit__disclosure:not(.event-edit__when-disclosure)');
   if (recurrenceDisclosure) timezoneField.after(recurrenceDisclosure);
   allDay.addEventListener('change', () => { draft.is_all_day = allDay.checked; options.onDraftChange(draft); });

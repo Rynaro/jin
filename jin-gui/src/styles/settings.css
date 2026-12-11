@@ -416,6 +416,23 @@
 
 .notification-busy-row:has(.hidden) { display: none; }
 
+.notification-preference-row {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 0.5px solid var(--separator);
+}
+
+.notification-preference-row__control {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
+.notification-preference-row p { margin: 0; }
+
 .notification-result {
   margin: 0;
   color: var(--label-secondary);
@@ -1077,7 +1094,7 @@
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-2);
   min-inline-size: 12rem;
 }

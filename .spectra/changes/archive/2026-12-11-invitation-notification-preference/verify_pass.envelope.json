@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "orchestrator"
+  },
+  "performative": "INFORM",
+  "objective": "INFORM(verify_pass) Independent review found no code blockers for meeting invitation notification preferences.",
+  "context_delta": {
+    "acceptance_checks": [
+      "INP-01",
+      "INP-02",
+      "INP-03"
+    ],
+    "change_id": "invitation-notification-preference",
+    "fresh_context": true,
+    "intent": "verify_pass",
+    "summary": "VIGIL confirmed default-on configuration, filtering before pagination, invitation badge and native alert suppression, and preserved RSVP and task-reminder behavior. Workspace tests, configuration round-trip, native delivery regression and browser controls passed.",
+    "verdict": "pass"
+  }
+}

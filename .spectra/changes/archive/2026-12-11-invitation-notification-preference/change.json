@@ -1,0 +1,35 @@
+{
+  "esl_version": "1.1",
+  "change_id": "invitation-notification-preference",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "INP-01",
+      "given": "Settings Notifications",
+      "when": "meeting invitations are disabled",
+      "then": "Jin SHALL persist the preference with a default of enabled for existing configs",
+      "verify_method": "core config and Tauri command tests"
+    },
+    {
+      "id": "INP-02",
+      "given": "invitations are muted",
+      "when": "calendar sync finds an invitation",
+      "then": "Jin SHALL preserve RSVP data while suppressing invitation presentation and native delivery",
+      "verify_method": "notification-center regression"
+    },
+    {
+      "id": "INP-03",
+      "given": "task reminders",
+      "when": "invitations are muted",
+      "then": "Jin SHALL leave task reminder presentation and delivery unchanged",
+      "verify_method": "scheduler regression"
+    }
+  ],
+  "spec_ref": ".spectra/changes/invitation-notification-preference/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-11-invitation-notification-preference",
+  "has_code": true
+}
