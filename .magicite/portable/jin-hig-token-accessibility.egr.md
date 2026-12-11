@@ -2,7 +2,7 @@
 spec: engram/1.0
 name: jin-hig-token-accessibility
 id: egr_c7c5e966
-version: 1
+version: 2
 intent:
   does: Extend Jin's HIG-inspired visual system through semantic tokens and accessibility fallbacks
   use_when: changing CSS colors, typography, spacing, materials, motion, focus, status indicators, or accessible interaction
@@ -34,12 +34,12 @@ routing:
   - preserve keyboard focus and accessible hit targets
   negative:
   - change a jin-core storage or sync invariant
-  body_digest: 3e7060ee33942197c2789eb7482f6b992a673e06b86a23563da4ff5bc902ad9c
+  body_digest: 4910322ee9b3fc16ef39e9edd02dd1f3a12d8bba54bf96ee09da0b0aaa38cd9f
 origin:
   channel: authored
   verification_status: pending
   content_hashes:
-    body_sha256: 3e7060ee33942197c2789eb7482f6b992a673e06b86a23563da4ff5bc902ad9c
+    body_sha256: 4910322ee9b3fc16ef39e9edd02dd1f3a12d8bba54bf96ee09da0b0aaa38cd9f
     content_sha256: 7d792db6061dd4d2594561f2d5eb8dec3770c4bae18f875d68f1782c9dc1e7c2
   journal:
   - version: 1
@@ -80,6 +80,8 @@ legacy:
 4. Provide reduced-transparency, increased-contrast, and reduced-motion behavior in `styles/a11y.css` through both media queries and manual data attributes.
 5. Encode state with text and glyph/shape as well as color, preserve visible keyboard focus, and use the hit-target tokens.
 6. Run `token_discipline.test.ts`, `css_tokens.test.ts`, relevant component tests, stylelint, and documented manual visual checks.
+7. Give source, recurrence, working-location, and response-state badges a compact semantic hierarchy. Keep meaning available in text or shape, and use a quiet wrapping text action when a constrained row needs restore or reveal.
+8. Check action feedback optically as well as mechanically. Center success checks inside their shape, retain a persistent textual outcome after motion, and provide static equivalents under reduced-motion and forced-colors modes.
 
 ## Pitfalls
 - Adding a raw hex value to component CSS bypasses theme semantics and fails the token gate.

@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "idg"
+  },
+  "to": {
+    "eidolon": "orchestrator"
+  },
+  "performative": "INFORM",
+  "objective": "INFORM(promotion): archived change \"calendar-ui-magicite-lessons\" ready for CRYSTALIUM Semantic promotion.",
+  "context_delta": {
+    "archive_path": "archive/2026-12-11-calendar-ui-magicite-lessons",
+    "change_id": "calendar-ui-magicite-lessons",
+    "intent": "promotion",
+    "spec_ref": ".spectra/changes/calendar-ui-magicite-lessons/spec.md",
+    "summary": "Verified + archived spec; route to mcp__crystalium__ingest (Semantic layer). tonberry does not call crystalium."
+  }
+}

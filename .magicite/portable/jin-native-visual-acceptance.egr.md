@@ -2,7 +2,7 @@
 spec: engram/1.0
 name: jin-native-visual-acceptance
 id: egr_e26742e4
-version: 1
+version: 2
 intent:
   does: Gather proportionate GUI visual evidence and distinguish browser checks from native owner acceptance.
   use_when: Reviewing Jin layout, responsive behavior, appearance accessibility, or native desktop presentation.
@@ -37,12 +37,12 @@ routing:
   - responsive GUI review
   negative:
   - backend-only change
-  body_digest: aa1f82b52e92dd57f58966b31a31dbb61405f63ffcc24a9d260da11a74d9b2ef
+  body_digest: 65c0e5953cd239a64ef0702b6adf55e796a5dbdcb746d39f07dddaf43530b864
 origin:
   channel: authored
   verification_status: pending
   content_hashes:
-    body_sha256: aa1f82b52e92dd57f58966b31a31dbb61405f63ffcc24a9d260da11a74d9b2ef
+    body_sha256: 65c0e5953cd239a64ef0702b6adf55e796a5dbdcb746d39f07dddaf43530b864
 assets: {}
 extensions: {}
 ---
@@ -52,6 +52,8 @@ extensions: {}
 3. Use 1280×800 as the reproducible baseline. Add responsive seams or enlarged-text viewports that the changed layout crosses and record every size.
 4. For release-significant window, persistence, or platform behavior, check the packaged native QA build with seeded persisted state and compact-window keyboard reachability.
 5. Run `npm --prefix jin-gui run visual:selftest` for the deterministic reference checks and `npm --prefix jin-gui run visual:compare` for matching-environment comparisons. Keep the build fingerprint current. Retain both reference and actual images on a difference. After an intentional reviewed design change, record only the selected scenario and reason. Report browser evidence separately from untested native rendering and retain `CI STATUS: LOGIC VERIFIED — VISUALS NOT VERIFIED` until owner sign-off.
+6. For a sidebar or agenda change, include the actual constrained rail, a 390px responsive viewport, and an enlarged-text or drawer state. Record wrapping, horizontal overflow, focus visibility, and pointer/keyboard restore behavior with synthetic localized labels.
+7. Separate browser evidence from native owner sign-off. When a packaged build is available, record the build/signature check and request owner sign-off for WebKit appearance and tap ergonomics. Record native acceptance only after that owner sign-off is actually received.
 
 ## Pitfalls
 - Headless browser evidence cannot approve WebKit or Tauri appearance, motion feel, or tap ergonomics.

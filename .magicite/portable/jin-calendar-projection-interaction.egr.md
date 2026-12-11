@@ -3,7 +3,7 @@
   "spec": "engram/1.0",
   "name": "jin-calendar-projection-interaction",
   "id": "egr_0f2a9102",
-  "version": 1,
+  "version": 2,
   "intent": {
     "does": "Keep calendar projection, temporal semantics, and interaction behavior consistent across Jin core and GUI.",
     "use_when": "Changing calendar rendering, projection deltas, selection, dragging, or event interaction.",
@@ -49,13 +49,13 @@
     "negative": [
       "account enrollment"
     ],
-    "body_digest": "bf4b8dba6a9f1f8070f6ead6617ce50ab32fc51ca8a56178fe0399b79494dc5a"
+    "body_digest": "a67871a61f772c4043756a563859222bf5888d4787a8130042fa438ae1089294"
   },
   "origin": {
     "channel": "authored",
     "verification_status": "pending",
     "content_hashes": {
-      "body_sha256": "bf4b8dba6a9f1f8070f6ead6617ce50ab32fc51ca8a56178fe0399b79494dc5a"
+      "body_sha256": "a67871a61f772c4043756a563859222bf5888d4787a8130042fa438ae1089294"
     }
   },
   "assets": {},
@@ -69,6 +69,9 @@
 4. Exercise selection, drag/resize cancellation, visibility, and overflow behavior where affected. Keep transform tests independent of browser side effects.
 5. Run `cargo test -p jin-core --test s2_calendar_projection_and_delta`; select existing calendar GUI tests relevant to the changed module; run `pnpm --dir jin-gui build` for TypeScript and production bundle checks. For stylesheet changes run `pnpm --dir jin-gui lint:css`.
 6. Report the projection invariants verified, the interaction cases exercised, and the limits of browser fixtures versus native rendering.
+7. Classify Google records with `eventType: workingLocation` as contextual calendar records. Keep them distinct in calendar projections while excluding them from Today focus, counts, and schedule lanes. An ordinary event titled `Home` remains eligible.
+8. Store event-level visibility and account/calendar-scoped source visibility separately. Rebuild the projection after hide or restore, preserve filter identities, and focus the next valid reveal or filter control after the acted row disappears.
+9. Exercise long localized titles and calendar/account labels in narrow sidebars. Let title and source text wrap naturally, align filter marks to the first content line, and keep hidden-event restore below full-width copy as a compact keyboard-reachable action.
 
 ## Pitfalls
 - Do not collapse all-day dates into UTC instants or treat a screenshot as proof of core projection correctness.
