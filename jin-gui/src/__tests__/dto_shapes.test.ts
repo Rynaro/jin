@@ -657,6 +657,7 @@ describe('AppConfigDto shape', () => {
     const c: AppConfigDto = {
       root_path: '/home/user/.jin',
       display_tz: 'UTC',
+      comparison_tzs: [],
       calendar_id: null,
       schema_version: 1,
     };

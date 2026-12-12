@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   setGoogleCalendarEnabled: vi.fn(),
   connectGoogleAccount: vi.fn(),
   disconnectGoogleAccount: vi.fn(),
+  calendarSyncActivity: vi.fn().mockResolvedValue({ running: false, revision: 0, kind: null }),
   runSync: vi.fn(),
   addGoogleAccount: vi.fn(),
 }));

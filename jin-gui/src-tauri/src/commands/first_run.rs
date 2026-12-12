@@ -249,6 +249,30 @@ where
     Ok(completed)
 }
 
+/// The browser's current IANA identifier is accepted only while creating a
+/// new vault. Existing vaults retain their saved display zone, including UTC.
+fn set_new_vault_display_timezone(
+    root: &std::path::Path,
+    display_tz: Option<&str>,
+) -> Result<(), String> {
+    let Some(display_tz) = display_tz.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(());
+    };
+    let mut config = jin_core::Config::load(root)
+        .map_err(|error| format!("Could not load the new vault configuration: {error}"))?;
+    // Device/browser identifiers are advisory. A valid new vault must remain
+    // usable if an unknown platform reports an unsupported name.
+    if config
+        .set_timezones(display_tz.to_string(), Vec::new())
+        .is_err()
+    {
+        return Ok(());
+    }
+    config
+        .save()
+        .map_err(|error| format!("Could not save the new vault configuration: {error}"))
+}
+
 #[tauri::command]
 pub async fn get_launch_state(
     state: tauri::State<'_, AppState>,
@@ -441,6 +465,7 @@ pub async fn save_first_run_step(
 pub async fn complete_first_run(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    display_tz: Option<String>,
 ) -> Result<(), JinErrorDto> {
     let _serial = state
         .bootstrap_gate
@@ -464,6 +489,7 @@ pub async fn complete_first_run(
     }
 
     let storage_mode = first_run.storage_mode;
+    let creating_new_vault = storage_mode == FirstRunStorageMode::Create;
 
     finalize_first_run_with(
         &mut first_run,
@@ -480,8 +506,11 @@ pub async fn complete_first_run(
             } else {
                 jin_core::ops::init_portable_workspace(candidate)
             }
-            .map(|_| ())
-            .map_err(|error| format!("Could not prepare the selected folder: {error}"))
+            .map_err(|error| format!("Could not prepare the selected folder: {error}"))?;
+            if creating_new_vault {
+                set_new_vault_display_timezone(candidate, display_tz.as_deref())?;
+            }
+            Ok(())
         },
         |candidate| {
             write_persisted_root(&config_dir, &candidate.display().to_string())
@@ -617,6 +646,28 @@ mod tests {
         .unwrap();
 
         assert!(initialized);
+    }
+
+    #[test]
+    fn new_vault_timezone_uses_valid_device_timezone_and_ignores_unknown_values() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        jin_core::ops::init_portable_workspace(workspace.path()).unwrap();
+
+        set_new_vault_display_timezone(workspace.path(), Some("America/Sao_Paulo")).unwrap();
+        assert_eq!(
+            jin_core::Config::load(workspace.path()).unwrap().display_tz,
+            "America/Sao_Paulo"
+        );
+
+        let unsupported = tempfile::TempDir::new().unwrap();
+        jin_core::ops::init_portable_workspace(unsupported.path()).unwrap();
+        set_new_vault_display_timezone(unsupported.path(), Some("Browser/Unknown")).unwrap();
+        assert_eq!(
+            jin_core::Config::load(unsupported.path())
+                .unwrap()
+                .display_tz,
+            "UTC"
+        );
     }
 
     #[test]

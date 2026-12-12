@@ -41,18 +41,19 @@
 import { Controller } from '@hotwired/stimulus';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
-  runSync, exportFiles, appConfig, chooseExistingVaultFolder, switchStoreRoot, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
+  runSync, calendarSyncActivity, exportFiles, appConfig, setTimezones, chooseExistingVaultFolder, switchStoreRoot, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
   listGoogleAccounts, addGoogleAccount, connectNewGoogleAccount, importGoogleClientJson, googleClientConfigured, googleOAuthModeStatus, setGoogleOAuthMode, renameGoogleAccount,
   connectGoogleAccount, cancelGoogleConnection, disconnectGoogleAccount, refreshGoogleCalendars, setGoogleCalendarEnabled,
   listQuarantinedSyncOperations, reviewQuarantinedSyncOperation, syncCalendarEvent,
   notificationStatus, requestNotificationPermission, invitationNotificationsEnabled, setInvitationNotificationsEnabled,
   openNotificationSettings, sendTestNotification,
 } from '../invoke';
-import type { GoogleAccountDto, GoogleOAuthModeStatusDto, NotificationStatusDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
+import type { CalendarSyncActivityDto, GoogleAccountDto, GoogleOAuthModeStatusDto, NotificationStatusDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
 import { isJinErrorDto, toSyntheticErrorDto } from '../types/error';
 import {
   formatSyncResult, formatCalendarPauseReason,
   formatSyncError,
+  isCalendarSyncBusyError,
   formatExportResult,
   formatExportError,
   isExportDestCollision,
@@ -62,6 +63,7 @@ import {
   type SettingsExportElements,
   type SettingsInfoElements,
   type SettingsAppearanceElements,
+  renderSyncIdle,
   renderSyncLoading,
   renderSyncResult,
   renderSyncError,
@@ -78,12 +80,15 @@ import { loadNotesExplorerView, saveNotesExplorerView, NOTES_EXPLORER_VIEW_CHANG
 import { initIcons } from '../lib/icons';
 import {
   eventLocaleOptions,
+  eventMessage,
   loadEventLocalePreference,
   resolveEventLocale,
   saveEventLocalePreference,
+  type EventMessageKey,
 } from '../lib/events/locale';
 import { createJinColorPicker, type JinColorPicker } from '../lib/ui/color_picker';
 import { createJinCheckbox } from '../lib/ui/checkbox';
+import { enhanceTimezonePicker } from '../lib/timezones/picker';
 import {
   calendarColor,
   googleCalendarKey,
@@ -137,6 +142,7 @@ export default class SettingsController extends Controller {
     // App info
     'infoRootPath',
     'infoDisplayTz',
+    'timezoneInput', 'comparisonTimezoneOneInput', 'comparisonTimezoneTwoInput', 'useDeviceTimezoneBtn', 'saveTimezonesBtn', 'timezonesStatus', 'timezonesError',
     'infoCalendarId',
     'infoSchemaVersion',
     // Store root (P1 sovereignty)
@@ -190,6 +196,7 @@ export default class SettingsController extends Controller {
   declare syncAuditLinkTarget: HTMLAnchorElement;
   declare syncResolvedNoticeTarget: HTMLElement;
   declare syncErrorTarget: HTMLElement;
+  declare readonly hasSyncBtnTarget: boolean;
 
   declare exportDestInputTarget: HTMLInputElement;
   declare exportForceToggleTarget: HTMLInputElement;
@@ -204,6 +211,13 @@ export default class SettingsController extends Controller {
 
   declare infoRootPathTarget: HTMLElement;
   declare infoDisplayTzTarget: HTMLElement;
+  declare timezoneInputTarget: HTMLInputElement;
+  declare comparisonTimezoneOneInputTarget: HTMLInputElement;
+  declare comparisonTimezoneTwoInputTarget: HTMLInputElement;
+  declare useDeviceTimezoneBtnTarget: HTMLButtonElement;
+  declare saveTimezonesBtnTarget: HTMLButtonElement;
+  declare timezonesStatusTarget: HTMLElement;
+  declare timezonesErrorTarget: HTMLElement;
   declare infoCalendarIdTarget: HTMLElement;
   declare infoSchemaVersionTarget: HTMLElement;
 
@@ -300,6 +314,9 @@ export default class SettingsController extends Controller {
   private googleInitialPullResult: GoogleInitialPullFinished['status'] | null = null;
   private googleInitialPullUnlisten: UnlistenFn | null = null;
   private googleInitialPullSubscriptionGeneration = 0;
+  private calendarSyncActivity: CalendarSyncActivityDto = { running: false, revision: 0, kind: null };
+  private calendarSyncActivityUnlisten: UnlistenFn | null = null;
+  private calendarSyncActivitySubscriptionGeneration = 0;
   private workspaceOperationGeneration = 0;
   private exportCollisionDestination: string | null = null;
   private notificationRefreshQueued = false;
@@ -327,6 +344,13 @@ export default class SettingsController extends Controller {
   private readonly refreshGoogleState = (): void => { if (this.hasGoogleAccountsListTarget) void this.loadGoogleAccounts(); };
   private readonly refreshWorkspaceOnFocus = (): void => { if (this.hasWorkspaceStatusTarget && loadSettingsPane() === 'data-storage') void this.checkWorkspace(false); };
   private readonly refreshNotesLayout = (): void => { this.renderNotesLayout(loadNotesExplorerView()); };
+  private readonly refreshTimezoneCopy = (): void => {
+    const locale = resolveEventLocale();
+    this.element.querySelectorAll<HTMLElement>('[data-calendar-timezones-copy]').forEach((element) => {
+      const key = element.dataset.calendarTimezonesCopy;
+      if (key) element.textContent = eventMessage(key as EventMessageKey, locale);
+    });
+  };
 
   activateSection(event: Event): void {
     const requested = (event as CustomEvent<{ id?: string | null }>).detail?.id;
@@ -352,6 +376,9 @@ export default class SettingsController extends Controller {
     );
 
     void this.loadAppConfig();
+    for (const input of [this.timezoneInputTarget, this.comparisonTimezoneOneInputTarget, this.comparisonTimezoneTwoInputTarget]) {
+      enhanceTimezonePicker(input);
+    }
     if (this.hasWorkspaceStatusTarget && this.isWorkspacePaneActive()) void this.checkWorkspace(false);
     if (this.hasGoogleAccountsListTarget) void this.loadGoogleAccounts();
     if (this.hasQuarantinedOperationsListTarget) void this.loadQuarantinedOperations();
@@ -370,7 +397,9 @@ export default class SettingsController extends Controller {
     window.addEventListener('focus', this.refreshGoogleState);
     window.addEventListener('jin:google-state-changed', this.refreshGoogleState);
     void this.subscribeToGoogleInitialPulls();
+    void this.subscribeToCalendarSyncActivity();
     window.addEventListener('focus', this.refreshWorkspaceOnFocus);
+    window.addEventListener('jin:event-locale-changed', this.refreshTimezoneCopy);
 
     // Initialize appearance controls from persisted prefs
     this.populateTextSizeSelect();
@@ -378,6 +407,7 @@ export default class SettingsController extends Controller {
     this.refreshNotesLayout();
     window.addEventListener(NOTES_EXPLORER_VIEW_CHANGED, this.refreshNotesLayout);
     this.renderEventLocaleSelect();
+    this.refreshTimezoneCopy();
     this.renderJinCalendarColorPicker();
 
     initIcons();
@@ -402,7 +432,11 @@ export default class SettingsController extends Controller {
     window.removeEventListener('jin:google-state-changed', this.refreshGoogleState);
     this.googleInitialPullUnlisten?.();
     this.googleInitialPullUnlisten = null;
+    this.calendarSyncActivitySubscriptionGeneration += 1;
+    this.calendarSyncActivityUnlisten?.();
+    this.calendarSyncActivityUnlisten = null;
     window.removeEventListener('focus', this.refreshWorkspaceOnFocus);
+    window.removeEventListener('jin:event-locale-changed', this.refreshTimezoneCopy);
     window.removeEventListener(NOTES_EXPLORER_VIEW_CHANGED, this.refreshNotesLayout);
     this.colorPickers.forEach(picker => picker.destroy());
     this.colorPickers.clear();
@@ -1031,20 +1065,108 @@ export default class SettingsController extends Controller {
 
   private async subscribeToGoogleInitialPulls(): Promise<void> {
     const generation = this.googleInitialPullSubscriptionGeneration;
-    let unlisten: UnlistenFn;
+    let unlisten: UnlistenFn | null = null;
     try {
       unlisten = await listen<GoogleInitialPullFinished>(
         'jin:google-calendar-initial-pull-finished',
         ({ payload }) => this.handleGoogleInitialPullFinished(payload),
       );
     } catch {
-      return;
+      // Web and older native bridges can still provide the snapshot command.
     }
     if (generation !== this.googleInitialPullSubscriptionGeneration) {
-      unlisten();
+      unlisten?.();
       return;
     }
     this.googleInitialPullUnlisten = unlisten;
+  }
+
+  /** Listen before reading the snapshot so a route opened mid-refresh catches up without a race. */
+  private async subscribeToCalendarSyncActivity(): Promise<void> {
+    const generation = ++this.calendarSyncActivitySubscriptionGeneration;
+    let unlisten: UnlistenFn | null = null;
+    try {
+      unlisten = await listen<CalendarSyncActivityDto>('jin:calendar-sync-activity', ({ payload }) => {
+        this.applyCalendarSyncActivity(payload);
+      });
+    } catch {
+      // Older bridges and the browser fixture still expose the snapshot command.
+    }
+    if (generation !== this.calendarSyncActivitySubscriptionGeneration) {
+      unlisten?.();
+      return;
+    }
+    this.calendarSyncActivityUnlisten = unlisten;
+    try {
+      this.applyCalendarSyncActivity(await calendarSyncActivity());
+    } catch {
+      // The deterministic web fixture has no native snapshot command.
+    }
+  }
+
+  private applyCalendarSyncActivity(activity: CalendarSyncActivityDto): void {
+    if (!activity || typeof activity.running !== 'boolean' || !Number.isFinite(activity.revision)
+      || ![null, 'inbound', 'manual', 'discovery'].includes(activity.kind)) return;
+    if (activity.revision < this.calendarSyncActivity.revision) return;
+    const changed = activity.revision !== this.calendarSyncActivity.revision
+      || activity.running !== this.calendarSyncActivity.running;
+    this.calendarSyncActivity = activity;
+    if (!changed) return;
+    this.renderCalendarSyncActivity();
+  }
+
+  private renderCalendarSyncActivity(): void {
+    const busy = this.calendarSyncActivity?.running === true;
+    this.element.setAttribute('aria-busy', String(busy));
+    if (busy && this.hasGoogleAccountsStatusTarget) {
+      const icon = document.createElement('i');
+      icon.dataset.lucide = 'loader';
+      icon.setAttribute('aria-hidden', 'true');
+      const copy = document.createElement('span');
+      copy.textContent = eventMessage('calendarUpdating', resolveEventLocale());
+      this.googleAccountsStatusTarget.replaceChildren(icon, copy);
+      this.googleAccountsStatusTarget.classList.remove('hidden');
+      this.googleAccountsStatusTarget.classList.add('calendar-sync-status');
+      this.googleAccountsStatusTarget.setAttribute('aria-busy', 'true');
+      initIcons();
+    } else if (this.googleInitialPullResult === null) {
+      this.showGoogleAccountsStatus('');
+    }
+    if (!busy && this.hasGoogleAccountsStatusTarget) {
+      this.googleAccountsStatusTarget.classList.remove('calendar-sync-status');
+      this.googleAccountsStatusTarget.removeAttribute('aria-busy');
+    }
+    this.element.querySelectorAll<HTMLButtonElement>('[data-calendar-refresh="true"]').forEach(button => {
+      button.disabled = busy || button.dataset.calendarRefreshEnabled !== 'true';
+    });
+    this.renderCalendarSyncButton(busy);
+  }
+
+  /** Keep the bottom Sync action truthful when the account list is out of view. */
+  private renderCalendarSyncButton(busy: boolean): void {
+    if (!this.hasSyncBtnTarget) return;
+    const button = this.syncBtnTarget;
+    if (busy) {
+      if (button.dataset.calendarSyncIdleMarkup === undefined) {
+        button.dataset.calendarSyncIdleMarkup = button.innerHTML;
+      }
+      const icon = document.createElement('i');
+      icon.dataset.lucide = 'loader';
+      icon.setAttribute('aria-hidden', 'true');
+      const copy = document.createElement('span');
+      copy.textContent = eventMessage('calendarUpdating', resolveEventLocale());
+      button.replaceChildren(icon, copy);
+      button.classList.add('calendar-sync-button');
+      button.disabled = true;
+      initIcons();
+      return;
+    }
+    if (button.dataset.calendarSyncIdleMarkup !== undefined) {
+      button.innerHTML = button.dataset.calendarSyncIdleMarkup;
+      delete button.dataset.calendarSyncIdleMarkup;
+    }
+    button.classList.remove('calendar-sync-button');
+    button.disabled = false;
   }
 
   private handleGoogleInitialPullFinished(result: GoogleInitialPullFinished): void {
@@ -1134,7 +1256,9 @@ export default class SettingsController extends Controller {
       refresh.type = 'button';
       refresh.className = 'btn-secondary tap-target';
       refresh.textContent = 'Refresh calendars';
-      refresh.disabled = account.state !== 'connected';
+      refresh.dataset.calendarRefresh = 'true';
+      refresh.dataset.calendarRefreshEnabled = String(account.state === 'connected');
+      refresh.disabled = account.state !== 'connected' || this.calendarSyncActivity?.running === true;
       refresh.addEventListener('click', () => void this.refreshGoogleAccount(account.id));
       const connect = document.createElement('button');
       connect.type = 'button';
@@ -1184,8 +1308,17 @@ export default class SettingsController extends Controller {
   }
 
   private async refreshGoogleAccount(accountId: string): Promise<void> {
+    if (this.calendarSyncActivity?.running === true) {
+      this.showGoogleAccountsStatus(eventMessage('calendarUpdateAlreadyInProgress', resolveEventLocale()));
+      return;
+    }
     try { this.renderGoogleAccounts(await refreshGoogleCalendars(accountId)); }
-    catch (error: unknown) { await this.loadGoogleAccounts(); this.showGoogleAccountsError(isJinErrorDto(error) ? error.message : toSyntheticErrorDto(error, 'Could not refresh calendars.').message); }
+    catch (error: unknown) {
+      await this.loadGoogleAccounts();
+      const message = this.calendarSyncMessage(error);
+      if (isCalendarSyncBusyError(error)) this.showGoogleAccountsStatus(message);
+      else this.showGoogleAccountsError(message);
+    }
   }
 
   private async connectGoogleAccount(accountId: string): Promise<void> {
@@ -1308,6 +1441,10 @@ export default class SettingsController extends Controller {
    * On code:6 (offline): shows "queued" message; does not block.
    */
   async runSync(): Promise<void> {
+    if (this.calendarSyncActivity?.running === true) {
+      this.showGoogleAccountsStatus(eventMessage('calendarUpdateAlreadyInProgress', resolveEventLocale()));
+      return;
+    }
     const el = this.syncElements;
     const retryingInitialImport = this.googleInitialPullResult === 'partial' || this.googleInitialPullResult === 'error';
     if (retryingInitialImport && this.hasGoogleInitialSyncRetryBtnTarget) {
@@ -1317,11 +1454,23 @@ export default class SettingsController extends Controller {
 
     try {
       const dto = await runSync();
-      renderSyncResult(el, formatSyncResult(dto));
+      const result = formatSyncResult(dto);
+      result.errors = [...new Set((dto.errors ?? []).map(error => this.calendarSyncMessage(error)))];
+      const contention = eventMessage('calendarUpdateAlreadyInProgress', resolveEventLocale());
+      if (result.errors.length > 0 && result.errors.every(error => error === contention)) {
+        // Another real refresh owns the lock. This is useful state, not an error.
+        renderSyncIdle(el);
+        this.showGoogleAccountsStatus(contention);
+      } else {
+        renderSyncResult(el, result);
+      }
       this.dispatch('events-mutated', { prefix: 'jin', bubbles: true });
       if (retryingInitialImport && dto.status === 'ok') this.clearGoogleInitialPullStatus();
     } catch (err: unknown) {
-      if (isJinErrorDto(err)) {
+      if (isCalendarSyncBusyError(err)) {
+        renderSyncIdle(el);
+        this.showGoogleAccountsStatus(this.calendarSyncMessage(err));
+      } else if (isJinErrorDto(err)) {
         renderSyncError(el, formatSyncError(err));
       } else {
         renderSyncError(el, toSyntheticErrorDto(err, 'Calendar sync').message);
@@ -1344,6 +1493,18 @@ export default class SettingsController extends Controller {
       this.googleInitialSyncRetryBtnTarget.classList.add('hidden');
     }
     this.showGoogleAccountsStatus('');
+  }
+
+  private calendarSyncMessage(error: unknown): string {
+    if (isCalendarSyncBusyError(error)) {
+      return eventMessage('calendarUpdateAlreadyInProgress', resolveEventLocale());
+    }
+    const message = typeof error === 'string'
+      ? error
+      : isJinErrorDto(error) ? error.message : '';
+    return /(?:^|[^a-z])(?:auth(?:entication|orization)?|oauth|re-auth)(?:$|[^a-z])/i.test(message)
+      ? eventMessage('calendarNeedsAttention', resolveEventLocale())
+      : eventMessage('calendarUpdateFailed', resolveEventLocale());
   }
 
   // ── Export action ─────────────────────────────────────────────────────────
@@ -1555,10 +1716,36 @@ export default class SettingsController extends Controller {
     try {
       const dto = await appConfig();
       renderAppInfo(this.infoElements, dto);
+      this.timezoneInputTarget.value = dto.display_tz;
+      this.comparisonTimezoneOneInputTarget.value = dto.comparison_tzs[0] ?? '';
+      this.comparisonTimezoneTwoInputTarget.value = dto.comparison_tzs[1] ?? '';
     } catch (err: unknown) {
       // App config is non-critical; log only (don't block the settings view).
       console.warn('[SettingsController] could not load app config:', err);
     }
+  }
+
+  async saveTimezones(): Promise<void> {
+    this.saveTimezonesBtnTarget.disabled = true;
+    this.timezonesErrorTarget.textContent = '';
+    this.timezonesStatusTarget.textContent = '';
+    try {
+      const comparisons = [this.comparisonTimezoneOneInputTarget.value, this.comparisonTimezoneTwoInputTarget.value].filter(Boolean);
+      const dto = await setTimezones(this.timezoneInputTarget.value, comparisons);
+      renderAppInfo(this.infoElements, dto);
+      this.timezoneInputTarget.value = dto.display_tz;
+      this.comparisonTimezoneOneInputTarget.value = dto.comparison_tzs[0] ?? '';
+      this.comparisonTimezoneTwoInputTarget.value = dto.comparison_tzs[1] ?? '';
+      this.timezonesStatusTarget.textContent = eventMessage('calendarTimezonesSaved');
+      window.dispatchEvent(new CustomEvent('jin:timezones-changed', { detail: dto }));
+    } catch (err: unknown) {
+      this.timezonesErrorTarget.textContent = isJinErrorDto(err) ? err.message : eventMessage('calendarTimezonesSaveFailed');
+    } finally { this.saveTimezonesBtnTarget.disabled = false; }
+  }
+
+  useDeviceTimezone(): void {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timezone) this.timezoneInputTarget.value = timezone;
   }
 
   // ── Target getters ────────────────────────────────────────────────────────

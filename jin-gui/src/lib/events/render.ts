@@ -361,6 +361,10 @@ export function renderEventDetail(
     tzEl.textContent = event.start_tzid;
     timeSection.appendChild(tzEl);
   }
+  const comparisonRegion = document.createElement('div');
+  comparisonRegion.className = 'event-detail__time-comparison';
+  comparisonRegion.dataset.eventTimeComparisonRegion = 'true';
+  timeSection.appendChild(comparisonRegion);
 
   article.appendChild(timeSection);
 

@@ -94,7 +94,9 @@ describe('FirstRunController', () => {
     context.clearError = vi.fn(); context.showError = vi.fn(); context.message = (error: { message: string }) => error.message;
     mockInvoke.mockRejectedValueOnce({ message: 'Folder is temporarily unavailable.' });
     await (FirstRunController.prototype as unknown as { finish(): Promise<void> }).finish.call(context);
-    expect(mockInvoke).toHaveBeenCalledWith('complete_first_run', {});
+    expect(mockInvoke).toHaveBeenCalledWith('complete_first_run', {
+      displayTz: expect.any(String),
+    });
     expect([...context.element.querySelectorAll<HTMLButtonElement>('button')].every((button) => !button.disabled)).toBe(true);
     expect(context.showError).toHaveBeenCalledWith('Folder is temporarily unavailable.');
   });

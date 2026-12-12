@@ -2118,6 +2118,25 @@ fn bridge_app_config_returns_config() {
     assert!(!cfg.display_tz.is_empty());
 }
 
+#[test]
+fn bridge_timezones_persist_validated_preferences() {
+    let tmp = init_root();
+    let cfg = jin_gui::commands::export::set_timezones_fn(
+        tmp.path(),
+        "America/Sao_Paulo".into(),
+        vec!["America/Denver".into()],
+    )
+    .expect("save timezones");
+    assert_eq!(cfg.display_tz, "America/Sao_Paulo");
+    assert_eq!(cfg.comparison_tzs, ["America/Denver"]);
+    assert!(jin_gui::commands::export::set_timezones_fn(
+        tmp.path(),
+        "America/Sao_Paulo".into(),
+        vec!["America/Sao_Paulo".into()],
+    )
+    .is_err());
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // resolve_root_impl + auto-init integration tests (VG-GUI-ROOT-1 … ROOT-4)
 //

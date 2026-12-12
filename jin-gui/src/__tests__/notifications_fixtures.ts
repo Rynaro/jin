@@ -48,6 +48,8 @@ export function invitationFixture(
     organizer_email: 'ari@example.test',
     start: '2026-09-03T13:00:00Z',
     end: '2026-09-03T14:00:00Z',
+    start_utc: '2026-09-03T13:00:00Z',
+    end_utc: '2026-09-03T14:00:00Z',
     all_day: false,
     timezone: 'America/Sao_Paulo',
     location: 'Studio 4',

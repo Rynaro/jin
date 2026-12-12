@@ -1834,6 +1834,52 @@ button.task-due-chip {
   background: var(--calendar-canvas);
 }
 .calendar-month-identity { display: grid; gap: var(--space-half); min-inline-size: 0; }
+.calendar-timezones {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-1);
+  row-gap: var(--space-half);
+  justify-self: start;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: var(--text-footnote-size)/var(--text-footnote-line) var(--font-text);
+  text-align: start;
+  cursor: pointer;
+}
+.calendar-timezones__entry { display: inline-flex; gap: var(--space-half); min-inline-size: max-content; }
+.calendar-timezones__entry:not(:last-child)::after { color: var(--label-tertiary); content: '·'; }
+.calendar-timezones__label { color: var(--label-secondary); }
+.calendar-timezones__time { color: var(--accent-text); }
+.calendar-timezones:hover,
+.calendar-timezones:focus-visible { color: var(--label); text-decoration: underline; }
+
+.calendar-sync-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  color: var(--label-secondary);
+  font: 500 var(--text-footnote-size)/var(--text-footnote-line) var(--font-text);
+}
+
+.calendar-sync-indicator.hidden { display: none; }
+
+.calendar-sync-indicator svg {
+  inline-size: 0.85rem;
+  block-size: 0.85rem;
+  color: var(--accent);
+  animation: jin-calendar-sync-spin 1.2s linear infinite;
+}
+
+@keyframes jin-calendar-sync-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-sync-indicator svg { animation: none; }
+}
 .calendar-month-label {
   margin: 0;
   color: var(--label);

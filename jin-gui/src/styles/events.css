@@ -150,6 +150,20 @@
 .event-preview__date { flex-basis: 100%; color: var(--label); font-weight: 600; }
 .event-preview__time { white-space: nowrap; }
 .event-preview__zone { color: var(--label-secondary); overflow-wrap: anywhere; }
+.event-time-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  flex-basis: 100%;
+  margin: var(--space-half) 0 0;
+  color: var(--label-secondary);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-line);
+}
+.event-time-comparison dt { margin-block-start: var(--space-half); font-weight: 600; }
+.event-time-comparison dd { margin: 0; overflow-wrap: anywhere; }
+.event-composer__time-comparison { margin-block: var(--space-half); }
+.event-composer__temporal-note { margin: var(--space-half) 0 0; color: var(--label-secondary); }
 .event-preview__section-title { margin: 0 0 var(--space-half); font-size: var(--text-subheadline-size); line-height: var(--text-subheadline-line); }
 .event-preview__guests { display: grid; gap: var(--space-half); padding: var(--space-1); border-radius: var(--radius-md); background: var(--fill-quaternary); }
 .event-preview__guests p { margin: 0; }

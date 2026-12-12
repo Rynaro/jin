@@ -33,6 +33,8 @@
 //! | `reminders`               | `reminders`              | file       |
 
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
+use chrono_tz::Tz;
+use std::str::FromStr;
 
 use crate::model::event::{
     EventAttendee, EventConferenceData, EventFrontmatter, EventOrganizer, EventReminderSettings,
@@ -533,17 +535,34 @@ fn parse_google_time_obj(
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
 
-        // An explicit offset identifies an instant even without an IANA zone.
-        // Normalize that case to UTC rather than silently making it floating.
-        if tzid.is_none() {
-            if let Ok(instant) = DateTime::parse_from_rfc3339(dt_str) {
+        if let Ok(instant) = DateTime::parse_from_rfc3339(dt_str) {
+            // An explicit offset identifies an instant.  When Google also
+            // supplies a named zone, the RFC 3339 instant is authoritative:
+            // project it into that zone rather than treating the offset's
+            // local clock as though it already belonged to the named zone.
+            // This matters when a Google resource carries, for example, an
+            // offset from the viewer's zone alongside the event's own zone.
+            if let Some(ref tzid) = tzid {
+                let zone = Tz::from_str(tzid).map_err(|error| JinError::InvalidTimezone {
+                    tzid: tzid.clone(),
+                    reason: format!("Google timeZone cannot project RFC 3339 instant: {error}"),
+                })?;
                 return Ok((
-                    TemporalValue::DateTime(instant.naive_utc()),
+                    TemporalValue::DateTime(instant.with_timezone(&zone).naive_local()),
                     ValueType::DateTime,
-                    Some("UTC".to_string()),
+                    Some(tzid.clone()),
                     false,
                 ));
             }
+
+            // Offset-only timestamps retain their instant in UTC rather than
+            // becoming floating wall time.
+            return Ok((
+                TemporalValue::DateTime(instant.naive_utc()),
+                ValueType::DateTime,
+                Some("UTC".to_string()),
+                false,
+            ));
         }
         // A named zone preserves provider wall-clock time. Truly bare times
         // remain floating locally and require a timezone before publication.
@@ -1163,6 +1182,42 @@ mod tests {
             jin_to_google(&event)["end"],
             serde_json::json!({"dateTime":"2026-09-17T18:00:00", "timeZone":"UTC"})
         );
+    }
+
+    #[test]
+    fn named_timezone_with_rfc3339_offset_projects_the_instant_in_winter_and_summer() {
+        let mut winter = sample_google_event();
+        winter["start"] = serde_json::json!({
+            "dateTime": "2026-01-15T16:00:00-03:00",
+            "timeZone": "America/Edmonton"
+        });
+        winter["end"] = serde_json::json!({
+            "dateTime": "2026-01-15T17:00:00-03:00",
+            "timeZone": "America/Edmonton"
+        });
+        let winter_event = google_to_jin(&winter, "offset-named-winter", "primary").unwrap();
+        assert_eq!(winter_event.start_tzid.as_deref(), Some("America/Edmonton"));
+        assert!(matches!(
+            winter_event.start,
+            TemporalValue::DateTime(value) if value == NaiveDate::from_ymd_opt(2026, 1, 15).unwrap().and_hms_opt(12, 0, 0).unwrap()
+        ));
+        assert!(matches!(
+            winter_event.end,
+            TemporalValue::DateTime(value) if value == NaiveDate::from_ymd_opt(2026, 1, 15).unwrap().and_hms_opt(13, 0, 0).unwrap()
+        ));
+
+        let mut summer = winter;
+        summer["start"]["dateTime"] = serde_json::json!("2026-07-15T16:00:00-03:00");
+        summer["end"]["dateTime"] = serde_json::json!("2026-07-15T17:00:00-03:00");
+        let summer_event = google_to_jin(&summer, "offset-named-summer", "primary").unwrap();
+        assert!(matches!(
+            summer_event.start,
+            TemporalValue::DateTime(value) if value == NaiveDate::from_ymd_opt(2026, 7, 15).unwrap().and_hms_opt(13, 0, 0).unwrap()
+        ));
+        assert!(matches!(
+            summer_event.end,
+            TemporalValue::DateTime(value) if value == NaiveDate::from_ymd_opt(2026, 7, 15).unwrap().and_hms_opt(14, 0, 0).unwrap()
+        ));
     }
 
     // ── m8: floating timed event (dateTime, no timeZone) ─────────────────────

@@ -46,6 +46,7 @@ import type {
   EditEventResultDto,
   CalendarRangeProjectionDto,
   CalendarRangeProjectionInput,
+  CalendarSyncActivityDto,
   EventTemporalPreviewDto,
   EventTemporalPreviewInput,
   ExportResultDto,
@@ -932,6 +933,11 @@ export function runSync(): Promise<SyncSummary> {
   return invoke<SyncSummary>('run_sync', {});
 }
 
+/** A sanitized snapshot used to catch up with calendar refresh activity after route navigation. */
+export function calendarSyncActivity(): Promise<CalendarSyncActivityDto> {
+  return invoke<CalendarSyncActivityDto>('calendar_sync_activity', {});
+}
+
 export function syncCalendarEvent(eventId: string): Promise<number> {
   return invoke<number>('sync_calendar_event', { event_id: eventId });
 }
@@ -1034,6 +1040,10 @@ export function exportFiles(dest: string, force?: boolean): Promise<ExportResult
 
 export function appConfig(): Promise<AppConfigDto> {
   return invoke<AppConfigDto>('app_config', {});
+}
+
+export function setTimezones(displayTz: string, comparisonTzs: string[]): Promise<AppConfigDto> {
+  return invoke<AppConfigDto>('set_timezones', { displayTz, comparisonTzs });
 }
 
 /** Checks Jin's local view of canonical files. External providers remain opaque. */
@@ -1201,8 +1211,8 @@ export function saveFirstRunStep(step: FirstRunStateDto['step']): Promise<FirstR
   return invoke<FirstRunStateDto>('save_first_run_step', { step });
 }
 
-export function completeFirstRun(): Promise<void> {
-  return invoke<void>('complete_first_run', {});
+export function completeFirstRun(displayTz?: string): Promise<void> {
+  return invoke<void>('complete_first_run', displayTz ? { displayTz } : {});
 }
 
 export function recoverStoreRoot(path: string): Promise<void> {

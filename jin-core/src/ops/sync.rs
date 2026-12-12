@@ -4,7 +4,10 @@
 //! The CLI/GUI call `run_sync` here; they never import `google::sync` directly.
 
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::Path;
+
+#[cfg(test)]
 use std::path::PathBuf;
 
 use sha2::{Digest, Sha256};
@@ -155,7 +158,11 @@ pub fn review_quarantined_operation(
     )
 }
 
-pub(crate) struct RefreshLock(PathBuf);
+/// An account-wide operating-system lock. The file stays on disk so a process
+/// crash releases the lock without leaving a marker that blocks later refreshes.
+pub(crate) struct RefreshLock {
+    _file: std::fs::File,
+}
 
 /// An advisory lock held by the operating system. Unlike a create-new marker,
 /// it is released automatically if the process exits during an import.
@@ -163,10 +170,78 @@ pub(crate) struct DestinationPullLock {
     _file: std::fs::File,
 }
 
-impl Drop for RefreshLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+const REFRESH_LOCK_MARKER: &[u8] = b"jin-refresh-lock-v1\n";
+const CALENDAR_SYNC_IN_PROGRESS: &str = "calendar_sync_in_progress";
+
+fn calendar_sync_in_progress() -> JinError {
+    JinError::OperationBlocked {
+        operation_id: CALENDAR_SYNC_IN_PROGRESS.to_string(),
+        reason: CALENDAR_SYNC_IN_PROGRESS.to_string(),
     }
+}
+
+fn acquire_stable_refresh_lock(path: &Path) -> crate::Result<std::fs::File> {
+    for _ in 0..2 {
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink() {
+                    return Err(JinError::Integrity(format!(
+                        "Google account refresh lock is a symlink: {}",
+                        path.display()
+                    )));
+                }
+                // Empty and unknown files are legacy markers. They cannot
+                // prove that an older Jin process is gone, so preserve them
+                // as an explicit already-refreshing outcome.
+                if std::fs::read(path).map_err(JinError::Io)? != REFRESH_LOCK_MARKER {
+                    return Err(calendar_sync_in_progress());
+                }
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(path)
+                    .map_err(JinError::Io)?;
+                match file.try_lock() {
+                    Ok(()) => return Ok(file),
+                    Err(std::fs::TryLockError::WouldBlock) => {
+                        return Err(calendar_sync_in_progress());
+                    }
+                    Err(std::fs::TryLockError::Error(error)) => return Err(JinError::Io(error)),
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut file = match std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
+                {
+                    Ok(file) => file,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(JinError::Io(error)),
+                };
+                match file.try_lock() {
+                    Ok(()) => {}
+                    Err(std::fs::TryLockError::WouldBlock) => {
+                        return Err(calendar_sync_in_progress());
+                    }
+                    Err(std::fs::TryLockError::Error(error)) => {
+                        return Err(JinError::Io(error));
+                    }
+                }
+                // A crash before this marker is durable fails closed as an
+                // ambiguous legacy file. This is intentional: another build
+                // must never infer that an unversioned marker is orphaned.
+                file.write_all(REFRESH_LOCK_MARKER)
+                    .and_then(|()| file.sync_all())
+                    .map_err(JinError::Io)?;
+                return Ok(file);
+            }
+            Err(error) => return Err(JinError::Io(error)),
+        }
+    }
+    Err(calendar_sync_in_progress())
 }
 
 pub(crate) fn acquire_refresh_lock(
@@ -178,17 +253,19 @@ pub(crate) fn acquire_refresh_lock(
         .join("accounts")
         .join(account_id.as_str());
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join("refresh.lock");
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|error| {
-            JinError::Auth(format!(
-                "Google account refresh is already in progress: {error}"
-            ))
-        })?;
-    Ok(RefreshLock(path))
+    let file = acquire_stable_refresh_lock(&dir.join("refresh.lock"))?;
+    Ok(RefreshLock { _file: file })
+}
+
+fn is_calendar_sync_in_progress(error: &JinError) -> bool {
+    matches!(
+        error,
+        JinError::OperationBlocked {
+            operation_id,
+            reason,
+        } if operation_id == CALENDAR_SYNC_IN_PROGRESS
+            && reason == CALENDAR_SYNC_IN_PROGRESS
+    )
 }
 
 /// Hold the same account lock used by refresh/disconnect while reloading the
@@ -242,15 +319,24 @@ pub(crate) fn acquire_destination_pull_lock(
     std::fs::create_dir_all(&dir)?;
     let digest = Sha256::digest(target.calendar_id.as_bytes());
     let path = dir.join(format!("{:x}.lock", digest));
+    if matches!(std::fs::symlink_metadata(&path), Ok(metadata) if metadata.file_type().is_symlink())
+    {
+        return Err(JinError::Integrity(format!(
+            "Google calendar pull lock is a symlink: {}",
+            path.display()
+        )));
+    }
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .open(&path)
         .map_err(JinError::Io)?;
-    file.try_lock().map_err(|_| {
-        JinError::InvalidInput("Google calendar import is already in progress".to_string())
-    })?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(calendar_sync_in_progress()),
+        Err(std::fs::TryLockError::Error(error)) => return Err(JinError::Io(error)),
+    }
     Ok(DestinationPullLock { _file: file })
 }
 
@@ -650,6 +736,7 @@ pub fn sync_all_with_http<H: HttpClient>(
     let conn = crate::sync::state::open_sync_db(&cfg.sync_dir())?;
     let mut changed = false;
     let mut missing_local_authorization = HashSet::new();
+    let mut refreshing_accounts = HashSet::new();
     for calendar in cfg.google_registry.calendars.iter().filter(|calendar| {
         calendar.enabled
             && calendar.available
@@ -657,7 +744,9 @@ pub fn sync_all_with_http<H: HttpClient>(
                 account.id == calendar.account_id && account.state == GoogleAccountState::Connected
             })
     }) {
-        if missing_local_authorization.contains(&calendar.account_id) {
+        if missing_local_authorization.contains(&calendar.account_id)
+            || refreshing_accounts.contains(&calendar.account_id)
+        {
             continue;
         }
         let target = crate::google::account::EventSyncTarget {
@@ -671,6 +760,12 @@ pub fn sync_all_with_http<H: HttpClient>(
         ) {
             Ok(tokens) => tokens,
             Err(error) => {
+                if is_calendar_sync_in_progress(&error) {
+                    if refreshing_accounts.insert(target.account_id.clone()) {
+                        errors.push("Google calendar update already in progress.".to_string());
+                    }
+                    continue;
+                }
                 if Config::is_portable_workspace(root)
                     && crate::google::secrets::is_missing_local_account_token(&error)
                 {
@@ -714,20 +809,34 @@ pub fn sync_all_with_http<H: HttpClient>(
                 ) {
                     Ok(count) => result.pushed = count,
                     Err(error) => {
-                        if matches!(&error, JinError::Auth(_)) {
-                            if let Err(revoke_error) =
-                                mark_account_revoked(root, &target.account_id)
-                            {
-                                result.errors.push(revoke_error.to_string());
+                        if is_calendar_sync_in_progress(&error) {
+                            if refreshing_accounts.insert(target.account_id.clone()) {
+                                errors.push(
+                                    "Google calendar update already in progress.".to_string(),
+                                );
                             }
+                        } else {
+                            if matches!(&error, JinError::Auth(_)) {
+                                if let Err(revoke_error) =
+                                    mark_account_revoked(root, &target.account_id)
+                                {
+                                    result.errors.push(revoke_error.to_string());
+                                }
+                            }
+                            result.errors.push(error.to_string());
                         }
-                        result.errors.push(error.to_string());
                     }
                 }
                 changed |= result.changed || result.pulled > 0;
                 destinations.push(result);
             }
             Err(error) => {
+                if is_calendar_sync_in_progress(&error) {
+                    if refreshing_accounts.insert(target.account_id.clone()) {
+                        errors.push("Google calendar update already in progress.".to_string());
+                    }
+                    continue;
+                }
                 if matches!(&error, JinError::Auth(_)) {
                     if let Err(revoke_error) = mark_account_revoked(root, &target.account_id) {
                         errors.push(format!(
@@ -873,22 +982,31 @@ pub fn pull_account_inbound_with_http<H: HttpClient>(
     let mut destinations = Vec::new();
     let mut errors = Vec::new();
     let mut changed = false;
+    let mut refresh_busy = false;
 
     let (tokens, auth_generation) =
         match load_or_refresh_account_tokens_default(root, account_id, http) {
             Ok(tokens) => tokens,
             Err(error) => {
+                let error = if is_calendar_sync_in_progress(&error) {
+                    "Google calendar update already in progress.".to_string()
+                } else {
+                    error.to_string()
+                };
                 return Ok(AggregateSyncSummary {
                     status: "error".to_string(),
                     destinations,
                     pulled: 0,
                     pushed: 0,
-                    errors: vec![error.to_string()],
+                    errors: vec![error],
                 });
             }
         };
 
     for (calendar_id, route_generation) in routes {
+        if refresh_busy {
+            break;
+        }
         let target = crate::google::account::EventSyncTarget {
             account_id: account_id.clone(),
             calendar_id,
@@ -907,6 +1025,11 @@ pub fn pull_account_inbound_with_http<H: HttpClient>(
                 destinations.push(result);
             }
             Err(error) => {
+                if is_calendar_sync_in_progress(&error) {
+                    errors.push("Google calendar update already in progress.".to_string());
+                    refresh_busy = true;
+                    continue;
+                }
                 // A first-import failure must not undo successful OAuth. A
                 // calendar-specific authorization change or concurrent manual
                 // sync is retriable from Settings or the normal Sync action.
@@ -970,6 +1093,7 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
     let conn = crate::sync::state::open_sync_db(&cfg.sync_dir())?;
     let mut changed = false;
     let mut missing_local_authorization = HashSet::new();
+    let mut refreshing_accounts = HashSet::new();
     for calendar in cfg.google_registry.calendars.iter().filter(|calendar| {
         calendar.enabled
             && calendar.available
@@ -977,7 +1101,9 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
                 account.id == calendar.account_id && account.state == GoogleAccountState::Connected
             })
     }) {
-        if missing_local_authorization.contains(&calendar.account_id) {
+        if missing_local_authorization.contains(&calendar.account_id)
+            || refreshing_accounts.contains(&calendar.account_id)
+        {
             continue;
         }
         let target = crate::google::account::EventSyncTarget {
@@ -992,6 +1118,12 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
         ) {
             Ok(tokens) => tokens,
             Err(error) => {
+                if is_calendar_sync_in_progress(&error) {
+                    if refreshing_accounts.insert(target.account_id.clone()) {
+                        errors.push("Google calendar update already in progress.".to_string());
+                    }
+                    continue;
+                }
                 if Config::is_portable_workspace(root)
                     && crate::google::secrets::is_missing_local_account_token(&error)
                 {
@@ -1035,20 +1167,34 @@ pub fn sync_all_with_http_and_passphrase<H: HttpClient>(
                 ) {
                     Ok(count) => result.pushed = count,
                     Err(error) => {
-                        if matches!(&error, JinError::Auth(_)) {
-                            if let Err(revoke_error) =
-                                mark_account_revoked(root, &target.account_id)
-                            {
-                                result.errors.push(revoke_error.to_string());
+                        if is_calendar_sync_in_progress(&error) {
+                            if refreshing_accounts.insert(target.account_id.clone()) {
+                                errors.push(
+                                    "Google calendar update already in progress.".to_string(),
+                                );
                             }
+                        } else {
+                            if matches!(&error, JinError::Auth(_)) {
+                                if let Err(revoke_error) =
+                                    mark_account_revoked(root, &target.account_id)
+                                {
+                                    result.errors.push(revoke_error.to_string());
+                                }
+                            }
+                            result.errors.push(error.to_string());
                         }
-                        result.errors.push(error.to_string());
                     }
                 }
                 changed |= result.changed || result.pulled > 0;
                 destinations.push(result);
             }
             Err(error) => {
+                if is_calendar_sync_in_progress(&error) {
+                    if refreshing_accounts.insert(target.account_id.clone()) {
+                        errors.push("Google calendar update already in progress.".to_string());
+                    }
+                    continue;
+                }
                 if matches!(&error, JinError::Auth(_)) {
                     if let Err(revoke_error) = mark_account_revoked(root, &target.account_id) {
                         errors.push(format!(
@@ -1427,9 +1573,238 @@ mod initial_import_tests {
             calendar_id: "primary".to_string(),
         };
         let first = acquire_destination_pull_lock(root.path(), &target).unwrap();
-        assert!(acquire_destination_pull_lock(root.path(), &target).is_err());
+        assert!(matches!(
+            acquire_destination_pull_lock(root.path(), &target),
+            Err(JinError::OperationBlocked { ref operation_id, ref reason })
+                if operation_id == CALENDAR_SYNC_IN_PROGRESS
+                    && reason == CALENDAR_SYNC_IN_PROGRESS
+        ));
         drop(first);
         acquire_destination_pull_lock(root.path(), &target).unwrap();
+    }
+
+    fn refresh_lock_path(
+        root: &Path,
+        account_id: &crate::google::account::GoogleAccountId,
+    ) -> PathBuf {
+        Config::state_dir(root)
+            .unwrap()
+            .join("sync")
+            .join("accounts")
+            .join(account_id.as_str())
+            .join("refresh.lock")
+    }
+
+    #[test]
+    fn refresh_lock_preserves_an_ambiguous_legacy_marker_until_it_is_retired() {
+        let root = tempfile::tempdir().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let account_id = crate::google::account::GoogleAccountId::parse("pilot").unwrap();
+        let path = refresh_lock_path(root.path(), &account_id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, []).unwrap();
+
+        assert!(matches!(
+            acquire_refresh_lock(root.path(), &account_id),
+            Err(JinError::OperationBlocked { ref operation_id, ref reason })
+                if operation_id == "calendar_sync_in_progress"
+                    && reason == "calendar_sync_in_progress"
+        ));
+        let backup = root.path().join("confirmed-stale-refresh.lock");
+        std::fs::rename(&path, &backup).unwrap();
+
+        let first = acquire_refresh_lock(root.path(), &account_id).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), REFRESH_LOCK_MARKER);
+        drop(first);
+
+        acquire_refresh_lock(root.path(), &account_id).unwrap();
+        assert!(
+            path.exists(),
+            "the stable lock inode is never removed on drop"
+        );
+    }
+
+    #[test]
+    fn refresh_lock_recovers_after_child_process_exits() {
+        const CHILD_ROOT: &str = "JIN_REFRESH_LOCK_CHILD_ROOT";
+        const TEST_NAME: &str =
+            "ops::sync::initial_import_tests::refresh_lock_recovers_after_child_process_exits";
+        let account_id = crate::google::account::GoogleAccountId::parse("pilot").unwrap();
+
+        if let Some(root) = std::env::var_os(CHILD_ROOT) {
+            let _lock = acquire_refresh_lock(Path::new(&root), &account_id).unwrap();
+            // This exits the process without running the guard's destructor.
+            // The operating system must still release the advisory lock.
+            std::process::exit(0);
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(TEST_NAME)
+            .arg("--nocapture")
+            .env(CHILD_ROOT, root.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        acquire_refresh_lock(root.path(), &account_id).unwrap();
+        assert!(refresh_lock_path(root.path(), &account_id).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_lock_rejects_a_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let account_id = crate::google::account::GoogleAccountId::parse("pilot").unwrap();
+        let path = refresh_lock_path(root.path(), &account_id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let target = root.path().join("not-a-lock");
+        std::fs::write(&target, "safe").unwrap();
+        symlink(&target, &path).unwrap();
+
+        assert!(matches!(
+            acquire_refresh_lock(root.path(), &account_id),
+            Err(JinError::Integrity(_))
+        ));
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "safe");
+    }
+
+    #[test]
+    fn full_sync_reports_one_busy_account_without_provider_work_or_reauth() {
+        let _passphrase = crate::test_support::EnvGuard::set(
+            "JIN_TOKEN_PASSPHRASE",
+            "refresh-lock-test-passphrase",
+            &crate::test_support::PASSPHRASE_ENV_LOCK,
+        );
+        let root = tempfile::tempdir().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let mut config = Config::load(root.path()).unwrap();
+        config.token_backend = "file".to_string();
+        config.google.oauth_mode = Some(GoogleOAuthMode::Sovereign);
+        config.google.client_id = Some("test.apps.googleusercontent.com".to_string());
+        config.google.client_secret = Some("test-client-secret".to_string());
+        let account_id = config.google_registry.add_pending_account("Pilot").unwrap();
+        config
+            .google_registry
+            .account_mut(&account_id)
+            .unwrap()
+            .bind_subject(GOOGLE_ISSUER, "pilot-subject", None)
+            .unwrap();
+        config
+            .google_registry
+            .reconcile_calendars(
+                &account_id,
+                vec![
+                    DiscoveredCalendar {
+                        calendar_id: "primary".to_string(),
+                        name: "Primary".to_string(),
+                        primary: true,
+                        access_role: GoogleAccessRole::Owner,
+                        allowed_conference_solution_types: Vec::new(),
+                    },
+                    DiscoveredCalendar {
+                        calendar_id: "secondary".to_string(),
+                        name: "Secondary".to_string(),
+                        primary: false,
+                        access_role: GoogleAccessRole::Owner,
+                        allowed_conference_solution_types: Vec::new(),
+                    },
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            config
+                .google_registry
+                .calendars
+                .iter()
+                .filter(|calendar| calendar.enabled)
+                .count(),
+            2,
+            "the lock must suppress the whole account, not just its first calendar"
+        );
+        config.save().unwrap();
+        crate::google::secrets::save_tokens_for_account(
+            root.path(),
+            &config,
+            &account_id,
+            &TokenSet {
+                access_token: "test-access".to_string(),
+                refresh_token: None,
+                expires_at: 9_999_999_999,
+                scope: "calendar.events".to_string(),
+                client_id: "test.apps.googleusercontent.com".to_string(),
+                account: None,
+            },
+        )
+        .unwrap();
+        let lock = acquire_refresh_lock(root.path(), &account_id).unwrap();
+        let http = MockHttpClient::new(Vec::new());
+
+        let summary = sync_all_with_http(root.path(), &config, &http).unwrap();
+
+        assert_eq!(summary.status, "error");
+        assert_eq!(
+            summary.errors,
+            vec!["Google calendar update already in progress."]
+        );
+        assert!(summary.destinations.is_empty());
+        assert!(http.requested_urls().is_empty());
+        assert!(http.requested_posts().is_empty());
+        assert!(http.requested_patches().is_empty());
+        let passphrase_summary = sync_all_with_http_and_passphrase(
+            root.path(),
+            &config,
+            &http,
+            "refresh-lock-test-passphrase",
+        )
+        .unwrap();
+        assert_eq!(
+            passphrase_summary.errors,
+            vec!["Google calendar update already in progress."]
+        );
+        assert!(http.requested_urls().is_empty());
+        assert!(http.requested_posts().is_empty());
+        assert!(http.requested_patches().is_empty());
+        assert_eq!(
+            Config::load(root.path())
+                .unwrap()
+                .google_registry
+                .account(&account_id)
+                .unwrap()
+                .state,
+            GoogleAccountState::Connected
+        );
+        drop(lock);
+
+        let target = crate::google::account::EventSyncTarget {
+            account_id: account_id.clone(),
+            calendar_id: "primary".to_string(),
+        };
+        let destination_lock = acquire_destination_pull_lock(root.path(), &target).unwrap();
+        let destination_summary = sync_all_with_http(root.path(), &config, &http).unwrap();
+        assert_eq!(
+            destination_summary.errors,
+            vec!["Google calendar update already in progress."]
+        );
+        assert!(destination_summary.destinations.is_empty());
+        assert!(http.requested_urls().is_empty());
+        assert!(http.requested_posts().is_empty());
+        assert!(http.requested_patches().is_empty());
+        assert_eq!(
+            Config::load(root.path())
+                .unwrap()
+                .google_registry
+                .account(&account_id)
+                .unwrap()
+                .state,
+            GoogleAccountState::Connected
+        );
+        drop(destination_lock);
     }
 
     #[test]

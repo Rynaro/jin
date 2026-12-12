@@ -25,6 +25,17 @@ import type { FirstRunStateDto, FirstRunStepDto, LaunchStateDto } from '../types
 
 const STEPS: FirstRunStepDto[] = ['welcome', 'storage', 'functions', 'settings', 'review'];
 
+function detectedDeviceTimezone(): string | undefined {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone?.trim();
+    if (!timezone) return undefined;
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format();
+    return timezone;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The only product controller allowed before a root is initialized. It keeps
  * setup presentation local while native commands own durable progress and
@@ -184,7 +195,7 @@ export default class FirstRunController extends Controller {
     this.finishTarget.textContent = 'Preparing Jin…';
     this.clearError();
     try {
-      await completeFirstRun();
+      await completeFirstRun(detectedDeviceTimezone());
       this.finishTarget.textContent = 'Restarting Jin…';
     } catch (error) {
       this.element.querySelectorAll<HTMLButtonElement>('button').forEach((button) => { button.disabled = false; });

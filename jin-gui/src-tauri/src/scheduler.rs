@@ -9,7 +9,10 @@ use jin_core::reminders::ReminderEngine;
 use tauri::{AppHandle, Emitter, Runtime};
 use tokio::sync::Notify;
 
-use crate::notifications::{NativeNotificationTransport, NotificationTransport};
+use crate::{
+    notifications::{NativeNotificationTransport, NotificationTransport},
+    state::{CalendarSyncActivity, CalendarSyncKind},
+};
 
 const POLL_INTERVAL: StdDuration = StdDuration::from_secs(30);
 const CALENDAR_WATCH_INTERVAL: StdDuration = StdDuration::from_secs(60);
@@ -34,12 +37,32 @@ async fn reminder_loop<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<N
     }
 }
 
-async fn calendar_watch_loop<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
+async fn calendar_watch_loop<R: Runtime>(
+    app: AppHandle<R>,
+    root: PathBuf,
+    wake: Arc<Notify>,
+    activity: CalendarSyncActivity,
+) {
     let mut backoff = CalendarWatchBackoff::default();
     loop {
+        let lease = match activity.try_begin(app.clone(), CalendarSyncKind::Inbound) {
+            Some(lease) => lease,
+            // A foreground sync or calendar discovery is already reporting
+            // progress. Leave its work alone and check again on the normal
+            // cadence instead of manufacturing an auth failure.
+            None => {
+                backoff.record(true);
+                tokio::time::sleep(backoff.next_delay()).await;
+                continue;
+            }
+        };
         let result = tokio::task::spawn_blocking({
             let root = root.clone();
-            move || jin_core::ops::sync::pull_all_inbound(&root)
+            move || {
+                let result = jin_core::ops::sync::pull_all_inbound(&root);
+                lease.finish();
+                result
+            }
         })
         .await;
 
@@ -99,8 +122,13 @@ impl CalendarWatchBackoff {
 /// Start a dedicated inbound calendar watcher. It is intentionally independent
 /// from the 30-second local reminder reconciliation so a slow provider request
 /// cannot delay local reminders or native delivery.
-pub fn spawn_calendar_watch<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
-    tauri::async_runtime::spawn(calendar_watch_loop(app, root, wake));
+pub fn spawn_calendar_watch<R: Runtime>(
+    app: AppHandle<R>,
+    root: PathBuf,
+    wake: Arc<Notify>,
+    activity: CalendarSyncActivity,
+) {
+    tauri::async_runtime::spawn(calendar_watch_loop(app, root, wake, activity));
 }
 
 async fn run_reminder_pass<R: Runtime>(app: AppHandle<R>, root: PathBuf) {
@@ -519,6 +547,8 @@ mod tests {
                             organizer_email: None,
                             start: "2099-09-03T10:00:00Z".to_string(),
                             end: "2099-09-03T11:00:00Z".to_string(),
+                            start_utc: None,
+                            end_utc: None,
                             all_day: false,
                             timezone: Some("UTC".to_string()),
                             location: None,

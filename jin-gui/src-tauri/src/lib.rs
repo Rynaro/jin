@@ -84,6 +84,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
                     app.handle().clone(),
                     state.root.clone(),
                     state.reminder_wake.clone(),
+                    state.calendar_sync_activity.clone(),
                 );
             }
             Ok(())
@@ -206,6 +207,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::capture_review::set_capture_review,
             // Sync / auth / export
             commands::sync_cmd::run_sync,
+            commands::sync_cmd::calendar_sync_activity,
             commands::sync_cmd::sync_calendar_event,
             commands::auth::auth_status,
             commands::auth::auth_login,
@@ -228,6 +230,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::google_accounts::review_quarantined_sync_operation,
             commands::export::export_files,
             commands::export::app_config,
+            commands::export::set_timezones,
             commands::workspace::workspace_status,
             commands::workspace::refresh_workspace_projection,
             commands::first_run::open_workspace_folder,

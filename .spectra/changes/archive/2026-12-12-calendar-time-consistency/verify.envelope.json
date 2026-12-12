@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass",
+  "context_delta": {
+    "acceptance_checks": [
+      "AC-1",
+      "AC-2",
+      "AC-3",
+      "AC-4",
+      "AC-5",
+      "AC-6"
+    ],
+    "evidence": "Independent VIGIL review, 2513 GUI tests, paired Denver winter/summer preview, 65 invitation and 28 Notification Center tests, responsive browser fixture. No live calendar writes.",
+    "verdict": "verify_pass"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "forge"
+  },
+  "to": {
+    "eidolon": "ramza"
+  },
+  "performative": "DECIDE",
+  "objective": "Keep established display zones. Offer device time explicitly and default new GUI workspaces to that zone. Compare named zones at the event date without assuming guest locations."
+}

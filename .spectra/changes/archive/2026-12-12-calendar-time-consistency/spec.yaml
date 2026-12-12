@@ -1,0 +1,70 @@
+change_id: calendar-time-consistency
+eidolon: ramza
+version: 0.1.0
+kind: spec
+status: ready-for-implementation
+tier: full
+executor: vivi
+checker: vigil
+objective: >
+  Show consistent times across Calendar, Today, event preview, composer,
+  invitations and RSVP using validated IANA zones.
+decisions:
+  primary_display_zone:
+    authority: [calendar_projection, navigation, selected_date, initial_cursor, now_marker]
+    new_vault_default: detected_device_iana_zone
+    existing_values: preserve_until_explicit_user_change
+  comparison_zones:
+    storage: ordered_calendar_preferences
+    input: validated_iana_zone
+    duplicate_input: reject
+    duplicate_display_rows: fold
+    dst_policy: resolve_for_event_date
+  source_zone:
+    known: show_requested_or_event_zone
+    missing: Original time zone unavailable
+    inference: forbidden
+  temporal_values:
+    floating: wall_clock_only
+    all_day: date_only_without_offset_conversion
+    event_instants: preserve
+    source_tzids: preserve
+acceptance_checks:
+  - id: AC-1
+    given: valid primary and ordered comparison zones
+    when: settings are saved
+    then: Jin shall persist zones and preserve event instants. Invalid or duplicate inputs shall retain prior settings.
+    verify_method: Core and Settings tests
+  - id: AC-2
+    given: a primary zone that differs from the device
+    when: Calendar opens or navigates
+    then: Jin shall use that zone for dates, grid and current time, and offer the device zone without silently changing existing choices.
+    verify_method: Calendar controller and initialization tests
+  - id: AC-3
+    given: an anchored São Paulo and Denver meeting
+    when: it is viewed on the calendar and event surfaces
+    then: Jin shall compare the same instant at the meeting date using the correct winter and summer offsets.
+    verify_method: Projection and comparison tests
+  - id: AC-4
+    given: a timed event draft
+    when: date, time or zone changes
+    then: Jin shall update the scheduling preview, honor core DST warnings and block invalid saves.
+    verify_method: Composer and temporal tests
+  - id: AC-5
+    given: an invitation
+    when: a response is reviewed
+    then: Jin shall show the original zone when supplied and the corresponding display time, without inventing missing zone information or changing meeting times.
+    verify_method: Notification and RSVP tests
+  - id: AC-6
+    given: all-day dates or floating wall times
+    when: the calendar displays comparisons
+    then: Jin shall preserve those dates and wall times without a fabricated conversion.
+    verify_method: All-day and floating regression tests
+extension_checklist:
+  shared_section: Preview and composer time rows
+  calendar_geometry: Calendar comparison summary
+  summary_copy:
+    en: "Your time · {primary} / {label} · {comparison}"
+    pt-BR: "Seu horário · {primary} / {label} · {comparison}"
+  duplicate_removal: preserve_single_cascade_owner_per_surface
+  cross_entry_regression: shared_adapters_for_calendar_preview_composer_and_invitation

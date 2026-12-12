@@ -42,6 +42,12 @@ export interface EventPreviewContext {
   statusMessage?: string | null;
   /** Stable projection reason when temporal move/resize is unavailable (AC-055). */
   temporalDisabledReason?: string | null;
+  /** Calendar's already-resolved viewer-clock values; never used for editing. */
+  displayTime?: {
+    start: string;
+    end: string;
+    timeZone: string;
+  } | null;
 }
 
 function safeHttpsHref(value: string | null | undefined): string | null {
@@ -154,13 +160,16 @@ export function renderEventPreview(
 
   const when = document.createElement('div');
   when.className = 'event-preview__when';
-  const datePart = formatEventDate(event.start, event.is_all_day, event.start_tzid, locale);
+  const display = context.displayTime;
+  const start = display?.start ?? event.start;
+  const end = display?.end ?? event.end;
+  const datePart = formatEventDate(start, event.is_all_day, display?.timeZone ?? event.start_tzid, locale);
   const timePart = formatEventTime(
-    event.start,
-    event.end,
+    start,
+    end,
     event.is_all_day,
     event.floating,
-    event.start_tzid,
+    display?.timeZone ?? event.start_tzid,
     locale,
   );
   const date = document.createElement('span');
@@ -170,12 +179,29 @@ export function renderEventPreview(
   time.className = 'event-preview__time';
   time.textContent = timePart;
   when.append(date, time);
-  if (!event.is_all_day && !event.floating && event.start_tzid) {
+  if (!event.is_all_day && !event.floating && display) {
+    const viewerZone = document.createElement('span');
+    viewerZone.className = 'event-preview__zone';
+    const sameZone = event.start_tzid === display.timeZone;
+    viewerZone.textContent = `${sameZone
+      ? (locale === 'pt-BR' ? 'Seu horário · Horário do evento' : 'Your time · Event time')
+      : (locale === 'pt-BR' ? 'Seu horário' : 'Your time')}: ${display.timeZone}`;
+    when.append(viewerZone);
+  }
+  if (!event.is_all_day && !event.floating && event.start_tzid && event.start_tzid !== display?.timeZone) {
     const zone = document.createElement('span');
     zone.className = 'event-preview__zone';
-    zone.textContent = event.start_tzid;
+    zone.textContent = display
+      ? `${locale === 'pt-BR' ? 'Horário do evento' : 'Event time'}: ${event.start_tzid}`
+      : event.start_tzid;
     when.append(zone);
   }
+  // Filled by the companion after core resolves canonical instants. Keeping a
+  // stable slot means the preview title and action focus are never replaced.
+  const comparison = document.createElement('div');
+  comparison.className = 'event-preview__time-comparison';
+  comparison.dataset.eventTimeComparisonRegion = 'true';
+  when.appendChild(comparison);
   header.append(when, identity);
   root.appendChild(header);
 

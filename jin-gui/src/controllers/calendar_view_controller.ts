@@ -33,11 +33,11 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
   listEvents, createEvent, createRoutedEvent, deleteEvent, syncCalendarEvent,
   listGoogleAccounts, listTasks, newOperationId,
-  calendarRangeProjection, getEventDetailById, editEventDelta, editRoutedEventDelta,
+  calendarRangeProjection, getEventDetailById, editEventDelta, editRoutedEventDelta, appConfig, calendarSyncActivity,
 } from '../invoke';
 import { isJinErrorDto } from '../types/error';
 import type {
-  CalendarRangeEntryDto, CalendarRangeProjectionDto, EventDetailDto, EventDto, GoogleAccountDto, TaskDto,
+  AppConfigDto, CalendarRangeEntryDto, CalendarRangeProjectionDto, CalendarSyncActivityDto, EventDetailDto, EventDto, GoogleAccountDto, TaskDto,
 } from '../types/dto';
 import { initIcons } from '../lib/icons';
 import { beginMovementSelection } from '../lib/ui/movement';
@@ -57,6 +57,7 @@ import {
   type NightExpansion,
 } from '../lib/calendar/time_grid';
 import { calendarEventSourceLabel, renderTimeGrid, type RenderedTimeGrid } from '../lib/calendar/time_grid_render';
+import { calendarTimezoneClock, displayClock } from '../lib/calendar/time_context';
 import { monthChipCapacity } from '../lib/calendar/month_capacity';
 import {
   abortPointerLayer,
@@ -217,12 +218,19 @@ export default class CalendarViewController extends Controller {
   /** Bumps whenever Settings receives newer Google calendar discovery. */
   private filterAccountsRevision = 0;
   private googleInitialPullUnlisten: UnlistenFn | null = null;
+  private calendarSyncActivityUnlisten: UnlistenFn | null = null;
+  private calendarSyncActivitySubscriptionGeneration = 0;
+  private calendarSyncActivity: CalendarSyncActivityDto = { running: false, revision: 0, kind: null };
   private calendarWatchUnlisten: UnlistenFn | null = null;
   private googleInitialPullSubscriptionGeneration = 0;
   private initialPullRefreshQueued = false;
   private calendarLoadQueued = false;
   private filterSignature = '';
   private rangeProjection: CalendarRangeProjectionDto | null = null;
+  private timezones: Pick<AppConfigDto, 'display_tz' | 'comparison_tzs'> | null = null;
+  private timezonesRevision = 0;
+  private projectionRevision = 0;
+  private navigationRevision = 0;
   private companion: EventCompanion | null = null;
   private removalDialog: ConfirmDialog | null = null;
   private readonly pendingRemovalEventIds = new Set<string>();
@@ -252,7 +260,7 @@ export default class CalendarViewController extends Controller {
     this.addButton = this.hasCreateEventBtnTarget ? this.createEventBtnTarget : null;
     const today = new Date();
     this.currentYear = today.getFullYear();
-    this.currentMonth = today.getMonth() + 1; // 1-12
+    this.currentMonth = today.getMonth() + 1; // Corrected after the configured timezone is loaded.
     const savedMode = localStorage.getItem('jin:calendar-view');
     if (savedMode === 'month' || savedMode === 'week' || savedMode === 'day') this.viewMode = savedMode;
     this.selectedDate = this.toISODate(today);
@@ -266,9 +274,11 @@ export default class CalendarViewController extends Controller {
     window.addEventListener('jin:calendar-colors-changed', this.handleCalendarColorsChanged);
     window.addEventListener('jin:google-accounts-loaded', this.handleGoogleAccountsLoaded);
     window.addEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChanged);
+    window.addEventListener('jin:timezones-changed', this.handleTimezonesChanged);
+    void this.initializeCalendar();
     void this.subscribeToGoogleInitialPulls();
     void this.subscribeToCalendarWatch();
-    this.queueCalendarLoad();
+    void this.subscribeToCalendarSyncActivity();
   }
 
   disconnect(): void {
@@ -281,10 +291,14 @@ export default class CalendarViewController extends Controller {
     window.removeEventListener('jin:calendar-colors-changed', this.handleCalendarColorsChanged);
     window.removeEventListener('jin:google-accounts-loaded', this.handleGoogleAccountsLoaded);
     window.removeEventListener('jin:schedule-visibility-changed', this.handleScheduleVisibilityChanged);
+    window.removeEventListener('jin:timezones-changed', this.handleTimezonesChanged);
     this.googleInitialPullUnlisten?.();
     this.googleInitialPullUnlisten = null;
     this.calendarWatchUnlisten?.();
     this.calendarWatchUnlisten = null;
+    this.calendarSyncActivityUnlisten?.();
+    this.calendarSyncActivityUnlisten = null;
+    this.calendarSyncActivitySubscriptionGeneration += 1;
     this.initialPullRefreshQueued = false;
     this.calendarLoadQueued = false;
     this.workspaceObserver?.disconnect();
@@ -315,6 +329,40 @@ export default class CalendarViewController extends Controller {
     this.paintCurrentView();
     void this.renderCurrentView();
   };
+
+  private readonly handleTimezonesChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<AppConfigDto>).detail;
+    if (!detail) return;
+    this.timezonesRevision += 1;
+    this.projectionRevision += 1;
+    this.timezones = detail;
+    this.rangeProjection = null;
+    this.resetTimelineIdentity();
+    void this.renderCurrentView();
+  };
+
+  private async initializeCalendar(): Promise<void> {
+    await this.loadTimezones();
+    if (!this.connected) return;
+    this.scheduleNowRefresh();
+    this.queueCalendarLoad();
+  }
+
+  private async loadTimezones(): Promise<void> {
+    const timezonesRevision = this.timezonesRevision;
+    const navigationRevision = this.navigationRevision;
+    try {
+      const config = await appConfig();
+      if (!this.connected || timezonesRevision !== this.timezonesRevision) return;
+      this.timezones = config;
+      if (navigationRevision === this.navigationRevision) {
+        const clock = displayClock(new Date(), config.display_tz);
+        this.selectedDate = clock.date;
+        this.currentYear = Number(clock.date.slice(0, 4));
+        this.currentMonth = Number(clock.date.slice(5, 7));
+      }
+    } catch { /* Calendar projection remains the authoritative fallback. */ }
+  }
 
   /**
    * Calendar discovery is completed in Settings after Google OAuth. Update the
@@ -368,6 +416,43 @@ export default class CalendarViewController extends Controller {
       return;
     }
     this.calendarWatchUnlisten = unlisten;
+  }
+
+  /** Native snapshot plus events keep the Calendar header truthful across route changes. */
+  private async subscribeToCalendarSyncActivity(): Promise<void> {
+    const generation = ++this.calendarSyncActivitySubscriptionGeneration;
+    let unlisten: UnlistenFn | null = null;
+    try {
+      unlisten = await listen<CalendarSyncActivityDto>('jin:calendar-sync-activity', ({ payload }) => {
+        this.applyCalendarSyncActivity(payload);
+      });
+    } catch {
+      // The web fixture can provide a snapshot without an event bridge.
+    }
+    if (!this.connected || generation !== this.calendarSyncActivitySubscriptionGeneration) {
+      unlisten?.();
+      return;
+    }
+    this.calendarSyncActivityUnlisten = unlisten;
+    try {
+      this.applyCalendarSyncActivity(await calendarSyncActivity());
+    } catch {
+      // Native-only state. The fixture intentionally omits this command.
+    }
+  }
+
+  private applyCalendarSyncActivity(activity: CalendarSyncActivityDto): void {
+    if (!activity || typeof activity.running !== 'boolean' || !Number.isFinite(activity.revision)
+      || ![null, 'inbound', 'manual', 'discovery'].includes(activity.kind)) return;
+    if (activity.revision < this.calendarSyncActivity.revision) return;
+    const changed = activity.revision !== this.calendarSyncActivity.revision
+      || activity.running !== this.calendarSyncActivity.running;
+    this.calendarSyncActivity = activity;
+    if (!changed || !this.connected) return;
+    this.element.setAttribute('aria-busy', String(activity.running));
+    this.element.querySelectorAll<HTMLElement>('.calendar-sync-indicator').forEach(indicator => {
+      this.renderCalendarSyncIndicator(indicator);
+    });
   }
 
   private queueInitialPullRefresh(): void {
@@ -443,11 +528,12 @@ export default class CalendarViewController extends Controller {
   }
 
   goToToday(): void {
+    this.navigationRevision += 1;
     this.invalidateDetailRequest();
-    const today = new Date();
-    this.currentYear = today.getFullYear();
-    this.currentMonth = today.getMonth() + 1;
-    this.selectedDate = this.toISODate(today);
+    const today = this.displayClock();
+    this.currentYear = Number(today.date.slice(0, 4));
+    this.currentMonth = Number(today.date.slice(5, 7));
+    this.selectedDate = today.date;
     this.paintCurrentView();
     void this.renderCurrentView();
   }
@@ -464,6 +550,7 @@ export default class CalendarViewController extends Controller {
   }
 
   selectDate(dateStr: string): void {
+    this.navigationRevision += 1;
     this.invalidateDetailRequest();
     this.selectedDate = dateStr;
     this.viewMode = 'day';
@@ -568,14 +655,15 @@ export default class CalendarViewController extends Controller {
     // Companion already blocks Save while persisting; also refuse opening a new
     // create while a write is in flight so the + button cannot double-start.
     if (this.companion?.getOperationState() === 'persisting') return;
-    const date = this.selectedDate || this.toISODate(new Date());
+    const clock = this.displayClock();
+    const date = this.selectedDate || clock.date;
     const slot: DraftSlot = {
       date,
       end_date: date,
       start_time: '09:00',
       end_time: '10:00',
       is_all_day: false,
-      timezone: this.rangeProjection?.display_tz,
+      timezone: this.displayTimezone(),
     };
     await this.openCompanionCreate(slot, this.addButton);
   }
@@ -639,7 +727,6 @@ export default class CalendarViewController extends Controller {
       this.captureTimelineState();
       this.cancelPendingTimelineScroll();
       this.timeline = null;
-      this.cancelNowTimer();
       this.monthViewTarget.classList.remove('hidden');
       this.dayViewTarget.classList.add('hidden');
       this.renderMonthView();
@@ -648,6 +735,7 @@ export default class CalendarViewController extends Controller {
   }
 
   private setViewMode(mode: 'month' | 'week' | 'day'): void {
+    this.navigationRevision += 1;
     this.invalidateDetailRequest();
     if (mode !== this.viewMode) this.resetTimelineIdentity();
     this.viewMode = mode;
@@ -660,6 +748,7 @@ export default class CalendarViewController extends Controller {
   }
 
   private navigateBy(direction: -1 | 1): void {
+    this.navigationRevision += 1;
     this.invalidateDetailRequest();
     if (this.viewMode === 'month') {
       const month = new Date(this.currentYear, this.currentMonth - 1 + direction, 1);
@@ -760,16 +849,16 @@ export default class CalendarViewController extends Controller {
       this.timelineScroll = { top: 0, left: 0, focusEventId: null, initialized: false };
       this.temporalCursor = initTemporalCursor({
         dates,
-        todayDate: this.toISODate(new Date()),
-        nowMinute: new Date().getHours() * 60 + new Date().getMinutes(),
+        todayDate: this.displayClock().date,
+        nowMinute: this.displayClock().minute,
         memory: this.cursorMemory,
       });
       this.cursorMemory = { rangeKey: rangeKey(dates), cursor: this.temporalCursor };
     }
 
-    const now = new Date();
-    const todayDate = this.toISODate(now);
-    const nowMinute = now.getHours() * 60 + now.getMinutes();
+    const clock = this.displayClock();
+    const todayDate = clock.date;
+    const nowMinute = clock.minute;
     const eventsById = new Map(this.allEvents.map(event => [event.id, event]));
     const entries = filterProjectionEntries(this.rangeProjection, this.allEvents, this.visibilityMap, this.hiddenEvents);
     const model = this.rangeProjection
@@ -918,10 +1007,12 @@ export default class CalendarViewController extends Controller {
   }
 
   private refreshNowMarker(): void {
-    if (!this.timeline || !this.connected || document.hidden || this.element.classList.contains('hidden')) return;
-    const now = new Date();
-    const todayDate = this.toISODate(now);
-    const nowMinute = now.getHours() * 60 + now.getMinutes();
+    if (!this.connected || document.hidden || this.element.classList.contains('hidden')) return;
+    this.updateTimezoneSummary();
+    if (!this.timeline) return;
+    const clock = this.displayClock();
+    const todayDate = clock.date;
+    const nowMinute = clock.minute;
     if (this.viewMode === 'day') {
       this.timeline.updateNowMarker(todayDate, nowMinute);
       return;
@@ -1291,12 +1382,95 @@ export default class CalendarViewController extends Controller {
       identity.append(title);
     }
     identity.append(monthYearLabel);
+    const zones = this.createTimezoneSummary();
+    if (zones) identity.append(zones);
+    identity.append(this.createCalendarSyncIndicator());
     leading.append(identity);
     viewControls.append(this.createViewSwitch());
     controls.append(dragRegion, leading, viewControls, navContainer);
     if (this.addButton) controls.appendChild(this.addButton);
     header.append(controls);
     return header;
+  }
+
+  private createCalendarSyncIndicator(): HTMLElement {
+    const indicator = document.createElement('span');
+    indicator.className = 'calendar-sync-indicator';
+    indicator.setAttribute('role', 'status');
+    indicator.setAttribute('aria-live', 'polite');
+    this.renderCalendarSyncIndicator(indicator);
+    return indicator;
+  }
+
+  private renderCalendarSyncIndicator(indicator: HTMLElement): void {
+    const busy = this.calendarSyncActivity.running;
+    indicator.classList.toggle('hidden', !busy);
+    indicator.setAttribute('aria-busy', String(busy));
+    if (!busy) {
+      indicator.replaceChildren();
+      return;
+    }
+    const icon = document.createElement('i');
+    icon.dataset.lucide = 'loader';
+    icon.setAttribute('aria-hidden', 'true');
+    const copy = document.createElement('span');
+    copy.textContent = eventMessage('calendarUpdating', resolveEventLocale());
+    indicator.replaceChildren(icon, copy);
+    initIcons();
+  }
+
+  private displayTimezone(): string | undefined {
+    return this.rangeProjection?.display_tz ?? this.timezones?.display_tz;
+  }
+
+  private displayClock(): ReturnType<typeof displayClock> {
+    return displayClock(new Date(), this.displayTimezone() ?? 'UTC');
+  }
+
+  private createTimezoneSummary(): HTMLElement | null {
+    const displayTz = this.displayTimezone();
+    if (!displayTz) return null;
+    const zones = [displayTz, ...(this.timezones?.comparison_tzs ?? [])];
+    const now = new Date();
+    const summary = document.createElement('button');
+    summary.type = 'button';
+    summary.className = 'calendar-timezones';
+    summary.addEventListener('click', () => {
+      this.dispatch('navigate', { detail: { kind: 'settings', id: 'calendar' }, prefix: 'jin', bubbles: true });
+    });
+    summary.dataset.calendarTimezones = 'true';
+    this.renderTimezoneSummary(summary, zones, now);
+    return summary;
+  }
+
+  private renderTimezoneSummary(summary: HTMLElement, zones: string[], now = new Date()): void {
+    const locale = resolveEventLocale();
+    const clocks = zones.map((zone, index) => calendarTimezoneClock(now, zone, locale, index === 0)).filter(
+      (clock): clock is NonNullable<typeof clock> => clock !== null,
+    );
+    summary.replaceChildren(...clocks.map(clock => {
+      const entry = document.createElement('span');
+      entry.className = 'calendar-timezones__entry';
+      const label = document.createElement('span');
+      label.className = 'calendar-timezones__label';
+      label.textContent = clock.label;
+      const time = document.createElement('span');
+      time.className = 'calendar-timezones__time';
+      time.textContent = clock.time;
+      entry.append(label, time);
+      return entry;
+    }));
+    const action = locale.toLowerCase().startsWith('pt')
+      ? 'Alterar fusos horários do calendário'
+      : 'Change calendar time zones';
+    summary.setAttribute('aria-label', `${action}: ${clocks.map(clock => `${clock.fullLabel}, ${clock.time}`).join('; ')}`);
+  }
+
+  private updateTimezoneSummary(): void {
+    const summary = this.element.querySelector<HTMLElement>('[data-calendar-timezones]');
+    const displayTz = this.displayTimezone();
+    if (!summary || !displayTz) return;
+    this.renderTimezoneSummary(summary, [displayTz, ...(this.timezones?.comparison_tzs ?? [])]);
   }
 
   private createWeekdayRow(): HTMLElement {
@@ -1558,8 +1732,7 @@ export default class CalendarViewController extends Controller {
     const startDate = new Date(firstDay);
     startDate.setDate(startDate.getDate() - firstDay.getDay());
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = this.displayClock().date;
 
     const weeks: CalendarDay[][] = [];
     let currentDate = new Date(startDate);
@@ -1570,7 +1743,7 @@ export default class CalendarViewController extends Controller {
       for (let j = 0; j < 7; j++) {
         const dateStr = this.toISODate(currentDate);
         const isCurrentMonth = currentDate.getMonth() + 1 === month;
-        const isToday = currentDate.getTime() === today.getTime();
+        const isToday = dateStr === today;
 
         const dayEvents = this.rangeProjection
           ? eventsFromProjectionForDate(this.rangeProjection, this.allEvents, this.visibilityMap, this.hiddenEvents, dateStr)
@@ -1663,6 +1836,13 @@ export default class CalendarViewController extends Controller {
       this.companion?.openPreview(detail, {
         temporalDisabledReason: entry?.temporal_editable === false
           ? entry.temporal_disabled_reason
+          : null,
+        displayTime: entry && !entry.is_all_day && !entry.floating
+          ? {
+              start: entry.start_display,
+              end: entry.end_display,
+              timeZone: this.rangeProjection?.display_tz ?? '',
+            }
           : null,
         recurrenceScopes: (detail.capabilities.recurrence_scopes ?? []).filter(
           (scope): scope is SupportedRecurrenceScope =>
@@ -1943,6 +2123,7 @@ export default class CalendarViewController extends Controller {
   }
 
   private async refreshRangeProjection(): Promise<void> {
+    const projectionRevision = ++this.projectionRevision;
     const dates = this.visibleDatesForProjection();
     const window = projectionWindow(dates);
     if (!window) {
@@ -1951,12 +2132,14 @@ export default class CalendarViewController extends Controller {
     }
     try {
       const next = await calendarRangeProjection({ from: window.from, to: window.to });
+      if (!this.connected || projectionRevision !== this.projectionRevision) return;
       if (this.lastDisplayTz && this.lastDisplayTz !== next.display_tz) {
         this.invalidateDetailRequest();
       }
       this.lastDisplayTz = next.display_tz;
       this.rangeProjection = next;
     } catch (err: unknown) {
+      if (!this.connected || projectionRevision !== this.projectionRevision) return;
       this.rangeProjection = null;
       if (isJinErrorDto(err)) {
         this.dispatch('error', { detail: err, prefix: 'app', bubbles: true });

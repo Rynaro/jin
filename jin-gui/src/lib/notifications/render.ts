@@ -1,6 +1,7 @@
 /** DOM rendering for Jin's durable Notification Center. */
 
 import type {
+  AppConfigDto,
   CalendarInvitationNotificationDto,
   NotificationAction,
   NotificationItemDto,
@@ -8,6 +9,8 @@ import type {
   TaskReminderNotificationDto,
 } from '../../types/dto';
 import { renderInvitationResponseControls } from '../events/invitation';
+import { resolveEventLocale } from '../events/locale';
+import { eventTimeComparisonRows } from '../events/time_comparison';
 
 export interface NotificationSourceErrorSummary {
   heading: string;
@@ -36,6 +39,7 @@ export interface NotificationRenderOptions {
   selectedId?: string | null;
   busyItemId?: string | null;
   pendingInvitationChoice?: 'allow' | 'maybe' | 'refuse' | null;
+  timezones?: Pick<AppConfigDto, 'display_tz' | 'comparison_tzs'> | null;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -78,6 +82,10 @@ export function formatInstant(value: string, allDay = false): string {
       timeZone: 'UTC',
     }).format(calendarDate);
   }
+  // Timed wall values without a Z/offset are not instants.  Keeping the
+  // provider's displayed value is safer than silently assigning the browser
+  // host timezone, particularly for legacy invitation payloads.
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value;
   const instant = new Date(value);
   if (Number.isNaN(instant.valueOf())) return value;
   const options: Intl.DateTimeFormatOptions = allDay
@@ -124,10 +132,41 @@ export function notificationStateLabels(item: NotificationItemDto): string[] {
   return labels;
 }
 
-function itemTime(item: NotificationItemDto): string {
-  return item.kind === 'calendar_invitation'
-    ? formatInstant(item.start, item.all_day)
-    : formatInstant(item.scheduled_at);
+function invitationComparisonRows(
+  item: CalendarInvitationNotificationDto,
+  timezones: NotificationRenderOptions['timezones'],
+) {
+  if (item.all_day || !timezones) return [];
+  // The shared helper accepts only explicit instants.  Using the invitation's
+  // raw values is therefore safe only for RFC3339 Z/offset forms; offsetless
+  // wall values remain unavailable until core has resolved them.
+  const explicitInstant = (value: string | null | undefined): string | undefined => (
+    value && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : undefined
+  );
+  const startUtc = item.start_utc ?? explicitInstant(item.start);
+  const endUtc = item.end_utc ?? explicitInstant(item.end);
+  if (!startUtc || !endUtc) return [];
+  return eventTimeComparisonRows({
+    startUtc,
+    endUtc,
+    // A missing provider zone stays missing. UTC is an instant carrier, never
+    // evidence that the organizer requested or used UTC.
+    sourceTzid: item.timezone,
+    displayTz: timezones.display_tz,
+    comparisonTzs: timezones.comparison_tzs,
+    locale: resolveEventLocale(),
+  });
+}
+
+function invitationSourceZoneUnavailable(item: CalendarInvitationNotificationDto): string | null {
+  if (item.all_day || item.timezone) return null;
+  return resolveEventLocale() === 'pt-BR' ? 'Fuso horário original indisponível' : 'Original time zone unavailable';
+}
+
+function itemTime(item: NotificationItemDto, timezones: NotificationRenderOptions['timezones']): string {
+  if (item.kind !== 'calendar_invitation') return formatInstant(item.scheduled_at);
+  const primary = invitationComparisonRows(item, timezones)[0];
+  return primary ? `${primary.start} – ${primary.end}` : formatInstant(item.start, item.all_day);
 }
 
 function itemKindLabel(item: NotificationItemDto): string {
@@ -156,7 +195,7 @@ export function renderNotificationList(
 
     const heading = element('span', 'notifications-row__heading');
     heading.append(element('span', 'notifications-row__kind', itemKindLabel(item)));
-    heading.append(element('span', 'notifications-row__time', itemTime(item)));
+    heading.append(element('span', 'notifications-row__time', itemTime(item, options.timezones)));
     row.append(heading);
     row.append(element('span', 'notifications-row__title', item.title));
 
@@ -175,18 +214,32 @@ export function renderNotificationList(
   container.replaceChildren(list);
 }
 
-function renderInvitationMetadata(item: CalendarInvitationNotificationDto): HTMLElement {
+function renderInvitationMetadata(
+  item: CalendarInvitationNotificationDto,
+  timezones: NotificationRenderOptions['timezones'],
+): HTMLElement {
   const metadata = element('dl', 'notifications-metadata');
   const organizer = item.organizer_name && item.organizer_email
     ? `${item.organizer_name} (${item.organizer_email})`
     : item.organizer_name ?? item.organizer_email ?? 'Unknown organizer';
   appendDefinition(metadata, 'Organizer', organizer);
   appendDefinition(metadata, 'Account', `${item.account_alias} · ${item.calendar_name}`);
-  appendDefinition(
-    metadata,
-    'When',
-    `${formatInstant(item.start, item.all_day)} – ${formatInstant(item.end, item.all_day)}`,
-  );
+  const rows = invitationComparisonRows(item, timezones);
+  if (rows.length > 0) {
+    for (const row of rows) {
+      const label = row.label === row.timeZone ? row.label : `${row.label} (${row.timeZone})`;
+      appendDefinition(metadata, label, `${row.start} – ${row.end}`);
+      metadata.lastElementChild?.setAttribute('aria-label', row.ariaLabel);
+    }
+  } else {
+    appendDefinition(
+      metadata,
+      'When',
+      `${formatInstant(item.start, item.all_day)} – ${formatInstant(item.end, item.all_day)}`,
+    );
+  }
+  const missingSourceZone = invitationSourceZoneUnavailable(item);
+  if (missingSourceZone) appendDefinition(metadata, 'Time zone', missingSourceZone);
   appendDefinition(metadata, 'Location', item.location);
   appendDefinition(metadata, 'Current response', providerResponseLabel(item.provider_response_status));
   return metadata;
@@ -322,7 +375,7 @@ export function renderNotificationDetail(
   article.append(cues);
 
   if (item.kind === 'calendar_invitation') {
-    article.append(renderInvitationMetadata(item));
+    article.append(renderInvitationMetadata(item, options.timezones));
     const source = actionButton('View event', 'open-event');
     source.disabled = !item.capabilities.can_open_source;
     const sourceActions = element('div', 'notifications-source-actions');

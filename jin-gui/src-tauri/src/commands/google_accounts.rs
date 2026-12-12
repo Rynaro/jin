@@ -12,7 +12,10 @@ use jin_core::ops::google_accounts;
 use jin_core::Config;
 
 use crate::error::JinErrorDto;
-use crate::state::AppState;
+use crate::{
+    commands::sync_cmd::calendar_sync_in_progress_error,
+    state::{AppState, CalendarSyncActivity, CalendarSyncKind},
+};
 
 fn parse_account_id(
     value: &str,
@@ -109,10 +112,30 @@ fn start_initial_google_calendar_pull<R: tauri::Runtime>(
     root: std::path::PathBuf,
     account_id: jin_core::google::account::GoogleAccountId,
     attempt_id: String,
+    activity: CalendarSyncActivity,
 ) {
-    tauri::async_runtime::spawn_blocking(move || {
-        let status = match jin_core::ops::sync::pull_account_inbound(&root, &account_id) {
-            Ok(summary) => summary.status,
+    tauri::async_runtime::spawn(async move {
+        // A newly connected account may have been absent from an already
+        // running pull. Wait for that owner, then run this account's initial
+        // inbound pass instead of silently skipping it.
+        let lease = loop {
+            if let Some(lease) = activity.try_begin(app.clone(), CalendarSyncKind::Inbound) {
+                break lease;
+            }
+            activity.wait_for_idle().await;
+        };
+        let pull_account_id = account_id.clone();
+        let status = match tokio::task::spawn_blocking(move || {
+            let status = match jin_core::ops::sync::pull_account_inbound(&root, &pull_account_id) {
+                Ok(summary) => summary.status,
+                Err(_) => "error".to_string(),
+            };
+            lease.finish();
+            status
+        })
+        .await
+        {
+            Ok(status) => status,
             Err(_) => "error".to_string(),
         };
         let _ = app.emit(
@@ -327,7 +350,13 @@ pub async fn connect_google_account<R: tauri::Runtime>(
     .await;
     state.finish_google_connection(&attempt_id);
     let (account_id, accounts) = result?;
-    start_initial_google_calendar_pull(app, state.root.clone(), account_id, attempt_id);
+    start_initial_google_calendar_pull(
+        app,
+        state.root.clone(),
+        account_id,
+        attempt_id,
+        state.calendar_sync_activity.clone(),
+    );
     Ok(accounts)
 }
 
@@ -348,7 +377,13 @@ pub async fn connect_new_google_account<R: tauri::Runtime>(
     .await;
     state.finish_google_connection(&attempt_id);
     let (account_id, accounts) = result?;
-    start_initial_google_calendar_pull(app, state.root.clone(), account_id, attempt_id);
+    start_initial_google_calendar_pull(
+        app,
+        state.root.clone(),
+        account_id,
+        attempt_id,
+        state.calendar_sync_activity.clone(),
+    );
     Ok(accounts)
 }
 
@@ -443,13 +478,20 @@ pub async fn disconnect_google_account(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn refresh_google_calendars(
+pub async fn refresh_google_calendars<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
     account_id: String,
 ) -> Result<Vec<GoogleAccountDto>, JinErrorDto> {
+    let activity = state.calendar_sync_activity.clone();
+    let lease = activity
+        .try_begin(app, CalendarSyncKind::Discovery)
+        .ok_or_else(calendar_sync_in_progress_error)?;
     let root = state.root.clone();
     super::blocking::run("Google calendar refresh", move || {
-        refresh_google_calendars_fn(&root, &account_id)
+        let result = refresh_google_calendars_fn(&root, &account_id);
+        lease.finish();
+        result
     })
     .await
 }

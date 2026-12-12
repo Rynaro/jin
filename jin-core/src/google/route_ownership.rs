@@ -34,6 +34,11 @@ pub struct CanonicalRouteOwnership {
     /// Each device keeps its own ETag and cursor in local sync state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub google_event_id: Option<String>,
+    /// Exact named source timezone supplied by Google for the start value.
+    /// Absent is meaningful: a UTC storage normalization must not be shown as
+    /// a provider claim for an offset-only payload or an older route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_start_tzid: Option<String>,
     #[serde(default = "default_recurrence_key")]
     pub recurrence_key: String,
     /// Digest of the canonical markdown after its last confirmed provider
@@ -106,6 +111,7 @@ fn write_ownership(
         provider_issuer: identity.map(|identity| identity.0.to_string()),
         provider_subject: identity.map(|identity| identity.1.to_string()),
         google_event_id: None,
+        provider_start_tzid: None,
         recurrence_key: default_recurrence_key(),
         last_clean_digest: None,
     };
@@ -116,6 +122,25 @@ fn write_ownership(
     )?;
     std::fs::rename(tmp, destination)?;
     Ok(())
+}
+
+/// Persist only a provider-declared IANA source identity. This deliberately
+/// keeps `None` for offset-only and legacy resources rather than synthesizing
+/// UTC from canonical storage.
+pub fn stamp_provider_start_tzid(
+    events_dir: &Path,
+    event_id: &str,
+    provider_start_tzid: Option<&str>,
+) -> crate::Result<()> {
+    let Some(mut ownership) = read(events_dir, event_id)? else {
+        return Ok(());
+    };
+    let next = provider_start_tzid.map(str::to_string);
+    if ownership.provider_start_tzid == next {
+        return Ok(());
+    }
+    ownership.provider_start_tzid = next;
+    write_route(events_dir, event_id, &ownership)
 }
 
 fn write_route(

@@ -1,0 +1,11 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "ramza"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "DELEGATE",
+  "objective": "Implement AC-SYNC-01 through AC-SYNC-08 for calendar refresh coordination, live progress, contention and recovery, preserving credential, account and outbox boundaries."
+}

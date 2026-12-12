@@ -488,6 +488,12 @@ pub struct CalendarInvitationPayload {
     pub organizer_email: Option<String>,
     pub start: String,
     pub end: String,
+    /// Core-resolved instants for named provider zones. These let consumers
+    /// compare an invitation without re-implementing DST policy in a browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_utc: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_utc: Option<String>,
     pub all_day: bool,
     pub timezone: Option<String>,
     pub location: Option<String>,
@@ -3295,8 +3301,31 @@ pub fn reconcile_calendar_invitations(
                     .and_then(|organizer| organizer.email.clone()),
                 start: crate::model::event::render_temporal(&event.frontmatter.start),
                 end: crate::model::event::render_temporal(&event.frontmatter.end),
+                start_utc: invitation_temporal_utc(
+                    &event.frontmatter.start,
+                    event.frontmatter.start_tzid.as_deref(),
+                ),
+                end_utc: invitation_temporal_utc(
+                    &event.frontmatter.end,
+                    event
+                        .frontmatter
+                        .end_tzid
+                        .as_deref()
+                        .or(event.frontmatter.start_tzid.as_deref()),
+                ),
                 all_day: event.frontmatter.is_all_day,
-                timezone: event.frontmatter.start_tzid.clone(),
+                // A canonical UTC zone can be a storage normalization for an
+                // offset-only provider value. Only durable provider metadata
+                // may claim an original source zone; absent legacy metadata is
+                // intentionally neutral.
+                timezone: ownership.provider_start_tzid.clone().or_else(|| {
+                    event
+                        .frontmatter
+                        .start_tzid
+                        .as_deref()
+                        .filter(|tzid| *tzid != "UTC")
+                        .map(str::to_string)
+                }),
                 location: event.frontmatter.location.clone(),
                 self_email: self_attendee.email.clone().unwrap(),
                 provider_response_status: response_status.to_string(),
@@ -3384,6 +3413,70 @@ pub fn reconcile_calendar_invitations(
         &seen,
     )?;
     Ok(report)
+}
+
+fn invitation_temporal_utc(
+    value: &crate::model::event::TemporalValue,
+    tzid: Option<&str>,
+) -> Option<String> {
+    match (value, tzid) {
+        (crate::model::event::TemporalValue::DateTime(wall), Some(tzid)) => {
+            crate::time::resolve_to_utc(*wall, tzid)
+                .ok()
+                .map(|resolution| resolution.utc().to_rfc3339())
+        }
+        _ => None,
+    }
+}
+
+/// Enrich a read projection of a legacy invitation with core-resolved instants.
+///
+/// The Notification Center deliberately remains immutable here: loading an old
+/// notification must never change its unread state, version, delivery state, or
+/// RSVP eligibility.  A RFC3339 offset is already an instant; offsetless wall
+/// values are resolved only from the canonical event and its IANA zone.
+pub fn enrich_invitation_temporal_projection(root: &Path, item: &mut NotificationItem) {
+    let NotificationPayload::CalendarInvitation(payload) = &mut item.payload else {
+        return;
+    };
+    if payload.all_day || (payload.start_utc.is_some() && payload.end_utc.is_some()) {
+        return;
+    }
+
+    let direct_start = DateTime::parse_from_rfc3339(&payload.start)
+        .ok()
+        .map(|value| value.with_timezone(&Utc).to_rfc3339());
+    let direct_end = DateTime::parse_from_rfc3339(&payload.end)
+        .ok()
+        .map(|value| value.with_timezone(&Utc).to_rfc3339());
+    if direct_start.is_some() && direct_end.is_some() {
+        payload.start_utc = direct_start;
+        payload.end_utc = direct_end;
+        return;
+    }
+
+    let Some(event) = crate::Config::load(root).ok().and_then(|config| {
+        crate::store::fs::find_event_path(&config.events_dir(), &payload.canonical_event_id)
+            .ok()
+            .and_then(|path| crate::store::fs::read_event(&path).ok())
+    }) else {
+        return;
+    };
+    if event.frontmatter.is_all_day || event.frontmatter.floating {
+        return;
+    }
+    payload.start_utc = invitation_temporal_utc(
+        &event.frontmatter.start,
+        event.frontmatter.start_tzid.as_deref(),
+    );
+    payload.end_utc = invitation_temporal_utc(
+        &event.frontmatter.end,
+        event
+            .frontmatter
+            .end_tzid
+            .as_deref()
+            .or(event.frontmatter.start_tzid.as_deref()),
+    );
 }
 
 /// Resolve reminder items whose canonical task was completed, cancelled,
@@ -3692,6 +3785,7 @@ fn effective_action_payload_changed(
                 || current.route_generation != incoming.route_generation
                 || current.provider_response_status != incoming.provider_response_status
                 || current.self_email != incoming.self_email
+                || current.timezone != incoming.timezone
         }
         (
             NotificationPayload::TaskReminder(current),
@@ -3981,6 +4075,8 @@ fn unsupported_payload_projection(
                 organizer_email: optional("organizer_email"),
                 start: value("start"),
                 end: value("end"),
+                start_utc: optional("start_utc"),
+                end_utc: optional("end_utc"),
                 all_day: raw
                     .get("all_day")
                     .and_then(serde_json::Value::as_bool)
@@ -4547,6 +4643,8 @@ mod transactional_tests {
             organizer_email: None,
             start: "2026-09-03T11:00:00Z".to_string(),
             end: "2026-09-03T12:00:00Z".to_string(),
+            start_utc: Some("2026-09-03T11:00:00+00:00".to_string()),
+            end_utc: Some("2026-09-03T12:00:00+00:00".to_string()),
             all_day: false,
             timezone: Some("UTC".to_string()),
             location: None,
@@ -4561,6 +4659,52 @@ mod transactional_tests {
                 ..Default::default()
             },
         }))
+    }
+
+    #[test]
+    fn legacy_rfc3339_invitation_projection_is_enriched_without_mutating_item_state() {
+        let tmp = TempDir::new().unwrap();
+        let mut center =
+            NotificationCenter::open(&tmp.path().join("notification-center.sqlite")).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 9, 3, 10, 0, 0).unwrap();
+        let NotificationPayload::CalendarInvitation(mut payload) = invitation_payload() else {
+            unreachable!();
+        };
+        payload.start_utc = None;
+        payload.end_utc = None;
+        let mut item = center
+            .upsert_source(
+                &NotificationSource {
+                    source_key: "calendar/legacy-rfc3339".to_string(),
+                    source_revision: "1".to_string(),
+                    request_native_signal: false,
+                    new_response_cycle: false,
+                    payload: NotificationPayload::CalendarInvitation(payload),
+                },
+                now,
+            )
+            .unwrap()
+            .unwrap();
+        let version = item.version;
+        let read_at = item.read_at.clone();
+        let native_state = item.native_state;
+
+        enrich_invitation_temporal_projection(tmp.path(), &mut item);
+
+        let NotificationPayload::CalendarInvitation(payload) = item.payload else {
+            unreachable!();
+        };
+        assert_eq!(
+            payload.start_utc.as_deref(),
+            Some("2026-09-03T11:00:00+00:00")
+        );
+        assert_eq!(
+            payload.end_utc.as_deref(),
+            Some("2026-09-03T12:00:00+00:00")
+        );
+        assert_eq!(item.version, version);
+        assert_eq!(item.read_at, read_at);
+        assert_eq!(item.native_state, native_state);
     }
 
     #[test]

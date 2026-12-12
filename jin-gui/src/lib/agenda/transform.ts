@@ -104,10 +104,11 @@ export function projectTimedAgenda(
   const comparable: ComparableInterval[] = [];
 
   for (const event of events) {
+    const resolved = resolvedAnchoredRange(event);
     presentation.set(event.id, {
       timeRange: formatEventTime(
-        event.start,
-        event.end,
+        resolved?.startIso ?? event.start,
+        resolved?.endIso ?? event.end,
         event.is_all_day,
         event.floating,
         event.floating ? null : displayTz,
@@ -138,10 +139,39 @@ interface ComparableInterval {
 
 function comparableInterval(event: AgendaEventDto): ComparableInterval | null {
   const domain: IntervalDomain = event.floating ? 'floating' : 'anchored';
-  const start = event.floating ? parseLiteralWallTime(event.start) : parseAnchoredTime(event.start);
-  const end = event.floating ? parseLiteralWallTime(event.end) : parseAnchoredTime(event.end);
+  const resolved = resolvedAnchoredRange(event);
+  const start = event.floating
+    ? parseLiteralWallTime(event.start)
+    : resolved?.start ?? parseAnchoredTime(event.start);
+  const end = event.floating
+    ? parseLiteralWallTime(event.end)
+    : resolved?.end ?? parseAnchoredTime(event.end);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
   return { id: event.id, domain, start, end };
+}
+
+interface ResolvedAnchoredRange {
+  start: number;
+  end: number;
+  startIso: string;
+  endIso: string;
+}
+
+/**
+ * Core resolves anchored agenda values under its documented DST policy. Use
+ * that exact pair when present; never reinterpret source wall values in the
+ * browser. Older payloads deliberately retain the prior offset-only fallback.
+ */
+function resolvedAnchoredRange(event: AgendaEventDto): ResolvedAnchoredRange | null {
+  if (event.is_all_day || event.floating) return null;
+  if (!Number.isFinite(event.start_utc) || !Number.isFinite(event.end_utc)) return null;
+  const start = Number(event.start_utc) * 1000;
+  const end = Number(event.end_utc) * 1000;
+  if (end <= start) return null;
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (Number.isNaN(startDate.valueOf()) || Number.isNaN(endDate.valueOf())) return null;
+  return { start, end, startIso: startDate.toISOString(), endIso: endDate.toISOString() };
 }
 
 /**

@@ -51,7 +51,7 @@ export interface JinErrorDto {
   /** CLI exit-code equivalent: 1 | 2 | 3 | 4 | 5 | 6 | 7 */
   code: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** Symbolic kind string */
-  kind: 'not_found' | 'sync_conflict' | 'auth' | 'offline' | 'integrity' | 'usage' | 'other';
+  kind: 'not_found' | 'sync_conflict' | 'auth' | 'offline' | 'integrity' | 'usage' | 'busy' | 'other';
   /** Human-readable error message */
   message: string;
   /** true only for offline (code 6): local writes still work, retry sync later */

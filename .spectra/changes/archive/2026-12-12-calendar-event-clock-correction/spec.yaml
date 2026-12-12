@@ -1,0 +1,55 @@
+change_id: calendar-event-clock-correction
+eidolon: ramza
+version: 1
+kind: spec
+status: proposed
+tier: lite
+executor: vivi
+checker: vigil
+objective: >-
+  Preserve offset-encoded instants and named source zones when importing Google
+  timed events, and safely repair affected clean mirrors during normal sync.
+temporal_contract:
+  offset_bearing_datetime: authoritative_instant
+  named_timezone: source_tzid_and_date_specific_projection
+  applies_to: [start, end, temporal_data]
+  unchanged: [date_only, floating, offset_only]
+repair_contract:
+  source: fresh_authoritative_google_data
+  trigger: normal_sync
+  eligible: clean_google_mirrors
+  includes: [unchanged_etag, matched_recurring_occurrences]
+  preserve: [local_edits, outbox, local_ids, provider_ids, recurrence_identity, recurrence_linkage, body]
+  forbidden: [google_writes, event_recreation, blind_fixed_hour_shift]
+  idempotent: true
+acceptance_checks:
+  - id: AC-CLK-01
+    given: a Google timed event whose offset-bearing dateTime and named timeZone have different wall clocks
+    when: Jin imports its start, end, and temporal data
+    then: Jin shall preserve the instants encoded by the offsets and persist the named zones as source TZIDs without relabeling the encoded wall clocks.
+    verify_method: Import and temporal round-trip tests using the 19:00Z / Edmonton / Sao Paulo example for both start and end
+  - id: AC-CLK-02
+    given: equivalent imported instants in winter and summer with a named IANA zone
+    when: Jin projects them in the source zone and a display zone
+    then: Jin shall use the applicable date's DST rules while preserving each instant and event duration.
+    verify_method: Focused winter/summer and DST-boundary projection tests
+  - id: AC-CLK-03
+    given: date-only, floating, or offset-only provider values
+    when: they are imported or synchronized
+    then: Jin shall retain their existing date, wall-time, and offset-only semantics without inventing a TZID or conversion.
+    verify_method: Regression fixtures for all three temporal classes
+  - id: AC-CLK-04
+    given: an affected clean existing Google mirror, including a recurring occurrence with an unchanged ETag or an already-matched occurrence
+    when: normal sync receives fresh authoritative event data
+    then: Jin shall correct its start, end, and temporal data while preserving provider/local IDs, recurrence identity, linkage, and body/content.
+    verify_method: Sync integration tests for single events and recurring masters/occurrences, including same-ETag and skipped-match paths
+  - id: AC-CLK-05
+    given: an affected event with local edits or pending outbox work
+    when: normal sync processes provider data
+    then: Jin shall not overwrite that protected local state, emit a Google write, recreate the event, or apply a blanket fixed-hour adjustment.
+    verify_method: Dirty-mirror and outbox integration tests with outbound-write assertions
+  - id: AC-CLK-06
+    given: corrected or already-correct imported data
+    when: normal sync processes the same authoritative data repeatedly
+    then: Jin shall produce no further temporal, identity, content, outbox, or provider-side change.
+    verify_method: Repeated-sync regression comparing persisted records and asserting zero outbound Google writes

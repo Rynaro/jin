@@ -1,0 +1,43 @@
+change_id: calendar-sync-progress
+summary: Visible, coordinated calendar refresh
+acceptance_checks:
+  - id: AC-SYNC-01
+    given: an automatic or manual calendar refresh is active
+    when: another refresh trigger arrives
+    then: Jin SHALL retain one underlying refresh and return an already-refreshing outcome without issuing duplicate provider requests
+    verify_method: concurrent scripted-HTTP regression with request counts
+  - id: AC-SYNC-02
+    given: Calendar connections is visible
+    when: a manual or automatic refresh starts and finishes
+    then: Jin SHALL show localized live status, disable duplicate triggers, and clear busy state on every completion path
+    verify_method: controller lifecycle tests
+  - id: AC-SYNC-03
+    given: refresh status is active
+    when: ordinary or reduced-motion preferences apply
+    then: Jin SHALL expose accessible status and retain a non-motion busy indication when animation is suppressed
+    verify_method: DOM, CSS, and browser reduced-motion checks
+  - id: AC-SYNC-04
+    given: an orphaned refresh lock is present
+    when: ownership and liveness checks prove its owner is inactive
+    then: Jin SHALL recover the orphan safely, perform one refresh, and clean up its ownership
+    verify_method: isolated terminated-owner lock tests
+  - id: AC-SYNC-05
+    given: a refresh lock has a live owner
+    when: another owner or trigger attempts refresh
+    then: Jin SHALL preserve the lock and report already-refreshing without an authentication classification
+    verify_method: two-owner lock and request-count tests
+  - id: AC-SYNC-06
+    given: contention, an orphaned lock, or genuine OAuth failure
+    when: Jin classifies refresh results
+    then: Jin SHALL reserve reconnect guidance for genuine authorization failures
+    verify_method: error-mapping regressions
+  - id: AC-SYNC-07
+    given: refresh activity or failure is displayed
+    when: each supported locale renders it
+    then: Jin SHALL use localized text without identifiers, paths, lock errors, or provider payloads
+    verify_method: locale and leak assertions
+  - id: AC-SYNC-08
+    given: automatic inbound and explicit full-sync paths
+    when: refresh coordination changes
+    then: Jin SHALL preserve credential, route, authority, outbox, audit, and provider-write boundaries
+    verify_method: existing sync safety suites and concurrent scripted-HTTP tests

@@ -697,6 +697,10 @@ export interface AgendaEventDto {
   updated: string;
   /** Wall-time in display_tz as "HH:MM", or "all-day". */
   display_start: string;
+  /** Resolved Unix seconds for anchored agenda entries; absent otherwise. */
+  start_utc?: number | null;
+  /** Resolved Unix seconds for anchored agenda entries; absent otherwise. */
+  end_utc?: number | null;
   /** The task this event was promoted from, if any. */
   originating_task: LinkedTaskRef | null;
   /** Notes attached to this event via prep-for edges. */
@@ -771,6 +775,13 @@ export interface SyncSummary {
   errors: string[];
 }
 
+/** Shared native calendar-refresh lifecycle state. It never contains provider or account details. */
+export interface CalendarSyncActivityDto {
+  running: boolean;
+  revision: number;
+  kind: 'inbound' | 'manual' | 'discovery' | null;
+}
+
 /** Mirrors jin-gui/src-tauri/src/commands/export.rs ExportResultDto */
 export interface ExportResultDto {
   dest: string;
@@ -802,6 +813,7 @@ export interface WorkspaceStatusDto {
 export interface AppConfigDto {
   root_path: string;
   display_tz: string;
+  comparison_tzs: string[];
   calendar_id: string | null;
   schema_version: number;
 }
@@ -908,6 +920,10 @@ export interface CalendarInvitationNotificationDto extends NotificationItemCommo
   organizer_email: string | null;
   start: string;
   end: string;
+  /** Omitted by core for all-day, floating, and legacy payloads. */
+  start_utc?: string | null;
+  /** Omitted by core for all-day, floating, and legacy payloads. */
+  end_utc?: string | null;
   all_day: boolean;
   timezone: string | null;
   location: string | null;

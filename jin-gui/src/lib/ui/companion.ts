@@ -13,6 +13,8 @@ import {
 } from '../events/draft';
 import { renderEventComposer, type ComposerDestination, type ComposerView } from '../events/composer';
 import { renderEventPreview } from '../events/preview';
+import { eventTimeComparisonRows, renderEventTimeComparison } from '../events/time_comparison';
+import { appConfig, eventTemporalPreview } from '../../invoke';
 import {
   eventMessage,
   eventMessageFormat,
@@ -87,6 +89,12 @@ export interface CompanionEditOptions {
   recurrenceScopes?: readonly SupportedRecurrenceScope[];
   recurrencePatternSupported?: boolean;
   temporalDisabledReason?: string | null;
+  /** Read-only Calendar projection values for a viewer-clock preview. */
+  displayTime?: {
+    start: string;
+    end: string;
+    timeZone: string;
+  } | null;
 }
 
 export function companionHostKind(
@@ -181,6 +189,8 @@ export class EventCompanion {
   private recurrencePatternSupported = false;
   private changeSummary: CompanionChangeSummary | null = null;
   private temporalDisabledReason: string | null = null;
+  private previewDisplayTime: CompanionEditOptions['displayTime'] = null;
+  private temporalComparisonGeneration = 0;
   private onOpenFullDetails?: (eventId: string) => void;
   private onHideEvent?: (detail: EventDetailDto) => void;
   private onHideCalendar?: (detail: EventDetailDto) => void;
@@ -336,6 +346,7 @@ export class EventCompanion {
     this.statusOverride = null;
     this.changeSummary = null;
     this.temporalDisabledReason = options?.temporalDisabledReason ?? null;
+    this.previewDisplayTime = options?.displayTime ?? null;
     if (options?.recurrenceScopes) this.recurrenceScopes = options.recurrenceScopes;
     this.ensureOpen();
     this.renderBody();
@@ -358,6 +369,7 @@ export class EventCompanion {
     this.statusOverride = null;
     this.changeSummary = null;
     this.temporalDisabledReason = null;
+    this.previewDisplayTime = null;
     this.recurrencePatternSupported = false;
     this.ensureOpen();
     this.renderBody();
@@ -380,6 +392,7 @@ export class EventCompanion {
       this.recurrencePatternSupported = detail.capabilities.recurrence_pattern_supported;
     }
     this.temporalDisabledReason = options?.temporalDisabledReason ?? this.temporalDisabledReason;
+    this.previewDisplayTime = null;
     this.ensureOpen();
     this.renderBody();
     this.initialDraft = JSON.stringify(draft);
@@ -656,6 +669,7 @@ export class EventCompanion {
           operationState: this.operationState,
           statusMessage: this.statusOverride,
           temporalDisabledReason: this.temporalDisabledReason,
+          displayTime: this.previewDisplayTime,
         },
       );
       // If editable and Join was primary, still expose Edit as secondary when can_edit
@@ -690,6 +704,7 @@ export class EventCompanion {
         }
       }
       this.bodySlot.appendChild(preview);
+      this.refreshPreviewTimeComparison(preview, this.detail.event);
       preview.querySelector<HTMLElement>('[data-companion-focus="preview-title"]')?.setAttribute('tabindex', '-1');
     } else if ((this.mode === 'create' || this.mode === 'edit') && this.draft) {
       const dest =
@@ -768,6 +783,43 @@ export class EventCompanion {
     } else {
       this.restoreFocusId('preview-title');
     }
+  }
+
+  /** Replace only the resolved-time region; never re-render a focused preview. */
+  private refreshPreviewTimeComparison(preview: HTMLElement, event: EventDetailDto['event']): void {
+    const region = preview.querySelector<HTMLElement>('[data-event-time-comparison-region]');
+    const generation = ++this.temporalComparisonGeneration;
+    if (!region || event.is_all_day || event.floating) return;
+    void Promise.all([
+      Promise.resolve().then(() => eventTemporalPreview({
+        start: event.start,
+        end: event.end,
+        is_all_day: event.is_all_day,
+        floating: event.floating,
+        start_tzid: event.start_tzid,
+        end_tzid: event.end_tzid,
+      })),
+      Promise.resolve().then(() => appConfig()),
+    ]).then(([temporal, config]) => {
+      if (generation !== this.temporalComparisonGeneration || this.mode !== 'preview' || !region.isConnected) return;
+      const rows = eventTimeComparisonRows({
+        startUtc: temporal.start_utc,
+        endUtc: temporal.end_utc,
+        sourceTzid: temporal.start_tzid,
+        displayTz: config.display_tz,
+        comparisonTzs: config.comparison_tzs,
+        locale: this.locale,
+      });
+      // The projection-backed preview header already owns the viewer-clock
+      // range. Keep the source clock (when distinct) and user comparison
+      // zones, but do not repeat the primary display zone below it.
+      const compactRows = this.previewDisplayTime
+        ? rows.filter(row => row.timeZone !== config.display_tz)
+        : rows;
+      region.replaceChildren(renderEventTimeComparison(compactRows) ?? '');
+    }).catch(() => {
+      if (generation === this.temporalComparisonGeneration && region.isConnected) region.replaceChildren();
+    });
   }
 
   private async handleSave(): Promise<void> {

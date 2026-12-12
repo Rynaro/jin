@@ -1,0 +1,56 @@
+{
+  "esl_version": "1.1",
+  "change_id": "calendar-timezone-catalog",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "vigil",
+  "acceptance_checks": [
+    {
+      "id": "AC-TZCAT-01",
+      "given": "the bundled frontend catalog and chrono_tz::TZ_VARIANTS",
+      "when": "the Rust parity test compares their identifier sets",
+      "then": "The bundle shall contain exactly the same 597 distinct TZIDs in deterministic presentation order.",
+      "verify_method": "Rust parity test for count, uniqueness, exact set equality, UTC, representative regions, and aliases"
+    },
+    {
+      "id": "AC-TZCAT-02",
+      "given": "Calendar Settings, event creation, or event editing is open",
+      "when": "a time zone field renders",
+      "then": "Each of the five fields shall use the same complete shared picker catalog.",
+      "verify_method": "DOM and controller tests for all five fields plus a 597-item assertion"
+    },
+    {
+      "id": "AC-TZCAT-03",
+      "given": "the shared time zone picker has focus",
+      "when": "a person browses or searches by region, city, or exact TZID",
+      "then": "The picker shall expose all matching catalog identifiers with keyboard-operable exact selection.",
+      "verify_method": "Interaction tests for representative regions, UTC, aliases, empty search, keyboard movement, selection, Escape, and focus restoration"
+    },
+    {
+      "id": "AC-TZCAT-04",
+      "given": "a field contains a selected, stored, or imported TZID",
+      "when": "its picker opens, closes, or another catalog item is inspected",
+      "then": "Jin shall preserve the exact field value until the person explicitly selects a replacement.",
+      "verify_method": "Frontend regressions using canonical, alias, and legacy values"
+    },
+    {
+      "id": "AC-TZCAT-05",
+      "given": "a person selects any catalog TZID and saves settings or a timed event",
+      "when": "existing core validation and temporal projection run",
+      "then": "Jin shall preserve the exact TZID and existing instant, DST, all-day, and floating-time semantics.",
+      "verify_method": "Settings, composer, editor, temporal, and round-trip regressions"
+    },
+    {
+      "id": "AC-TZCAT-06",
+      "given": "the shared picker is rendered in browser and native contexts",
+      "when": "the complete catalog is browsed or searched at desktop and narrow widths",
+      "then": "It shall remain readable, keyboard operable, focus visible, free of page overflow, and free of console errors.",
+      "verify_method": "Browser QA at 1280x800 and 390x844, production frontend build, and native macOS build smoke"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-12-calendar-timezone-catalog",
+  "has_code": true
+}

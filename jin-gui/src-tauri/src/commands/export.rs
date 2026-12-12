@@ -23,6 +23,7 @@ pub struct ExportResultDto {
 pub struct AppConfigDto {
     pub root_path: String,
     pub display_tz: String,
+    pub comparison_tzs: Vec<String>,
     pub calendar_id: Option<String>,
     pub schema_version: u32,
 }
@@ -58,9 +59,22 @@ pub fn app_config_fn(root: &Path) -> Result<AppConfigDto, JinErrorDto> {
     Ok(AppConfigDto {
         root_path: cfg.root.display().to_string(),
         display_tz: cfg.display_tz.clone(),
+        comparison_tzs: cfg.comparison_tzs.clone(),
         calendar_id: cfg.calendar_id.clone(),
         schema_version: cfg.schema_version,
     })
+}
+
+pub fn set_timezones_fn(
+    root: &Path,
+    display_tz: String,
+    comparison_tzs: Vec<String>,
+) -> Result<AppConfigDto, JinErrorDto> {
+    let mut cfg = Config::load(root).map_err(JinErrorDto::from)?;
+    cfg.set_timezones(display_tz, comparison_tzs)
+        .map_err(JinErrorDto::from)?;
+    cfg.save().map_err(JinErrorDto::from)?;
+    app_config_fn(root)
 }
 
 #[tauri::command]
@@ -79,6 +93,19 @@ pub async fn export_files(
 #[tauri::command]
 pub async fn app_config(state: tauri::State<'_, AppState>) -> Result<AppConfigDto, JinErrorDto> {
     app_config_fn(&state.root)
+}
+
+#[tauri::command]
+pub async fn set_timezones(
+    state: tauri::State<'_, AppState>,
+    display_tz: String,
+    comparison_tzs: Vec<String>,
+) -> Result<AppConfigDto, JinErrorDto> {
+    let root = state.root.clone();
+    super::blocking::run("set_timezones", move || {
+        set_timezones_fn(&root, display_tz, comparison_tzs)
+    })
+    .await
 }
 
 #[cfg(test)]

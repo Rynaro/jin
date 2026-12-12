@@ -151,6 +151,9 @@ pub struct Config {
     #[serde(skip)]
     runtime_dir: PathBuf,
     pub display_tz: String,
+    /// Extra IANA zones used only for side-by-side calendar presentation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comparison_tzs: Vec<String>,
     pub calendar_id: Option<String>,
     /// Preferred token backend: "keyring" or "file"
     pub token_backend: String,
@@ -179,6 +182,7 @@ impl Config {
             root,
             runtime_dir,
             display_tz: "UTC".to_string(),
+            comparison_tzs: Vec::new(),
             calendar_id: None,
             token_backend: "keyring".to_string(),
             google: GoogleConfig::default(),
@@ -186,6 +190,32 @@ impl Config {
             google_registry: GoogleRegistry::default(),
             invitation_notifications_enabled: true,
         }
+    }
+
+    /// Update owner-controlled presentation zones without touching canonical events.
+    pub fn set_timezones(
+        &mut self,
+        display_tz: String,
+        comparison_tzs: Vec<String>,
+    ) -> crate::Result<()> {
+        let display_tz = display_tz.trim().to_string();
+        crate::time::validate_tzid(&display_tz).map_err(crate::JinError::InvalidInput)?;
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(display_tz.clone());
+        let mut normalized = Vec::with_capacity(comparison_tzs.len());
+        for raw in comparison_tzs {
+            let zone = raw.trim().to_string();
+            crate::time::validate_tzid(&zone).map_err(crate::JinError::InvalidInput)?;
+            if !seen.insert(zone.clone()) {
+                return Err(crate::JinError::InvalidInput(format!(
+                    "Timezone '{zone}' is already selected."
+                )));
+            }
+            normalized.push(zone);
+        }
+        self.display_tz = display_tz;
+        self.comparison_tzs = normalized;
+        Ok(())
     }
 
     pub fn new_portable(root: PathBuf) -> crate::Result<Self> {
@@ -615,6 +645,32 @@ mod tests {
                 .unwrap()
                 .invitation_notifications_enabled
         );
+    }
+
+    #[test]
+    fn timezones_are_validated_and_round_trip_without_changing_events() {
+        let root = TempDir::new().unwrap();
+        crate::ops::init(root.path()).unwrap();
+        let mut config = Config::load(root.path()).unwrap();
+        config
+            .set_timezones(
+                "America/Sao_Paulo".into(),
+                vec!["America/Denver".into(), "Europe/London".into()],
+            )
+            .unwrap();
+        config.save().unwrap();
+        let mut loaded = Config::load(root.path()).unwrap();
+        assert_eq!(loaded.display_tz, "America/Sao_Paulo");
+        assert_eq!(loaded.comparison_tzs, ["America/Denver", "Europe/London"]);
+        assert!(loaded
+            .set_timezones("America/Sao_Paulo".into(), vec!["America/Sao_Paulo".into()])
+            .is_err());
+        assert!(loaded
+            .set_timezones(
+                "America/Sao_Paulo".into(),
+                vec!["America/Denver".into(), "America/Denver".into()]
+            )
+            .is_err());
     }
 
     #[test]
