@@ -89,6 +89,12 @@ export interface CompanionEditOptions {
   recurrenceScopes?: readonly SupportedRecurrenceScope[];
   recurrencePatternSupported?: boolean;
   temporalDisabledReason?: string | null;
+  /** Read-only Calendar projection values for a viewer-clock preview. */
+  displayTime?: {
+    start: string;
+    end: string;
+    timeZone: string;
+  } | null;
 }
 
 export function companionHostKind(
@@ -183,6 +189,7 @@ export class EventCompanion {
   private recurrencePatternSupported = false;
   private changeSummary: CompanionChangeSummary | null = null;
   private temporalDisabledReason: string | null = null;
+  private previewDisplayTime: CompanionEditOptions['displayTime'] = null;
   private temporalComparisonGeneration = 0;
   private onOpenFullDetails?: (eventId: string) => void;
   private onHideEvent?: (detail: EventDetailDto) => void;
@@ -339,6 +346,7 @@ export class EventCompanion {
     this.statusOverride = null;
     this.changeSummary = null;
     this.temporalDisabledReason = options?.temporalDisabledReason ?? null;
+    this.previewDisplayTime = options?.displayTime ?? null;
     if (options?.recurrenceScopes) this.recurrenceScopes = options.recurrenceScopes;
     this.ensureOpen();
     this.renderBody();
@@ -361,6 +369,7 @@ export class EventCompanion {
     this.statusOverride = null;
     this.changeSummary = null;
     this.temporalDisabledReason = null;
+    this.previewDisplayTime = null;
     this.recurrencePatternSupported = false;
     this.ensureOpen();
     this.renderBody();
@@ -383,6 +392,7 @@ export class EventCompanion {
       this.recurrencePatternSupported = detail.capabilities.recurrence_pattern_supported;
     }
     this.temporalDisabledReason = options?.temporalDisabledReason ?? this.temporalDisabledReason;
+    this.previewDisplayTime = null;
     this.ensureOpen();
     this.renderBody();
     this.initialDraft = JSON.stringify(draft);
@@ -659,6 +669,7 @@ export class EventCompanion {
           operationState: this.operationState,
           statusMessage: this.statusOverride,
           temporalDisabledReason: this.temporalDisabledReason,
+          displayTime: this.previewDisplayTime,
         },
       );
       // If editable and Join was primary, still expose Edit as secondary when can_edit
@@ -799,7 +810,13 @@ export class EventCompanion {
         comparisonTzs: config.comparison_tzs,
         locale: this.locale,
       });
-      region.replaceChildren(renderEventTimeComparison(rows) ?? '');
+      // The projection-backed preview header already owns the viewer-clock
+      // range. Keep the source clock (when distinct) and user comparison
+      // zones, but do not repeat the primary display zone below it.
+      const compactRows = this.previewDisplayTime
+        ? rows.filter(row => row.timeZone !== config.display_tz)
+        : rows;
+      region.replaceChildren(renderEventTimeComparison(compactRows) ?? '');
     }).catch(() => {
       if (generation === this.temporalComparisonGeneration && region.isConnected) region.replaceChildren();
     });

@@ -345,6 +345,31 @@ describe('projectTimedAgenda — display ranges and honest overlap groups', () =
     expect(projection.get('evt-001')?.timeRange).toContain('10:00');
   });
 
+  it('uses core-resolved instants for zone-less imported anchored ranges and overlaps', () => {
+    const projection = projectTimedAgenda([
+      makeAgendaEvent({
+        id: 'edmonton',
+        start: '2026-01-15T12:00:00',
+        end: '2026-01-15T13:00:00',
+        start_tzid: 'America/Edmonton',
+        start_utc: Date.parse('2026-01-15T19:00:00Z') / 1000,
+        end_utc: Date.parse('2026-01-15T20:00:00Z') / 1000,
+      }),
+      makeAgendaEvent({
+        id: 'overlap',
+        start: '2026-01-15T13:30:00',
+        end: '2026-01-15T14:30:00',
+        start_tzid: 'America/Edmonton',
+        start_utc: Date.parse('2026-01-15T19:30:00Z') / 1000,
+        end_utc: Date.parse('2026-01-15T20:30:00Z') / 1000,
+      }),
+    ], 'America/Sao_Paulo');
+
+    expect(projection.get('edmonton')?.timeRange).toContain('04:00');
+    expect(projection.get('edmonton')?.overlaps).toBe(true);
+    expect(projection.get('overlap')?.overlaps).toBe(true);
+  });
+
   it('marks both valid anchored intervals when they overlap', () => {
     const projection = projectTimedAgenda([
       makeAgendaEvent({ id: 'one', start: '2026-06-27T09:00:00Z', end: '2026-06-27T10:30:00Z' }),
@@ -1647,6 +1672,34 @@ describe('TodayController — task and event previews', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     return { section: mounted.section, controller: mounted.controller };
   }
+
+  it('uses the current Today projection as the viewer-clock primary in event preview', async () => {
+    const detail = makePreviewDetail({
+      id: 'viewer-clock', start: '2026-01-15T12:00:00', end: '2026-01-15T13:00:00',
+      start_tzid: 'America/Edmonton', end_tzid: 'America/Edmonton',
+    });
+    const projection = makeProjection('2026-06-27', detail.event.title);
+    projection.agenda.display_tz = 'America/Sao_Paulo';
+    projection.agenda.timed_events = [makeAgendaEvent({
+      id: detail.event.id, start: detail.event.start, end: detail.event.end,
+      start_tzid: detail.event.start_tzid,
+      start_utc: Date.parse('2026-01-15T19:00:00Z') / 1000,
+      end_utc: Date.parse('2026-01-15T20:00:00Z') / 1000,
+    })];
+    invokeMocks.todayProjection.mockResolvedValue(projection);
+    invokeMocks.getEventDetailById.mockResolvedValue(detail);
+    const mounted = await mountLifecycleController();
+    app = mounted.app;
+    await flushController();
+
+    (mounted.section.querySelector('.today-event-row__title') as HTMLButtonElement).click();
+    await flushController();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(document.querySelector('.event-preview__time')?.textContent).toContain('04:00');
+    expect(document.body.textContent).toContain('Your time: America/Sao_Paulo');
+    expect(document.body.textContent).toContain('Event time: America/Edmonton');
+  });
 
   it('completes an inline task once, refreshes through the shared signal, and reports failure on its own row', async () => {
     const dueTask: AgendaTaskDto = {

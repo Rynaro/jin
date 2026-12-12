@@ -42,7 +42,7 @@ import {
   newOperationId,
 } from '../invoke';
 import { isJinErrorDto } from '../types/error';
-import type { AgendaTaskDto, EventDetailDto, TaskDto } from '../types/dto';
+import type { AgendaEventDto, AgendaTaskDto, EventDetailDto, TaskDto } from '../types/dto';
 import {
   groupTodayProjection,
   prevDay,
@@ -184,6 +184,9 @@ export default class TodayController extends Controller {
   private previewOpener: HTMLElement | null = null;
   private previewFocusRestoreSequence = 0;
   private eventCompanion: EventCompanion | null = null;
+  /** Last successful core projection, retained only for read-only preview clocks. */
+  private agendaEvents = new Map<string, AgendaEventDto>();
+  private agendaDisplayTz: string | null = null;
   private removalDialog: ConfirmDialog | null = null;
   private readonly pendingRemovalEventIds = new Set<string>();
   /** Shared by duplicate task appearances so one task cannot save twice. */
@@ -315,6 +318,10 @@ export default class TodayController extends Controller {
       this.dateValue = dto.agenda.date;
       this.requestedDate = dto.agenda.date;
       this.lastProjectionIsCurrentDate = dto.is_current_date;
+      this.agendaEvents = new Map(
+        [...dto.agenda.all_day_events, ...dto.agenda.timed_events].map(event => [event.id, event]),
+      );
+      this.agendaDisplayTz = dto.agenda.display_tz;
       this.syncDateControl();
       const grouped = groupTodayProjection(dto);
       renderTodayView(el, this.viewTemplates, grouped, (section, id) => {
@@ -955,6 +962,7 @@ export default class TodayController extends Controller {
       this.eventCompanion?.openPreview(detail, {
         recurrenceScopes: scopes,
         recurrencePatternSupported: detail.capabilities.recurrence_pattern_supported === true,
+        displayTime: this.todayPreviewDisplayTime(id),
       });
     } catch {
       // Surface load failure via a short-lived modal so Today stays usable.
@@ -969,6 +977,18 @@ export default class TodayController extends Controller {
       }));
       this.previewModal.open();
     }
+  }
+
+  /** Reformat only core-resolved instants; source wall values are never resolved in the browser. */
+  private todayPreviewDisplayTime(id: string): { start: string; end: string; timeZone: string } | null {
+    const event = this.agendaEvents.get(id);
+    const timeZone = this.agendaDisplayTz;
+    if (!event || !timeZone || event.is_all_day || event.floating) return null;
+    if (!Number.isFinite(event.start_utc) || !Number.isFinite(event.end_utc)) return null;
+    const start = new Date(Number(event.start_utc) * 1000);
+    const end = new Date(Number(event.end_utc) * 1000);
+    if (Number.isNaN(start.valueOf()) || Number.isNaN(end.valueOf()) || end <= start) return null;
+    return { start: start.toISOString(), end: end.toISOString(), timeZone };
   }
 
   private ensureEventCompanion(): void {

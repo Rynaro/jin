@@ -186,6 +186,352 @@ fn google_occurrence(id: &str, title: &str, original: &str) -> serde_json::Value
     event
 }
 
+#[test]
+fn same_etag_recurring_google_mirror_repairs_only_legacy_offset_projection_when_clean() {
+    let (tmp, config, target) = configured_root();
+    let destination =
+        SyncDestination::google(target.account_id.as_str(), target.calendar_id.clone());
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+    let account = config.google_registry.account(&target.account_id).unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.calendar_id == target.calendar_id)
+        .unwrap();
+
+    let mut master = google_event("clock-master", "Series");
+    master["recurrence"] = serde_json::json!(["RRULE:FREQ=WEEKLY"]);
+    let mut occurrence =
+        google_occurrence("clock-occurrence", "Series", "2026-01-15T16:00:00-03:00");
+    occurrence["recurringEventId"] = serde_json::json!("clock-master");
+    occurrence["start"] =
+        serde_json::json!({"dateTime":"2026-01-15T16:00:00-03:00","timeZone":"America/Edmonton"});
+    occurrence["end"] =
+        serde_json::json!({"dateTime":"2026-01-15T17:00:00-03:00","timeZone":"America/Edmonton"});
+    occurrence["originalStartTime"] =
+        serde_json::json!({"dateTime":"2026-01-15T16:00:00-03:00","timeZone":"America/Edmonton"});
+    let bootstrap = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[master],"nextSyncToken":"clock-cursor"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[occurrence.clone()]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &bootstrap,
+    )
+    .unwrap();
+    let entry = state::list_scoped_entries_for_destination(&conn, &destination)
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.google_event_id.as_deref() == Some("clock-occurrence"))
+        .unwrap();
+    let mut legacy = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    legacy.frontmatter.start = jin_core::model::event::TemporalValue::DateTime(
+        chrono::NaiveDate::from_ymd_opt(2026, 1, 15)
+            .unwrap()
+            .and_hms_opt(16, 0, 0)
+            .unwrap(),
+    );
+    legacy.frontmatter.end = jin_core::model::event::TemporalValue::DateTime(
+        chrono::NaiveDate::from_ymd_opt(2026, 1, 15)
+            .unwrap()
+            .and_hms_opt(17, 0, 0)
+            .unwrap(),
+    );
+    legacy.body = "preserved body".to_string();
+    jin_core::store::fs::write_event(&config.events_dir(), &legacy).unwrap();
+    jin_core::google::route_ownership::stamp_clean(&config.events_dir(), &entry.jin_id).unwrap();
+
+    let refresh = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[],"nextSyncToken":"clock-cursor-2"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[occurrence.clone()]}),
+            etag: None,
+        }),
+    ]);
+    let repaired = jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &refresh,
+    )
+    .unwrap();
+    assert!(repaired.pulled > 0);
+    let corrected = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    assert!(
+        matches!(corrected.frontmatter.start, jin_core::model::event::TemporalValue::DateTime(value) if value == chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap().and_hms_opt(12, 0, 0).unwrap())
+    );
+    assert!(
+        matches!(corrected.frontmatter.end, jin_core::model::event::TemporalValue::DateTime(value) if value == chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap().and_hms_opt(13, 0, 0).unwrap())
+    );
+    assert_eq!(corrected.body, "preserved body");
+    let jin_core::model::event::TemporalValue::DateTime(start) = corrected.frontmatter.start else {
+        panic!("corrected start must be timed");
+    };
+    let jin_core::model::event::TemporalValue::DateTime(end) = corrected.frontmatter.end else {
+        panic!("corrected end must be timed");
+    };
+    assert_eq!(
+        jin_core::time::resolve_to_utc(start, "America/Edmonton")
+            .unwrap()
+            .utc(),
+        chrono::DateTime::parse_from_rfc3339("2026-01-15T19:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    );
+    assert_eq!(
+        jin_core::time::resolve_to_utc(end, "America/Edmonton")
+            .unwrap()
+            .utc(),
+        chrono::DateTime::parse_from_rfc3339("2026-01-15T20:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    );
+    let corrected_bytes =
+        std::fs::read(config.events_dir().join(format!("{}.md", entry.jin_id))).unwrap();
+
+    let repeat = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[],"nextSyncToken":"clock-cursor-3"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[occurrence.clone()]}),
+            etag: None,
+        }),
+    ]);
+    assert_eq!(
+        jin_core::google::multi_sync::pull_destination(
+            tmp.path(),
+            &conn,
+            &target,
+            account.auth_generation,
+            calendar.route_generation,
+            &tokens(),
+            &repeat
+        )
+        .unwrap()
+        .pulled,
+        0
+    );
+    assert_eq!(
+        std::fs::read(config.events_dir().join(format!("{}.md", entry.jin_id))).unwrap(),
+        corrected_bytes
+    );
+
+    let mut malformed = occurrence.clone();
+    malformed["start"]["timeZone"] = serde_json::json!("Not/AZone");
+    let malformed_refresh = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[],"nextSyncToken":"clock-cursor-malformed"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[malformed]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &malformed_refresh,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(config.events_dir().join(format!("{}.md", entry.jin_id))).unwrap(),
+        corrected_bytes
+    );
+
+    let mut dirty = corrected;
+    dirty.frontmatter.title = "Local edit".to_string();
+    dirty.frontmatter.start = legacy.frontmatter.start;
+    jin_core::store::fs::write_event(&config.events_dir(), &dirty).unwrap();
+    let dirty_bytes =
+        std::fs::read(config.events_dir().join(format!("{}.md", entry.jin_id))).unwrap();
+    let unqueued_dirty_refresh = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[],"nextSyncToken":"clock-cursor-dirty"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[occurrence.clone()]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &unqueued_dirty_refresh,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(config.events_dir().join(format!("{}.md", entry.jin_id))).unwrap(),
+        dirty_bytes
+    );
+
+    jin_core::google::route_ownership::stamp_clean(&config.events_dir(), &entry.jin_id).unwrap();
+    let mut pending = operation(destination.clone(), "pending-clock-occurrence");
+    pending.jin_id = entry.jin_id.clone();
+    pending.google_event_id = entry.google_event_id.clone();
+    pending.recurrence_key = entry.recurrence_key.clone();
+    pending.auth_generation = account.auth_generation;
+    pending.route_generation = calendar.route_generation;
+    state::enqueue_outbox(&conn, &pending).unwrap();
+    let dirty_refresh = RecordingHttp::new(vec![
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[],"nextSyncToken":"clock-cursor-4"}),
+            etag: None,
+        }),
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::json!({"items":[occurrence]}),
+            etag: None,
+        }),
+    ]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &dirty_refresh,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(config.events_dir().join(format!("{}.md", entry.jin_id))).unwrap(),
+        dirty_bytes
+    );
+    assert_eq!(
+        state::get_route_outbox_operation(&conn, &destination, "pending-clock-occurrence")
+            .unwrap()
+            .unwrap()
+            .state,
+        "pending"
+    );
+}
+
+#[test]
+fn same_etag_standalone_google_mirror_repairs_legacy_offset_projection() {
+    let (tmp, config, target) = configured_root();
+    let destination =
+        SyncDestination::google(target.account_id.as_str(), target.calendar_id.clone());
+    let conn = state::open_sync_db(&config.sync_dir()).unwrap();
+    let account = config.google_registry.account(&target.account_id).unwrap();
+    let calendar = config
+        .google_registry
+        .calendars
+        .iter()
+        .find(|calendar| calendar.calendar_id == target.calendar_id)
+        .unwrap();
+    let mut item = google_event("clock-standalone", "Standalone");
+    item["start"] =
+        serde_json::json!({"dateTime":"2026-07-15T16:00:00-03:00","timeZone":"America/Edmonton"});
+    item["end"] =
+        serde_json::json!({"dateTime":"2026-07-15T17:00:00-03:00","timeZone":"America/Edmonton"});
+    let bootstrap = RecordingHttp::new(vec![Ok(HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items":[item.clone()],"nextSyncToken":"standalone-cursor"}),
+        etag: None,
+    })]);
+    jin_core::google::multi_sync::pull_destination(
+        tmp.path(),
+        &conn,
+        &target,
+        account.auth_generation,
+        calendar.route_generation,
+        &tokens(),
+        &bootstrap,
+    )
+    .unwrap();
+    let entry = state::get_scoped_entry_by_remote_id(
+        &conn,
+        &destination,
+        "clock-standalone",
+        MASTER_RECURRENCE_KEY,
+    )
+    .unwrap()
+    .unwrap();
+    let mut legacy = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    legacy.frontmatter.start = jin_core::model::event::TemporalValue::DateTime(
+        chrono::NaiveDate::from_ymd_opt(2026, 7, 15)
+            .unwrap()
+            .and_hms_opt(16, 0, 0)
+            .unwrap(),
+    );
+    legacy.frontmatter.end = jin_core::model::event::TemporalValue::DateTime(
+        chrono::NaiveDate::from_ymd_opt(2026, 7, 15)
+            .unwrap()
+            .and_hms_opt(17, 0, 0)
+            .unwrap(),
+    );
+    legacy.body = "standalone body".to_string();
+    jin_core::store::fs::write_event(&config.events_dir(), &legacy).unwrap();
+    jin_core::google::route_ownership::stamp_clean(&config.events_dir(), &entry.jin_id).unwrap();
+    let refresh = RecordingHttp::new(vec![Ok(HttpResponse {
+        status: 200,
+        body: serde_json::json!({"items":[item],"nextSyncToken":"standalone-cursor-2"}),
+        etag: None,
+    })]);
+    assert!(
+        jin_core::google::multi_sync::pull_destination(
+            tmp.path(),
+            &conn,
+            &target,
+            account.auth_generation,
+            calendar.route_generation,
+            &tokens(),
+            &refresh,
+        )
+        .unwrap()
+        .pulled
+            > 0
+    );
+    let repaired = jin_core::ops::events::get_event(&config.events_dir(), &entry.jin_id).unwrap();
+    assert_eq!(repaired.body, "standalone body");
+    assert!(matches!(
+        repaired.frontmatter.start,
+        jin_core::model::event::TemporalValue::DateTime(value)
+            if value == chrono::NaiveDate::from_ymd_opt(2026, 7, 15).unwrap().and_hms_opt(13, 0, 0).unwrap()
+    ));
+}
+
 fn google_working_location(mut event: serde_json::Value) -> serde_json::Value {
     event["eventType"] = serde_json::json!("workingLocation");
     event["workingLocationProperties"] = serde_json::json!({"type": "homeOffice"});

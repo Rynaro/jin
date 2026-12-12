@@ -492,6 +492,22 @@ pub fn pull_destination<H: HttpClient>(
                     )?;
                     result.pulled += 1;
                 }
+                if let Some(repair) = temporal_projection_repair(
+                    conn,
+                    &destination,
+                    &jin_id,
+                    &key,
+                    &current_path,
+                    &item,
+                )? {
+                    let revision = apply_temporal_projection_repair(&current_path, repair)?;
+                    crate::google::route_ownership::stamp_clean_if_current(
+                        &root.join("events"),
+                        &jin_id,
+                        &revision,
+                    )?;
+                    result.pulled += 1;
+                }
                 crate::google::route_ownership::stamp_provider_start_tzid(
                     &root.join("events"),
                     &jin_id,
@@ -922,6 +938,17 @@ fn ingest_occurrence(
                 )?;
                 result.pulled += 1;
             }
+            if let Some(repair) =
+                temporal_projection_repair(conn, destination, &jin_id, &key, &path, &item)?
+            {
+                let revision = apply_temporal_projection_repair(&path, repair)?;
+                crate::google::route_ownership::stamp_clean_if_current(
+                    &root.join("events"),
+                    &jin_id,
+                    &revision,
+                )?;
+                result.pulled += 1;
+            }
             crate::google::route_ownership::stamp_provider_start_tzid(
                 &root.join("events"),
                 &jin_id,
@@ -1046,6 +1073,92 @@ fn needs_event_type_backfill(
         event.frontmatter.source == crate::model::event::EventSource::Google
             && event.frontmatter.event_type.as_deref() != Some("workingLocation"),
     )
+}
+
+/// Whether an unchanged Google resource is an authoritative clean mirror that
+/// still contains the old offset-as-wall-time projection.  This deliberately
+/// compares only fresh provider `start`/`end` mapping; recurrence identity and
+/// all other provider metadata remain untouched.
+struct TemporalProjectionRepair {
+    event: crate::model::event::Event,
+    start: Option<chrono::NaiveDateTime>,
+    end: Option<chrono::NaiveDateTime>,
+}
+
+fn temporal_projection_repair(
+    conn: &Connection,
+    destination: &SyncDestination,
+    jin_id: &str,
+    recurrence_key: &str,
+    path: &Path,
+    item: &serde_json::Value,
+) -> crate::Result<Option<TemporalProjectionRepair>> {
+    let event = fs::read_event(path)?;
+    let start = endpoint_legacy_projection(
+        item.get("start"),
+        &event.frontmatter.start,
+        event.frontmatter.start_tzid.as_deref(),
+    );
+    let end = endpoint_legacy_projection(
+        item.get("end"),
+        &event.frontmatter.end,
+        event.frontmatter.end_tzid.as_deref(),
+    );
+    if start.is_none() && end.is_none() {
+        return Ok(None);
+    }
+    let events_dir = path.parent().unwrap_or(path);
+    let clean = crate::google::route_ownership::is_clean(events_dir, jin_id)?;
+    if state::has_active_outbox_for_event(conn, destination, jin_id, recurrence_key)?
+        || clean != Some(true)
+    {
+        return Ok(None);
+    }
+
+    if event.frontmatter.source != crate::model::event::EventSource::Google
+        || event.frontmatter.authority != crate::model::event::EventSource::Google
+    {
+        return Ok(None);
+    }
+    Ok(Some(TemporalProjectionRepair { event, start, end }))
+}
+
+/// Apply only the current provider start/end projection to an eligible mirror.
+/// `originalStartTime` is recurrence identity, not the event's current clock.
+fn apply_temporal_projection_repair(
+    path: &Path,
+    mut repair: TemporalProjectionRepair,
+) -> crate::Result<String> {
+    if let Some(start) = repair.start {
+        repair.event.frontmatter.start = crate::model::event::TemporalValue::DateTime(start);
+    }
+    if let Some(end) = repair.end {
+        repair.event.frontmatter.end = crate::model::event::TemporalValue::DateTime(end);
+    }
+    let revision = format!(
+        "sha256:{:x}",
+        Sha256::digest(fs::render_event_bytes(&repair.event)?)
+    );
+    fs::write_event(path.parent().unwrap_or(path), &repair.event)?;
+    Ok(revision)
+}
+
+fn endpoint_legacy_projection(
+    source: Option<&serde_json::Value>,
+    current: &crate::model::event::TemporalValue,
+    current_tzid: Option<&str>,
+) -> Option<chrono::NaiveDateTime> {
+    let source = source?;
+    let tzid = source.get("timeZone").and_then(serde_json::Value::as_str)?;
+    let value = source.get("dateTime").and_then(serde_json::Value::as_str)?;
+    let instant = chrono::DateTime::parse_from_rfc3339(value).ok()?;
+    let zone = tzid.parse::<chrono_tz::Tz>().ok()?;
+    let legacy = instant.naive_local();
+    let projected = instant.with_timezone(&zone).naive_local();
+    (current_tzid == Some(tzid)
+        && matches!(current, crate::model::event::TemporalValue::DateTime(value) if *value == legacy)
+        && legacy != projected)
+        .then_some(projected)
 }
 
 /// Keep same-etag classification upgrades deliberately narrow: provider type

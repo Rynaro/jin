@@ -83,6 +83,16 @@ pub struct AgendaEventDto {
     /// Start time converted to the display timezone (`"HH:MM"`) or `"all-day"`.
     /// Used for human display and for consistent ordering across source timezones.
     pub display_start: String,
+    /// Resolved start instant for anchored events (Unix seconds).
+    ///
+    /// This is intentionally absent for all-day, floating, or unresolvable
+    /// values. `start` remains the canonical source wall value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_utc: Option<i64>,
+    /// Resolved end instant for anchored events (Unix seconds). See
+    /// `start_utc` for the omission semantics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_utc: Option<i64>,
     /// Resolved originating task (populated when `derived_from` is set and the task
     /// exists in the index).
     pub originating_task: Option<LinkedTaskRef>,

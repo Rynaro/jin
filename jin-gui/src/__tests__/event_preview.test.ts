@@ -36,6 +36,44 @@ function detailFixture(event: EventDto, overrides: Partial<EventDetailDto['capab
 beforeEach(() => document.body.replaceChildren());
 
 describe('event quick preview', () => {
+  it('makes the Calendar projection viewer time primary while retaining event-zone identity', () => {
+    const preview = renderEventPreview(
+      detailFixture(eventFixture({
+        start: '2026-01-15T12:00:00', end: '2026-01-15T13:00:00',
+        start_tzid: 'America/Edmonton', end_tzid: 'America/Edmonton',
+      })),
+      {},
+      {
+        locale: 'pt-BR',
+        displayTime: {
+          start: '2026-01-15T16:00:00', end: '2026-01-15T17:00:00',
+          timeZone: 'America/Sao_Paulo',
+        },
+      },
+    );
+
+    expect(preview.querySelector('.event-preview__time')?.textContent).toContain('16:00');
+    expect(preview.textContent).toContain('Seu horário: America/Sao_Paulo');
+    expect(preview.textContent).toContain('Horário do evento: America/Edmonton');
+  });
+
+  it('merges identical viewer and event zones into one preview label', () => {
+    const preview = renderEventPreview(
+      detailFixture(eventFixture()),
+      {},
+      {
+        locale: 'en',
+        displayTime: {
+          start: '2026-11-30T08:00:00', end: '2026-11-30T09:00:00',
+          timeZone: 'America/Sao_Paulo',
+        },
+      },
+    );
+
+    expect(preview.textContent).toContain('Your time · Event time: America/Sao_Paulo');
+    expect(preview.querySelectorAll('.event-preview__zone')).toHaveLength(1);
+  });
+
   it('offers a localized direct cancellation for a writable solo Google event', () => {
     const remove = vi.fn();
     const preview = renderEventPreview(detailFixture(eventFixture()), { onRemove: remove }, { locale: 'pt-BR' });

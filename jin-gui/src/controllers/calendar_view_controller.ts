@@ -1766,6 +1766,13 @@ export default class CalendarViewController extends Controller {
         temporalDisabledReason: entry?.temporal_editable === false
           ? entry.temporal_disabled_reason
           : null,
+        displayTime: entry && !entry.is_all_day && !entry.floating
+          ? {
+              start: entry.start_display,
+              end: entry.end_display,
+              timeZone: this.rangeProjection?.display_tz ?? '',
+            }
+          : null,
         recurrenceScopes: (detail.capabilities.recurrence_scopes ?? []).filter(
           (scope): scope is SupportedRecurrenceScope =>
             scope === 'this_occurrence' || scope === 'entire_series',

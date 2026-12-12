@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass",
+  "context_delta": {
+    "acceptance_checks": [
+      "AC-CLK-01",
+      "AC-CLK-02",
+      "AC-CLK-03",
+      "AC-CLK-04",
+      "AC-CLK-05",
+      "AC-CLK-06"
+    ],
+    "evidence": "VIGIL verified the Google clock correction and protection of local work. Passed 443 core tests, 26 Google multi-account regressions, 23 calendar and DTO checks, 2528 GUI tests, Clippy, formatting, CSS lint, and macOS build and signature verification. Browser fixtures verified the viewer and meeting times in Today and Calendar. Existing clean mirrors require fresh provider data for correction. Live calendar validation could not complete because one account required authentication.",
+    "verdict": "verify_pass"
+  }
+}

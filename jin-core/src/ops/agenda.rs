@@ -118,6 +118,9 @@ fn agenda_and_rows_from_connection(
 
         let display_start = compute_display_start(row, &display_tz_str);
         let sort_key = event_sort_key_utc(row, &display_tz_str);
+        let (start_utc, end_utc) = agenda_interval_utc(row, &display_tz_str)
+            .map(|(start, end)| (Some(start), Some(end)))
+            .unwrap_or((None, None));
 
         let sync_context = sync_conn.as_ref().and_then(|sync_conn| {
             let destination = crate::sync::state::latest_destination_for_jin_id(sync_conn, &row.id)
@@ -157,6 +160,8 @@ fn agenda_and_rows_from_connection(
             created: row.created.clone(),
             updated: row.updated.clone(),
             display_start,
+            start_utc,
+            end_utc,
             originating_task,
             prep_notes,
             sync_context,
@@ -424,6 +429,24 @@ fn resolve_agenda_instant(
     crate::time::resolve_to_utc(naive, timezone)
         .ok()
         .map(|resolved| resolved.utc())
+}
+
+/// Resolve the reliable instant pair carried by the agenda display contract.
+/// Source wall values remain canonical; this additive pair lets consumers
+/// render the selected display timezone without asking the browser to resolve
+/// a timezone or DST policy.
+fn agenda_interval_utc(row: &EventRow, display_tz: &str) -> Option<(i64, i64)> {
+    if row.is_all_day || row.floating {
+        return None;
+    }
+    let start = resolve_agenda_instant(&row.start, false, row.start_tzid.as_deref(), display_tz)?;
+    let end = resolve_agenda_instant(
+        &row.end_time,
+        false,
+        row.end_tzid.as_deref().or(row.start_tzid.as_deref()),
+        display_tz,
+    )?;
+    (end > start).then_some((start.timestamp(), end.timestamp()))
 }
 
 fn focus_event(
@@ -1117,6 +1140,32 @@ mod today_projection_tests {
             next.is_none(),
             "invalid and already-ended intervals cannot become next focus"
         );
+    }
+
+    #[test]
+    fn agenda_interval_exposes_anchored_utc_pair_without_rewriting_source_wall_time() {
+        let mut imported = event(
+            "edmonton-meeting",
+            "2026-01-15T12:00:00",
+            "2026-01-15T13:00:00",
+        );
+        imported.start_tzid = Some("America/Edmonton".to_string());
+        imported.end_tzid = Some("America/Edmonton".to_string());
+
+        assert_eq!(
+            agenda_interval_utc(&imported, "America/Sao_Paulo"),
+            Some((
+                utc("2026-01-15T19:00:00Z").timestamp(),
+                utc("2026-01-15T20:00:00Z").timestamp(),
+            )),
+        );
+        assert_eq!(
+            compute_display_start(&imported, "America/Sao_Paulo"),
+            "16:00"
+        );
+
+        imported.floating = true;
+        assert_eq!(agenda_interval_utc(&imported, "America/Sao_Paulo"), None);
     }
 
     #[test]
