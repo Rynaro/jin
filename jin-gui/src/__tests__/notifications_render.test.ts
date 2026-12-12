@@ -15,6 +15,7 @@ describe('Notification Center rendering', () => {
 
   beforeEach(() => {
     document.body.innerHTML = '';
+    localStorage.removeItem('jin:event-locale');
     container = document.createElement('div');
     document.body.append(container);
   });
@@ -59,6 +60,85 @@ describe('Notification Center rendering', () => {
     renderNotificationDetail(container, allDay);
     expect(container.textContent).toContain(expectedStart);
     expect(container.textContent).not.toContain(negativeOffsetDrift);
+  });
+
+  it('shows saved comparison clocks before invitation RSVP controls', () => {
+    const invitation = invitationFixture({ timezone: 'America/Denver' });
+    renderNotificationDetail(container, invitation, {
+      timezones: {
+        display_tz: 'America/Sao_Paulo',
+        comparison_tzs: ['Europe/London'],
+      },
+    });
+
+    const metadata = container.querySelector<HTMLElement>('.notifications-metadata')!;
+    expect(metadata.textContent).toContain('Your time');
+    expect(metadata.textContent).toContain('Event time');
+    expect(metadata.textContent).toContain('Europe/London');
+    expect(metadata.textContent).not.toContain('When');
+    const yourTime = Array.from(metadata.querySelectorAll('dt'))
+      .find(label => label.textContent?.includes('Your time'));
+    expect(yourTime?.nextElementSibling?.getAttribute('aria-label')).toContain('America/Sao_Paulo');
+    expect(container.querySelector('[aria-label="Invitation response"]')).not.toBeNull();
+  });
+
+  it('does not create comparison clocks from legacy offsetless or all-day values', () => {
+    const zones = { display_tz: 'America/Sao_Paulo', comparison_tzs: ['America/Denver'] };
+    for (const invitation of [
+      invitationFixture({
+        start: '2026-11-01T01:30:00', end: '2026-11-01T02:30:00',
+        start_utc: undefined, end_utc: undefined, timezone: 'America/New_York',
+      }),
+      invitationFixture({ all_day: true, start: '2026-11-01', end: '2026-11-02', start_utc: undefined, end_utc: undefined }),
+    ]) {
+      renderNotificationDetail(container, invitation, { timezones: zones });
+      expect(container.querySelector('.notifications-metadata')?.textContent).toContain('When');
+    }
+  });
+
+  it('uses explicit RFC3339 values when legacy UTC fields are absent and names an unavailable source zone', () => {
+    renderNotificationDetail(container, invitationFixture({
+      start: '2026-09-03T13:00:00Z', end: '2026-09-03T14:00:00Z',
+      start_utc: undefined, end_utc: undefined, timezone: null,
+    }), { timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] } });
+    const metadata = container.querySelector<HTMLElement>('.notifications-metadata')!;
+    expect(metadata.textContent).toContain('Your time');
+    expect(metadata.textContent).toContain('Original time zone unavailable');
+    expect(metadata.textContent).not.toContain('When');
+  });
+
+  it('localizes invitation comparison labels for Brazilian Portuguese', () => {
+    localStorage.setItem('jin:event-locale', 'pt-BR');
+    renderNotificationDetail(container, invitationFixture({ timezone: 'America/Denver' }), {
+      timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] },
+    });
+    expect(container.querySelector('.notifications-metadata')?.textContent).toContain('Seu horário');
+    expect(container.querySelector('.notifications-metadata')?.textContent).toContain('Horário do evento');
+  });
+
+  it('localizes an unavailable original zone without treating UTC as provider identity', () => {
+    localStorage.setItem('jin:event-locale', 'pt-BR');
+    renderNotificationDetail(container, invitationFixture({ timezone: null, start_utc: undefined, end_utc: undefined }), {
+      timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] },
+    });
+    expect(container.querySelector('.notifications-metadata')?.textContent).toContain('Fuso horário original indisponível');
+  });
+
+  it('uses the core UTC summary in the list instead of host-parsing invitation walls', () => {
+    const invitation = invitationFixture({
+      start: '2026-09-03T09:00:00', end: '2026-09-03T10:00:00',
+      start_utc: '2026-09-03T12:00:00Z', end_utc: '2026-09-03T13:00:00Z',
+      timezone: 'America/Denver',
+    });
+    renderNotificationList(container, [invitation], {
+      timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] },
+    });
+    const expected = new Intl.DateTimeFormat(undefined, {
+      timeZone: 'America/Sao_Paulo', weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+    }).format(new Date('2026-09-03T12:00:00Z'));
+    expect(container.querySelector('.notifications-row__time')?.textContent).toContain(expected);
+    expect(container.querySelector('.notifications-row__time')?.textContent).not.toContain('2026-09-03T09:00:00');
   });
 
   it('task_controls', () => {

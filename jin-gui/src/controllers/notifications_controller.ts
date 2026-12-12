@@ -2,6 +2,7 @@
 
 import { Controller } from '@hotwired/stimulus';
 import {
+  appConfig,
   completeNotificationTask,
   deferNotificationItem,
   dismissNotificationItem,
@@ -29,6 +30,7 @@ import {
   trapDialogFocus,
 } from '../lib/notifications/accessibility';
 import type {
+  AppConfigDto,
   InvitationRecurrenceScope,
   NotificationCommandErrorDto,
   NotificationFilter,
@@ -128,15 +130,25 @@ export default class NotificationsController extends Controller {
   private returnRowId: string | null = null;
   private pendingResponse: InvitationChoice | null = null;
   private pendingResponseButton: HTMLButtonElement | null = null;
+  private timezones: Pick<AppConfigDto, 'display_tz' | 'comparison_tzs'> | null = null;
   private readonly refreshForNotificationPreference = (): void => { void this.refresh(); };
+  private readonly handleTimezonesChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<AppConfigDto>).detail;
+    if (!detail) return;
+    this.timezones = detail;
+    this.render();
+  };
 
   connect(): void {
     void this.refresh();
+    void this.loadTimezones();
     window.addEventListener('jin:notifications-changed', this.refreshForNotificationPreference);
+    window.addEventListener('jin:timezones-changed', this.handleTimezonesChanged);
   }
 
   disconnect(): void {
     window.removeEventListener('jin:notifications-changed', this.refreshForNotificationPreference);
+    window.removeEventListener('jin:timezones-changed', this.handleTimezonesChanged);
     this.loadGeneration += 1;
     this.eventCompanion?.close(true);
     this.eventCompanion = null;
@@ -526,13 +538,26 @@ export default class NotificationsController extends Controller {
       selectedId: this.selectedId,
       busyItemId: this.busyItemId,
       pendingInvitationChoice: this.pendingInvitationChoice,
+      timezones: this.timezones,
     });
     renderNotificationDetail(this.detailTarget, this.selectedItem(), {
       selectedId: this.selectedId,
       busyItemId: this.busyItemId,
       pendingInvitationChoice: this.pendingInvitationChoice,
+      timezones: this.timezones,
     });
     initIcons(this.element);
+  }
+
+  private async loadTimezones(): Promise<void> {
+    try {
+      const config = await appConfig();
+      if (!this.element.isConnected) return;
+      this.timezones = config;
+      this.render();
+    } catch {
+      // The notification and RSVP surfaces stay available if preferences fail.
+    }
   }
 
   private setLoading(loading: boolean): void {

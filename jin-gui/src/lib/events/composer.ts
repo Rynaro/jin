@@ -3,7 +3,7 @@
  * Does not own submit routing or create a second role=status live region.
  */
 
-import type { EventAttendeeDto, EventConferenceDataDto } from '../../types/dto';
+import type { EventAttendeeDto, EventConferenceDataDto, EventTemporalPreviewDto } from '../../types/dto';
 import type { JinColor } from '../ui/color_picker';
 import { createJinCheckbox } from '../ui/checkbox';
 import { applyCalendarColor } from '../calendar/colors';
@@ -15,10 +15,13 @@ import {
   setConferenceIntent,
   setRecurrence,
   setRecurrenceScope,
+  temporalPreviewInputFromDraft,
   validateDraft,
   type EventDraft,
   type GuestUpdatePolicy,
 } from './draft';
+import { appConfig, eventTemporalPreview } from '../../invoke';
+import { eventTimeComparisonRows, renderEventTimeComparison } from './time_comparison';
 import {
   eventMessage,
   eventMessageFormat,
@@ -361,6 +364,78 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
   rangeSummary.className = 'event-composer__range-summary';
   rangeSummary.dataset.companionFocus = 'composer-range';
 
+  // This is intentionally a small replaceable region. Resolving a changed wall
+  // time is async, but must not replace the composer or steal an input's focus.
+  const timeComparison = document.createElement('div');
+  timeComparison.className = 'event-composer__time-comparison';
+  timeComparison.dataset.eventTimeComparisonRegion = 'true';
+  const temporalNote = document.createElement('p');
+  temporalNote.className = 'event-composer__temporal-note text-footnote';
+  temporalNote.dataset.eventTemporalNote = 'true';
+  let temporalPreviewGeneration = 0;
+  let latestTemporalPreview: EventTemporalPreviewDto | null = null;
+  let temporalPreviewPending = false;
+  // Several hosts intentionally do not expose configuration (and test doubles
+  // may leave this invoke unset). Start it behind a promise boundary so the
+  // optional enhancement can never break the composer itself.
+  const timezoneConfig = Promise.resolve().then(() => appConfig()).catch(() => null);
+  const refreshTimeComparison = (): void => {
+    const generation = ++temporalPreviewGeneration;
+    if (draft.temporal.is_all_day || draft.temporal.floating) {
+      temporalPreviewPending = false;
+      latestTemporalPreview = null;
+      timeComparison.replaceChildren();
+      temporalNote.textContent = '';
+      refresh();
+      return;
+    }
+    latestTemporalPreview = null;
+    let previewRequest: Promise<EventTemporalPreviewDto>;
+    try {
+      // Keep the pending gate synchronous for a genuine bridge request, while
+      // still failing open when an older host/mock has no such command.
+      previewRequest = eventTemporalPreview(temporalPreviewInputFromDraft(draft));
+      if (!previewRequest || typeof previewRequest.then !== 'function') throw new Error('temporal preview unavailable');
+      temporalPreviewPending = true;
+      refresh();
+    } catch {
+      temporalPreviewPending = false;
+      refresh();
+      return;
+    }
+    void Promise.all([previewRequest, timezoneConfig])
+      .then(([preview, config]) => {
+        if (generation !== temporalPreviewGeneration) return;
+        temporalPreviewPending = false;
+        latestTemporalPreview = preview;
+        temporalNote.textContent = [preview.start_note, preview.end_note].filter(Boolean).join(' ');
+        if (!config || !preview.start_utc || !preview.end_utc) {
+          timeComparison.replaceChildren();
+          refresh();
+          return;
+        }
+        const rows = eventTimeComparisonRows({
+          startUtc: preview.start_utc,
+          endUtc: preview.end_utc,
+          sourceTzid: preview.start_tzid,
+          displayTz: config.display_tz,
+          comparisonTzs: config.comparison_tzs,
+          locale,
+        });
+        timeComparison.replaceChildren(renderEventTimeComparison(rows) ?? '');
+        refresh();
+      })
+      .catch(() => {
+        if (generation === temporalPreviewGeneration) {
+          temporalPreviewPending = false;
+          latestTemporalPreview = null;
+          timeComparison.replaceChildren();
+          temporalNote.textContent = '';
+          refresh();
+        }
+      });
+  };
+
   let changeSummaryEl: HTMLElement | null = null;
   if (options.changeSummary) {
     changeSummaryEl = document.createElement('div');
@@ -379,6 +454,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     header.appendChild(changeSummaryEl);
   }
 
+  header.append(timeComparison, temporalNote);
   root.appendChild(header);
 
   const body = document.createElement('div');
@@ -412,6 +488,9 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
   timezone.type = 'text';
   timezone.className = 'form-input';
   timezone.value = draft.temporal.timezone;
+  timezone.setAttribute('list', 'timezone-suggestions');
+  timezone.autocomplete = 'off';
+  timezone.spellcheck = false;
   timezone.dataset.companionFocus = 'composer-timezone';
 
   const syncTemporal = (): void => {
@@ -420,11 +499,13 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     draft.temporal.start_time = startTime.value || draft.temporal.start_time;
     draft.temporal.end_time = endTime.value || draft.temporal.end_time;
     draft.temporal.is_all_day = allDay.checked;
-    draft.temporal.timezone = timezone.value || draft.temporal.timezone;
-    if (draft.temporal.timezone === draft.temporal.end_timezone || !draft.temporal.end_timezone) {
-      draft.temporal.end_timezone = draft.temporal.timezone;
-    }
+    const previousStartTimezone = draft.temporal.timezone;
+    const nextTimezone = timezone.value || previousStartTimezone;
+    const shouldMirrorEndTimezone = !draft.temporal.end_timezone || draft.temporal.end_timezone === previousStartTimezone;
+    draft.temporal.timezone = nextTimezone;
+    if (shouldMirrorEndTimezone) draft.temporal.end_timezone = nextTimezone;
     options.onDraftChange?.();
+    refreshTimeComparison();
     refresh();
   };
   for (const el of [startDate, endDate, startTime, endTime, timezone]) {
@@ -782,7 +863,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     cancel.disabled = busy || operationRef.state === 'persisting';
     save.textContent = primaryLabel(draft, locale);
 
-    const validation = validateDraft(draft);
+    const validation = validateDraft(draft, latestTemporalPreview ?? undefined);
     const emails = draft.attendees?.map(attendee => attendee.email ?? '').filter(Boolean) ?? [];
     const invalidEmail = emails.find(email => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
     const guestError = invalidEmail
@@ -797,7 +878,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     errorsEl.replaceChildren();
     titleInput.removeAttribute('aria-invalid');
     titleInput.removeAttribute('aria-describedby');
-    for (const control of [startDate, startTime, endDate, endTime]) {
+    for (const control of [startDate, startTime, endDate, endTime, timezone]) {
       control.removeAttribute('aria-invalid');
       control.removeAttribute('aria-describedby');
     }
@@ -813,7 +894,8 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
       const controls = error.field === 'title' ? [titleInput]
         : error.field === 'start' ? [startDate, startTime]
           : error.field === 'end' ? [endDate, endTime]
-            : error.field === 'duration' ? [endDate, endTime] : [];
+            : error.field === 'duration' ? [endDate, endTime]
+              : error.field === 'start_tzid' || error.field === 'end_tzid' ? [timezone] : [];
       for (const control of controls) {
         control.setAttribute('aria-invalid', 'true');
         control.setAttribute('aria-describedby', errorsEl.id);
@@ -840,6 +922,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     const scopeOk = scopes.length <= 1 || scopeChosen;
     save.disabled =
       busy
+      || temporalPreviewPending
       || !validation.valid
       || Boolean(guestError)
       || Boolean(destinationError)
@@ -847,6 +930,8 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
       || !destinationResolved
       || (!isDirty(draft) && Boolean(draft.event_id));
   }
+
+  refreshTimeComparison();
 
   refresh();
 

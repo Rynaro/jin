@@ -34,6 +34,8 @@ import {
   respondCalendarInvitation,
   refreshGoogleEventDetails,
   syncCalendarEvent,
+  appConfig,
+  eventTemporalPreview,
 } from '../invoke';
 import { isJinErrorDto, toSyntheticErrorDto } from '../types/error';
 import type { EventDetailDto } from '../types/dto';
@@ -57,6 +59,7 @@ import {
 import { EventCompanion, type CompanionSaveResult } from '../lib/ui/companion';
 import type { SupportedRecurrenceScope } from '../lib/events/recurrence_scope';
 import { createEventRemovalDialog } from '../lib/events/removal';
+import { eventTimeComparisonRows, renderEventTimeComparison } from '../lib/events/time_comparison';
 
 function invitationResponseStatus(detail: EventDetailDto): { message: string; tone: 'pending' | 'success' | 'error' } {
   const invitation = detail.capabilities.collaboration?.invitation;
@@ -99,6 +102,7 @@ export default class EventsController extends Controller {
   private pendingContextSuccessId: string | null = null;
   private companion: EventCompanion | null = null;
   private guestUpdateDialog: ConfirmDialog | null = null;
+  private detailTimeComparisonGeneration = 0;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -248,7 +252,31 @@ export default class EventsController extends Controller {
         },
       },
     );
+    this.refreshDetailTimeComparison(detail);
     initIcons();
+  }
+
+  private refreshDetailTimeComparison(detail: EventDetailDto): void {
+    const generation = ++this.detailTimeComparisonGeneration;
+    const region = this.detailContentTarget.querySelector<HTMLElement>('[data-event-time-comparison-region]');
+    const event = detail.event;
+    if (!region || event.is_all_day || event.floating) return;
+    void Promise.all([
+      Promise.resolve().then(() => eventTemporalPreview({
+        start: event.start, end: event.end, is_all_day: event.is_all_day, floating: event.floating,
+        start_tzid: event.start_tzid, end_tzid: event.end_tzid,
+      })),
+      Promise.resolve().then(() => appConfig()),
+    ]).then(([temporal, config]) => {
+      if (generation !== this.detailTimeComparisonGeneration || this.currentDetail?.event.id !== event.id || !region.isConnected) return;
+      const rows = eventTimeComparisonRows({
+        startUtc: temporal.start_utc, endUtc: temporal.end_utc, sourceTzid: temporal.start_tzid,
+        displayTz: config.display_tz, comparisonTzs: config.comparison_tzs, locale: resolveEventLocale(),
+      });
+      region.replaceChildren(renderEventTimeComparison(rows) ?? '');
+    }).catch(() => {
+      if (generation === this.detailTimeComparisonGeneration && region.isConnected) region.replaceChildren();
+    });
   }
 
   private async respondToInvitation(

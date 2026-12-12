@@ -270,21 +270,21 @@ describe('Continuous Ink Workspace', () => {
     expect(settings).toMatch(/\.settings-section \{[\s\S]*?background: transparent;[\s\S]*?border-block-end: 1px solid var\(--separator\);/);
   });
 
-  it('composes Settings as a persistent four-pane split view', () => {
+  it('composes Settings as a persistent five-category split view', () => {
     expect(markup).toContain('settings-view jin-split-view');
     expect(markup).toContain('settings-nav jin-context-rail');
     expect(markup).toContain('settings-workspace jin-workspace-pane');
     expect(settings).toContain('grid-template-columns: var(--context-rail-width) minmax(0, 1fr)');
 
-    const labels = ['General', 'Calendar connections', 'Notifications', 'Files &amp; backups'];
+    const labels = ['General', 'Calendar', 'Calendar connections', 'Notifications', 'Files &amp; backups'];
     const settingsNav = markup.slice(markup.indexOf('<nav class="settings-nav__items'), markup.indexOf('</nav>', markup.indexOf('<nav class="settings-nav__items')));
     const offsets = labels.map(label => settingsNav.indexOf(`>${label}</span></button>`));
     expect(offsets.every(offset => offset >= 0)).toBe(true);
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
-    expect(markup.match(/data-settings-target="settingsPane"/g)).toHaveLength(4);
-    expect(markup.match(/data-settings-target="settingsNavItem"/g)).toHaveLength(4);
+    expect(markup.match(/data-settings-target="settingsPane"/g)).toHaveLength(5);
+    expect(markup.match(/data-settings-target="settingsNavItem"/g)).toHaveLength(5);
     expect(markup.match(/data-settings-target="settingsWorkspace"/g)).toHaveLength(1);
-    expect(markup.match(/class="settings-nav__item jin-nav-item jin-navigation-row tap-target"/g)).toHaveLength(4);
+    expect(markup.match(/class="settings-nav__item jin-nav-item jin-navigation-row tap-target"/g)).toHaveLength(5);
     expect(markup).not.toMatch(/class="settings-nav__item jin-rail-row tap-target"/);
     expect(markup).not.toContain('<aside class="settings-nav');
     expect(markup.match(/<nav class="settings-nav__items jin-navigation-list" aria-label="Settings categories">/g)).toHaveLength(1);
@@ -295,6 +295,13 @@ describe('Continuous Ink Workspace', () => {
     expect(navigation).toMatch(/\.jin-navigation-row:hover \{[\s\S]*?text-decoration: none;/);
     expect(settings).not.toContain('.settings-nav__item[aria-current="page"]::before');
     expect(settings).not.toMatch(/\.settings-nav__item\.is-active,[\s\S]*?background:/);
+  });
+
+  it('keeps calendar time zones as a dedicated Settings pane with curated IANA suggestions', () => {
+    expect(markup).toMatch(/id="settings-pane-calendar"[\s\S]*?data-settings-pane-key="calendar"/);
+    expect(markup).toMatch(/id="calendar-timezones" class="settings-section settings-timezones"/);
+    expect(markup).toMatch(/id="settings-display-timezone"[\s\S]*?list="timezone-suggestions"/);
+    expect(markup).toMatch(/<datalist id="timezone-suggestions">[\s\S]*?America\/Sao_Paulo[\s\S]*?America\/Denver[\s\S]*?America\/Phoenix/);
   });
 
   it('preserves the complete behavior-bearing Settings hook inventory', () => {

@@ -1036,6 +1036,10 @@ export function appConfig(): Promise<AppConfigDto> {
   return invoke<AppConfigDto>('app_config', {});
 }
 
+export function setTimezones(displayTz: string, comparisonTzs: string[]): Promise<AppConfigDto> {
+  return invoke<AppConfigDto>('set_timezones', { displayTz, comparisonTzs });
+}
+
 /** Checks Jin's local view of canonical files. External providers remain opaque. */
 export function workspaceStatus(): Promise<WorkspaceStatusDto> {
   return invoke<WorkspaceStatusDto>('workspace_status', {});
@@ -1201,8 +1205,8 @@ export function saveFirstRunStep(step: FirstRunStateDto['step']): Promise<FirstR
   return invoke<FirstRunStateDto>('save_first_run_step', { step });
 }
 
-export function completeFirstRun(): Promise<void> {
-  return invoke<void>('complete_first_run', {});
+export function completeFirstRun(displayTz?: string): Promise<void> {
+  return invoke<void>('complete_first_run', displayTz ? { displayTz } : {});
 }
 
 export function recoverStoreRoot(path: string): Promise<void> {

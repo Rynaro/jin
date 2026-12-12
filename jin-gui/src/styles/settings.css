@@ -285,6 +285,30 @@
   margin-block: var(--space-half) 0;
 }
 
+/* ── Calendar time zones ─────────────────────────────────────────────────── */
+
+.settings-timezones__row {
+  align-items: flex-start;
+}
+
+.settings-timezones__control {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  inline-size: min(100%, 20rem);
+}
+
+.settings-timezones__input {
+  inline-size: min(100%, 20rem);
+}
+
+@media (max-width: 640px) {
+  .settings-timezones__control,
+  .settings-timezones__input {
+    inline-size: 100%;
+  }
+}
+
 /* ── Auth status display ─────────────────────────────────────────────────── */
 
 .auth-status-display {
@@ -1123,3 +1147,4 @@
   overflow-wrap: anywhere;
   word-break: normal;
 }
+.settings-timezones .settings-error:empty { display: none; }

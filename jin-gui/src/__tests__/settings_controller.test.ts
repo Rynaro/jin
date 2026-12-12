@@ -172,7 +172,7 @@ beforeEach(() => {
 
 describe('settings pane navigation', () => {
   const makeNavigation = () => {
-    const keys = ['general', 'calendars', 'notifications', 'data-storage'];
+    const keys = ['general', 'calendar', 'calendars', 'notifications', 'data-storage'];
     const navItems = keys.map((key) => {
       const item = document.createElement('button');
       item.dataset.settingsPaneKey = key;
@@ -188,6 +188,7 @@ describe('settings pane navigation', () => {
 
   it('accepts only the closed settings pane key set', () => {
     expect(isSettingsPaneKey('general')).toBe(true);
+    expect(isSettingsPaneKey('calendar')).toBe(true);
     expect(isSettingsPaneKey('data-storage')).toBe(true);
     expect(isSettingsPaneKey('unknown')).toBe(false);
     expect(isSettingsPaneKey(null)).toBe(false);
@@ -226,7 +227,7 @@ describe('settings pane navigation', () => {
     expect(panes.filter(pane => !pane.hidden)).toHaveLength(1);
     expect(panes.find(pane => !pane.hidden)?.dataset.settingsPaneKey).toBe('notifications');
     expect(navItems.filter(item => item.getAttribute('aria-current') === 'page')).toHaveLength(1);
-    expect(navItems[2].classList.contains('is-active')).toBe(true);
+    expect(navItems.find(item => item.dataset.settingsPaneKey === 'notifications')?.classList.contains('is-active')).toBe(true);
   });
 
   it('uses General when the DOM applicator receives an invalid key', () => {
@@ -271,6 +272,104 @@ describe('settings pane navigation', () => {
     expect(panes.find(pane => !pane.hidden)?.dataset.settingsPaneKey).toBe('calendars');
     expect(localStorage.getItem(SETTINGS_PANE_STORAGE_KEY)).toBe('calendars');
     expect(workspace.scrollTop).toBe(0);
+  });
+
+  it('opens Calendar time zones on a targeted activation and persists that pane', () => {
+    const { navItems, panes } = makeNavigation();
+    const workspace = document.createElement('div');
+    SettingsController.prototype.activateSection.call({
+      settingsNavItemTargets: navItems,
+      settingsPaneTargets: panes,
+      settingsWorkspaceTarget: workspace,
+      hasGoogleAccountsListTarget: false,
+      hasQuarantinedOperationsListTarget: false,
+      refreshGoogleState: vi.fn(),
+      refreshAppearanceControls: vi.fn(),
+      refreshNotesLayout: vi.fn(),
+    } as unknown as SettingsController, new CustomEvent('jin:section-activated', { detail: { id: 'calendar' } }));
+
+    expect(panes.find(pane => !pane.hidden)?.dataset.settingsPaneKey).toBe('calendar');
+    expect(localStorage.getItem(SETTINGS_PANE_STORAGE_KEY)).toBe('calendar');
+  });
+
+  it('saves calendar time zones, updates the displayed configuration, and announces the change', async () => {
+    const dto = {
+      root_path: '/vault', display_tz: 'America/Sao_Paulo',
+      comparison_tzs: ['America/Denver', 'America/Phoenix'],
+      calendar_id: null, schema_version: 1,
+    };
+    mockInvoke.mockResolvedValue(dto);
+    const input = document.createElement('input');
+    input.value = dto.display_tz;
+    const comparisonOne = document.createElement('input');
+    comparisonOne.value = dto.comparison_tzs[0];
+    const comparisonTwo = document.createElement('input');
+    comparisonTwo.value = dto.comparison_tzs[1];
+    const button = document.createElement('button');
+    const status = document.createElement('p');
+    const error = document.createElement('p');
+    const infoElements = {
+      infoRootPath: document.createElement('span'),
+      infoDisplayTz: document.createElement('span'),
+      infoCalendarId: document.createElement('span'),
+      infoSchemaVersion: document.createElement('span'),
+    };
+    const context = {
+      timezoneInputTarget: input, comparisonTimezoneOneInputTarget: comparisonOne,
+      comparisonTimezoneTwoInputTarget: comparisonTwo, saveTimezonesBtnTarget: button,
+      timezonesStatusTarget: status, timezonesErrorTarget: error, infoElements,
+    };
+    const updates: unknown[] = [];
+    window.addEventListener('jin:timezones-changed', event => updates.push((event as CustomEvent).detail), { once: true });
+
+    await (SettingsController.prototype as unknown as { saveTimezones(this: typeof context): Promise<void> })
+      .saveTimezones.call(context);
+
+    expect(mockInvoke).toHaveBeenCalledWith('set_timezones', {
+      displayTz: 'America/Sao_Paulo',
+      comparisonTzs: ['America/Denver', 'America/Phoenix'],
+    });
+    expect(infoElements.infoDisplayTz.textContent).toBe('America/Sao_Paulo');
+    expect(status.textContent).toBe('Time zones saved.');
+    expect(button.disabled).toBe(false);
+    expect(updates).toEqual([dto]);
+  });
+
+  it('keeps entered time zones and reports a bridge error when saving fails', async () => {
+    mockInvoke.mockRejectedValue({ code: 2, kind: 'usage', retriable: false, message: 'Timezone is not recognized.' });
+    const input = document.createElement('input');
+    input.value = 'Browser/Unknown';
+    const button = document.createElement('button');
+    const error = document.createElement('p');
+    const context = {
+      timezoneInputTarget: input, comparisonTimezoneOneInputTarget: document.createElement('input'),
+      comparisonTimezoneTwoInputTarget: document.createElement('input'), saveTimezonesBtnTarget: button,
+      timezonesStatusTarget: document.createElement('p'), timezonesErrorTarget: error,
+      infoElements: {
+        infoRootPath: document.createElement('span'), infoDisplayTz: document.createElement('span'),
+        infoCalendarId: document.createElement('span'), infoSchemaVersion: document.createElement('span'),
+      },
+    };
+
+    await (SettingsController.prototype as unknown as { saveTimezones(this: typeof context): Promise<void> })
+      .saveTimezones.call(context);
+
+    expect(input.value).toBe('Browser/Unknown');
+    expect(error.textContent).toBe('Timezone is not recognized.');
+    expect(button.disabled).toBe(false);
+  });
+
+  it('uses the browser-reported timezone without submitting the form', () => {
+    const dateTimeFormat = vi.spyOn(Intl, 'DateTimeFormat').mockReturnValue({
+      resolvedOptions: () => ({ timeZone: 'America/Sao_Paulo' }),
+    } as Intl.DateTimeFormat);
+    const input = document.createElement('input');
+    (SettingsController.prototype as unknown as { useDeviceTimezone(this: { timezoneInputTarget: HTMLInputElement }): void })
+      .useDeviceTimezone.call({ timezoneInputTarget: input });
+
+    expect(input.value).toBe('America/Sao_Paulo');
+    expect(mockInvoke).not.toHaveBeenCalled();
+    dateTimeFormat.mockRestore();
   });
 
   it('keeps dynamically rendered Google account cards in the Calendars pane', () => {

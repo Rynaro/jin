@@ -802,6 +802,7 @@ export interface WorkspaceStatusDto {
 export interface AppConfigDto {
   root_path: string;
   display_tz: string;
+  comparison_tzs: string[];
   calendar_id: string | null;
   schema_version: number;
 }
@@ -908,6 +909,10 @@ export interface CalendarInvitationNotificationDto extends NotificationItemCommo
   organizer_email: string | null;
   start: string;
   end: string;
+  /** Omitted by core for all-day, floating, and legacy payloads. */
+  start_utc?: string | null;
+  /** Omitted by core for all-day, floating, and legacy payloads. */
+  end_utc?: string | null;
   all_day: boolean;
   timezone: string | null;
   location: string | null;

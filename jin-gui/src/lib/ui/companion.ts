@@ -13,6 +13,8 @@ import {
 } from '../events/draft';
 import { renderEventComposer, type ComposerDestination, type ComposerView } from '../events/composer';
 import { renderEventPreview } from '../events/preview';
+import { eventTimeComparisonRows, renderEventTimeComparison } from '../events/time_comparison';
+import { appConfig, eventTemporalPreview } from '../../invoke';
 import {
   eventMessage,
   eventMessageFormat,
@@ -181,6 +183,7 @@ export class EventCompanion {
   private recurrencePatternSupported = false;
   private changeSummary: CompanionChangeSummary | null = null;
   private temporalDisabledReason: string | null = null;
+  private temporalComparisonGeneration = 0;
   private onOpenFullDetails?: (eventId: string) => void;
   private onHideEvent?: (detail: EventDetailDto) => void;
   private onHideCalendar?: (detail: EventDetailDto) => void;
@@ -690,6 +693,7 @@ export class EventCompanion {
         }
       }
       this.bodySlot.appendChild(preview);
+      this.refreshPreviewTimeComparison(preview, this.detail.event);
       preview.querySelector<HTMLElement>('[data-companion-focus="preview-title"]')?.setAttribute('tabindex', '-1');
     } else if ((this.mode === 'create' || this.mode === 'edit') && this.draft) {
       const dest =
@@ -768,6 +772,37 @@ export class EventCompanion {
     } else {
       this.restoreFocusId('preview-title');
     }
+  }
+
+  /** Replace only the resolved-time region; never re-render a focused preview. */
+  private refreshPreviewTimeComparison(preview: HTMLElement, event: EventDetailDto['event']): void {
+    const region = preview.querySelector<HTMLElement>('[data-event-time-comparison-region]');
+    const generation = ++this.temporalComparisonGeneration;
+    if (!region || event.is_all_day || event.floating) return;
+    void Promise.all([
+      Promise.resolve().then(() => eventTemporalPreview({
+        start: event.start,
+        end: event.end,
+        is_all_day: event.is_all_day,
+        floating: event.floating,
+        start_tzid: event.start_tzid,
+        end_tzid: event.end_tzid,
+      })),
+      Promise.resolve().then(() => appConfig()),
+    ]).then(([temporal, config]) => {
+      if (generation !== this.temporalComparisonGeneration || this.mode !== 'preview' || !region.isConnected) return;
+      const rows = eventTimeComparisonRows({
+        startUtc: temporal.start_utc,
+        endUtc: temporal.end_utc,
+        sourceTzid: temporal.start_tzid,
+        displayTz: config.display_tz,
+        comparisonTzs: config.comparison_tzs,
+        locale: this.locale,
+      });
+      region.replaceChildren(renderEventTimeComparison(rows) ?? '');
+    }).catch(() => {
+      if (generation === this.temporalComparisonGeneration && region.isConnected) region.replaceChildren();
+    });
   }
 
   private async handleSave(): Promise<void> {

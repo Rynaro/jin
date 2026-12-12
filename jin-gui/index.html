@@ -1884,6 +1884,14 @@
                 <button
                   type="button"
                   class="settings-nav__item jin-nav-item jin-navigation-row tap-target"
+                  aria-controls="settings-pane-calendar"
+                  data-settings-target="settingsNavItem"
+                  data-settings-pane-key="calendar"
+                  data-action="click->settings#selectPane"
+                ><span class="jin-navigation-row__label">Calendar</span></button>
+                <button
+                  type="button"
+                  class="settings-nav__item jin-nav-item jin-navigation-row tap-target"
                   aria-controls="settings-pane-calendars"
                   data-settings-target="settingsNavItem"
                   data-settings-pane-key="calendars"
@@ -2111,6 +2119,60 @@
               </div>
             </section>
 
+              </section>
+
+              <!-- ── Calendar ──────────────────────────────────────────────── -->
+              <section
+                id="settings-pane-calendar"
+                class="settings-pane"
+                aria-labelledby="settings-pane-calendar-title"
+                data-settings-target="settingsPane"
+                data-settings-pane-key="calendar"
+                hidden
+              >
+                <header class="settings-pane__header">
+                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-calendar-title" class="settings-pane__title" data-calendar-timezones-copy="calendar">Calendar</h2></div>
+                  <p class="settings-pane__description" data-calendar-timezones-copy="calendarTimezonesDescription">Choose the clock Jin uses and up to two clocks to compare alongside it.</p>
+                </header>
+                <section id="calendar-timezones" class="settings-section settings-timezones" aria-labelledby="calendar-timezones-heading">
+                  <h3 id="calendar-timezones-heading" class="settings-section__heading" data-calendar-timezones-copy="calendarTimezones">Calendar time zones</h3>
+                  <div class="settings-row settings-timezones__row">
+                    <div>
+                      <label class="settings-row__label" for="settings-display-timezone" data-calendar-timezones-copy="yourCalendarTimezone">Your calendar time zone</label>
+                      <p class="settings-row__description" data-calendar-timezones-copy="yourCalendarTimezoneDescription">This changes how times are shown. It does not change meetings you already have.</p>
+                    </div>
+                    <div class="settings-timezones__control">
+                      <input id="settings-display-timezone" class="form-input" data-settings-target="timezoneInput" list="timezone-suggestions" autocomplete="off" spellcheck="false" placeholder="America/Sao_Paulo">
+                      <button type="button" class="btn-secondary tap-target" data-settings-target="useDeviceTimezoneBtn" data-action="settings#useDeviceTimezone" data-calendar-timezones-copy="useDeviceTimezone">Use this device’s time zone</button>
+                    </div>
+                  </div>
+                  <div class="settings-row settings-timezones__row">
+                    <div>
+                      <label class="settings-row__label" for="settings-comparison-timezone-one" data-calendar-timezones-copy="compareWithTimezone">Compare with</label>
+                      <p class="settings-row__description" data-calendar-timezones-copy="compareWithTimezoneDescription">Comparison clocks follow daylight saving time on the meeting date.</p>
+                    </div>
+                    <input id="settings-comparison-timezone-one" class="form-input settings-timezones__input" data-settings-target="comparisonTimezoneOneInput" list="timezone-suggestions" autocomplete="off" spellcheck="false" placeholder="America/Denver">
+                  </div>
+                  <div class="settings-row settings-timezones__row">
+                    <div>
+                      <label class="settings-row__label" for="settings-comparison-timezone-two" data-calendar-timezones-copy="addTimezone">Add another time zone</label>
+                    </div>
+                    <input id="settings-comparison-timezone-two" class="form-input settings-timezones__input" data-settings-target="comparisonTimezoneTwoInput" list="timezone-suggestions" autocomplete="off" spellcheck="false" placeholder="America/Phoenix">
+                  </div>
+                  <div class="settings-section__actions">
+                    <button type="button" class="btn-primary tap-target" data-settings-target="saveTimezonesBtn" data-action="settings#saveTimezones" data-calendar-timezones-copy="saveTimezones">Save time zones</button>
+                  </div>
+                  <p class="jin-status-message" data-settings-target="timezonesStatus" role="status" aria-live="polite"></p>
+                  <p class="settings-error jin-status-message" data-settings-target="timezonesError" role="alert" aria-live="assertive"></p>
+                  <datalist id="timezone-suggestions">
+                    <option value="America/Sao_Paulo">São Paulo, Brazil</option>
+                    <option value="America/Denver">Mountain Time, Denver</option>
+                    <option value="America/Phoenix">Arizona, Phoenix</option>
+                    <option value="America/New_York">Eastern Time, New York</option>
+                    <option value="Europe/London">London</option>
+                    <option value="UTC">UTC</option>
+                  </datalist>
+                </section>
               </section>
 
               <!-- ── Notifications ──────────────────────────────────────────── -->

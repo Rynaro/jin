@@ -345,8 +345,8 @@
       { id: 'e8', title: 'Partner review', start: '2026-08-20T11:00:00', end: '2026-08-20T12:00:00', is_all_day: false, start_tzid: null, floating: false, status: 'confirmed', source: 'google', authority: 'google', ical_uid: 'fixture-work-e8@google', derived_from: null, recurrence_unexpanded: false, created: NOW, updated: NOW, display_start: '11:00', originating_task: null, prep_notes: [], sync_context: syncContext('acct-work', 'work-primary') }
     ] },
     auth_status: { state: 'disconnected', account: null, expires_at: null, backend: 'none' },
-    app_config: { root_path: '/Users/fixture/Jin shared folder', display_tz: 'UTC', calendar_id: null, schema_version: 3 },
-    get_config: { root_path: '/Users/fixture/Jin shared folder', display_tz: 'UTC', calendar_id: null, schema_version: 3 }
+    app_config: { root_path: '/Users/fixture/Jin shared folder', display_tz: 'UTC', comparison_tzs: [], calendar_id: null, schema_version: 3 },
+    get_config: { root_path: '/Users/fixture/Jin shared folder', display_tz: 'UTC', comparison_tzs: [], calendar_id: null, schema_version: 3 }
   };
   function todayTask(id, title, due, bucket) {
     return { id: id, title: title, status: 'todo', priority: 'high', due: due, list: 'Work', position: id, parent: null, agenda_bucket: bucket || null };
@@ -779,7 +779,44 @@
     entries.sort(function sortProjection(a, b) {
       return a.start_date.localeCompare(b.start_date) || a.start_display.localeCompare(b.start_display) || a.event_id.localeCompare(b.event_id);
     });
-    return { from: input.from, to: input.to, display_tz: 'UTC', entries: entries };
+    return { from: input.from, to: input.to, display_tz: fixtures.app_config.display_tz, entries: entries };
+  }
+
+  // Browser-fixture temporal authority. The fixture intentionally supports a
+  // small, deterministic set of named zones used by visual scenarios; it never
+  // consults the browser's local zone to resolve a wall time.
+  function fixtureEventTemporalPreview(input) {
+    input = input || {};
+    var allDay = Boolean(input.is_all_day);
+    var floating = Boolean(input.floating);
+    var startZone = input.start_tzid || null;
+    var endZone = input.end_tzid || startZone;
+    var base = { start_resolution: null, end_resolution: null, start_display: String(input.start || ''), end_display: String(input.end || ''), start_tzid: startZone, end_tzid: endZone, is_all_day: allDay, floating: floating, start_note: null, end_note: null };
+    if (allDay || floating) return Object.assign(base, { status: 'ok', schedulable: true, errors: [], start_utc: null, end_utc: null, elapsed_minutes: null });
+    function validZone(zone) { try { new Intl.DateTimeFormat('en-US', { timeZone: zone }).format(new Date()); return true; } catch (_) { return false; } }
+    if (!validZone(startZone) || !validZone(endZone)) {
+      return Object.assign(base, { status: 'invalid_timezone', schedulable: false, start_utc: null, end_utc: null, elapsed_minutes: null, errors: [{ field: !validZone(startZone) ? 'start_tzid' : 'end_tzid', code: 'invalid_timezone', message: 'Invalid timezone.' }] });
+    }
+    function asUtc(wall, zone) {
+      var match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(wall));
+      if (!match) return null;
+      var wanted = Date.UTC(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +(match[6] || 0));
+      function offsetAt(guess) {
+        var fields = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(guess));
+        function value(type) { var part = fields.find(function find(p) { return p.type === type; }); return +(part && part.value || 0); }
+        return Date.UTC(value('year'), value('month') - 1, value('day'), value('hour'), value('minute'), value('second')) - guess;
+      }
+      // Two passes converge for ordinary dates, including BRT/Denver winter
+      // and summer offsets, without using the browser's host zone.
+      var resolved = wanted - offsetAt(wanted);
+      resolved = wanted - offsetAt(resolved);
+      return new Date(resolved).toISOString().replace('.000', '');
+    }
+    var startUtc = asUtc(input.start, startZone); var endUtc = asUtc(input.end, endZone);
+    if (!startUtc || !endUtc) return Object.assign(base, { status: 'invalid_value', schedulable: false, start_utc: null, end_utc: null, elapsed_minutes: null, errors: [{ field: 'start', code: 'invalid_value', message: 'Invalid date or time.' }] });
+    var elapsed = (Date.parse(endUtc) - Date.parse(startUtc)) / 60000;
+    if (elapsed <= 0) return Object.assign(base, { status: 'non_positive_duration', schedulable: false, start_utc: startUtc, end_utc: endUtc, elapsed_minutes: elapsed, errors: [{ field: 'duration', code: 'non_positive_duration', message: 'End must be after start.' }] });
+    return Object.assign(base, { status: 'ok', schedulable: true, errors: [], start_utc: startUtc, end_utc: endUtc, elapsed_minutes: elapsed, start_resolution: 'exact', end_resolution: 'exact' });
   }
 
   window.__TAURI_INTERNALS__ = {
@@ -1522,6 +1559,13 @@
         return Promise.resolve(clone(matchingEvents));
       }
       if (cmd === 'calendar_range_projection') return Promise.resolve(clone(fixtureCalendarProjection(options.input)));
+      if (cmd === 'event_temporal_preview') return Promise.resolve(clone(fixtureEventTemporalPreview(options.input)));
+      if (cmd === 'set_timezones') {
+        fixtures.app_config.display_tz = String(options.displayTz || 'UTC');
+        fixtures.app_config.comparison_tzs = Array.isArray(options.comparisonTzs) ? options.comparisonTzs.slice() : [];
+        fixtures.get_config = fixtures.app_config;
+        return Promise.resolve(clone(fixtures.app_config));
+      }
       if (cmd === 'list_google_accounts') return Promise.resolve(clone(googleAccounts));
       if (cmd === 'google_client_configured') return Promise.resolve(googleClientReady);
       if (cmd === 'google_oauth_mode_status') return Promise.resolve(clone(googleOAuthMode));

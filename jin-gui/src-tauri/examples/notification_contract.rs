@@ -44,6 +44,8 @@ fn main() {
             organizer_email: Some("organizer@example.test".into()),
             start: "2026-09-03T10:00:00Z".into(),
             end: "2026-09-03T11:00:00Z".into(),
+            start_utc: None,
+            end_utc: None,
             all_day: false,
             timezone: Some("UTC".into()),
             location: Some("Meet".into()),

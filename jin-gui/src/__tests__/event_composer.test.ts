@@ -42,7 +42,7 @@ function baseEvent(overrides: Partial<EventDto> = {}): EventDto {
 }
 
 describe('event_composer recurrence (S6)', () => {
-  it('recurrence_scope_required: Save disabled until one of multiple scopes is selected', () => {
+  it('recurrence_scope_required: Save disabled until one of multiple scopes is selected', async () => {
     const draft = draftFromEvent(baseEvent(), 'tok');
     draft.title = 'Standup renamed';
     const view = renderEventComposer({
@@ -58,6 +58,7 @@ describe('event_composer recurrence (S6)', () => {
     const series = view.root.querySelector<HTMLInputElement>('input[value="entire_series"]')!;
     series.checked = true;
     series.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(view.scopeResolved()).toBe(true);
     expect(save.disabled).toBe(false);
   });
@@ -313,7 +314,7 @@ describe('event_composer restoration', () => {
     expect(changed).toHaveBeenCalledWith(google);
   });
 
-  it('uses a labeled native radio group to choose how a recurring edit applies', () => {
+  it('uses a labeled native radio group to choose how a recurring edit applies', async () => {
     const draft = draftFromEvent(baseEvent(), 'tok');
     draft.title = 'Standup renamed';
     const view = renderEventComposer({
@@ -339,6 +340,7 @@ describe('event_composer restoration', () => {
     expect(save.disabled).toBe(true);
 
     radios[1].click();
+    await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(draft.recurrence_scope).toBe('entire_series');
     expect(view.scopeResolved()).toBe(true);
@@ -367,12 +369,13 @@ describe('event_composer restoration', () => {
     expect(view.root.querySelector('.event-composer__errors')?.textContent).toContain('A title is required');
   });
 
-  it('keeps a cleared title quiet on blur and validates explicit Enter in either language', () => {
+  it('keeps a cleared title quiet on blur and validates explicit Enter in either language', async () => {
     for (const [locale, required] of [['en', 'A title is required.'], ['pt-BR', 'Adicione um título.']] as const) {
       const saved = vi.fn();
       const draft = draftFromSlot({ date: '2026-09-23' });
       const view = renderEventComposer({ draft, locale, onSave: saved });
       document.body.replaceChildren(view.root, view.footer);
+      await new Promise(resolve => setTimeout(resolve, 0));
       const title = view.root.querySelector<HTMLInputElement>('#event-composer-title')!;
       title.value = 'Planning';
       title.dispatchEvent(new Event('input'));
@@ -412,7 +415,7 @@ describe('event_composer restoration', () => {
     }
   });
 
-  it('gates remote-only guests, Meet, and repeat intent on an exact Google destination', () => {
+  it('gates remote-only guests, Meet, and repeat intent on an exact Google destination', async () => {
     for (const intent of ['guests', 'meet', 'repeat'] as const) {
       const draft = draftFromSlot({ date: '2026-09-23' });
       draft.title = 'Review';
@@ -424,12 +427,14 @@ describe('event_composer restoration', () => {
         draft, locale: 'en', destination: { name: 'Jin' }, destinations: [{ name: 'Jin' }, route],
       });
       document.body.replaceChildren(view.root, view.footer);
+      await new Promise(resolve => setTimeout(resolve, 0));
       const save = view.footer.querySelector<HTMLButtonElement>('.event-composer__save')!;
       expect(save.disabled, intent).toBe(true);
       expect(view.root.querySelector('.event-composer__destination-help')?.textContent).toContain('exact Google calendar');
       const select = view.root.querySelector<HTMLSelectElement>('#event-composer-destination')!;
       select.value = '1';
       select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
       expect(save.disabled, intent).toBe(false);
     }
   });

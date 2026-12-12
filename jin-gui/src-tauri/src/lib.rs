@@ -228,6 +228,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::google_accounts::review_quarantined_sync_operation,
             commands::export::export_files,
             commands::export::app_config,
+            commands::export::set_timezones,
             commands::workspace::workspace_status,
             commands::workspace::refresh_workspace_projection,
             commands::first_run::open_workspace_folder,

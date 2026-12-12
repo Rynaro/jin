@@ -492,6 +492,11 @@ pub fn pull_destination<H: HttpClient>(
                     )?;
                     result.pulled += 1;
                 }
+                crate::google::route_ownership::stamp_provider_start_tzid(
+                    &root.join("events"),
+                    &jin_id,
+                    provider_start_tzid(&item),
+                )?;
                 continue;
             }
             let mut frontmatter = google_to_jin(&item, &jin_id, &target.calendar_id)?;
@@ -525,6 +530,11 @@ pub fn pull_destination<H: HttpClient>(
                 &config.google_registry,
                 remote_id,
                 &key,
+            )?;
+            crate::google::route_ownership::stamp_provider_start_tzid(
+                &root.join("events"),
+                &jin_id,
+                provider_start_tzid(&item),
             )?;
             crate::google::route_ownership::stamp_clean_if_current(
                 &root.join("events"),
@@ -912,6 +922,11 @@ fn ingest_occurrence(
                 )?;
                 result.pulled += 1;
             }
+            crate::google::route_ownership::stamp_provider_start_tzid(
+                &root.join("events"),
+                &jin_id,
+                provider_start_tzid(&item),
+            )?;
             return Ok(());
         }
     }
@@ -963,6 +978,11 @@ fn ingest_occurrence(
         remote_id,
         &key,
     )?;
+    crate::google::route_ownership::stamp_provider_start_tzid(
+        &root.join("events"),
+        &jin_id,
+        provider_start_tzid(&item),
+    )?;
     portable_bindings.insert((remote_id.to_string(), key.clone()), jin_id.clone());
     crate::google::route_ownership::stamp_clean_if_current(
         &root.join("events"),
@@ -990,6 +1010,12 @@ fn ingest_occurrence(
     )?;
     result.pulled += 1;
     Ok(())
+}
+
+fn provider_start_tzid(item: &serde_json::Value) -> Option<&str> {
+    item.get("start")
+        .and_then(|value| value.get("timeZone"))
+        .and_then(serde_json::Value::as_str)
 }
 
 /// Whether an otherwise unchanged provider item may safely bypass the normal

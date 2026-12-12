@@ -41,7 +41,7 @@
 import { Controller } from '@hotwired/stimulus';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
-  runSync, exportFiles, appConfig, chooseExistingVaultFolder, switchStoreRoot, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
+  runSync, exportFiles, appConfig, setTimezones, chooseExistingVaultFolder, switchStoreRoot, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
   listGoogleAccounts, addGoogleAccount, connectNewGoogleAccount, importGoogleClientJson, googleClientConfigured, googleOAuthModeStatus, setGoogleOAuthMode, renameGoogleAccount,
   connectGoogleAccount, cancelGoogleConnection, disconnectGoogleAccount, refreshGoogleCalendars, setGoogleCalendarEnabled,
   listQuarantinedSyncOperations, reviewQuarantinedSyncOperation, syncCalendarEvent,
@@ -78,9 +78,11 @@ import { loadNotesExplorerView, saveNotesExplorerView, NOTES_EXPLORER_VIEW_CHANG
 import { initIcons } from '../lib/icons';
 import {
   eventLocaleOptions,
+  eventMessage,
   loadEventLocalePreference,
   resolveEventLocale,
   saveEventLocalePreference,
+  type EventMessageKey,
 } from '../lib/events/locale';
 import { createJinColorPicker, type JinColorPicker } from '../lib/ui/color_picker';
 import { createJinCheckbox } from '../lib/ui/checkbox';
@@ -137,6 +139,7 @@ export default class SettingsController extends Controller {
     // App info
     'infoRootPath',
     'infoDisplayTz',
+    'timezoneInput', 'comparisonTimezoneOneInput', 'comparisonTimezoneTwoInput', 'useDeviceTimezoneBtn', 'saveTimezonesBtn', 'timezonesStatus', 'timezonesError',
     'infoCalendarId',
     'infoSchemaVersion',
     // Store root (P1 sovereignty)
@@ -204,6 +207,13 @@ export default class SettingsController extends Controller {
 
   declare infoRootPathTarget: HTMLElement;
   declare infoDisplayTzTarget: HTMLElement;
+  declare timezoneInputTarget: HTMLInputElement;
+  declare comparisonTimezoneOneInputTarget: HTMLInputElement;
+  declare comparisonTimezoneTwoInputTarget: HTMLInputElement;
+  declare useDeviceTimezoneBtnTarget: HTMLButtonElement;
+  declare saveTimezonesBtnTarget: HTMLButtonElement;
+  declare timezonesStatusTarget: HTMLElement;
+  declare timezonesErrorTarget: HTMLElement;
   declare infoCalendarIdTarget: HTMLElement;
   declare infoSchemaVersionTarget: HTMLElement;
 
@@ -327,6 +337,13 @@ export default class SettingsController extends Controller {
   private readonly refreshGoogleState = (): void => { if (this.hasGoogleAccountsListTarget) void this.loadGoogleAccounts(); };
   private readonly refreshWorkspaceOnFocus = (): void => { if (this.hasWorkspaceStatusTarget && loadSettingsPane() === 'data-storage') void this.checkWorkspace(false); };
   private readonly refreshNotesLayout = (): void => { this.renderNotesLayout(loadNotesExplorerView()); };
+  private readonly refreshTimezoneCopy = (): void => {
+    const locale = resolveEventLocale();
+    this.element.querySelectorAll<HTMLElement>('[data-calendar-timezones-copy]').forEach((element) => {
+      const key = element.dataset.calendarTimezonesCopy;
+      if (key) element.textContent = eventMessage(key as EventMessageKey, locale);
+    });
+  };
 
   activateSection(event: Event): void {
     const requested = (event as CustomEvent<{ id?: string | null }>).detail?.id;
@@ -371,6 +388,7 @@ export default class SettingsController extends Controller {
     window.addEventListener('jin:google-state-changed', this.refreshGoogleState);
     void this.subscribeToGoogleInitialPulls();
     window.addEventListener('focus', this.refreshWorkspaceOnFocus);
+    window.addEventListener('jin:event-locale-changed', this.refreshTimezoneCopy);
 
     // Initialize appearance controls from persisted prefs
     this.populateTextSizeSelect();
@@ -378,6 +396,7 @@ export default class SettingsController extends Controller {
     this.refreshNotesLayout();
     window.addEventListener(NOTES_EXPLORER_VIEW_CHANGED, this.refreshNotesLayout);
     this.renderEventLocaleSelect();
+    this.refreshTimezoneCopy();
     this.renderJinCalendarColorPicker();
 
     initIcons();
@@ -403,6 +422,7 @@ export default class SettingsController extends Controller {
     this.googleInitialPullUnlisten?.();
     this.googleInitialPullUnlisten = null;
     window.removeEventListener('focus', this.refreshWorkspaceOnFocus);
+    window.removeEventListener('jin:event-locale-changed', this.refreshTimezoneCopy);
     window.removeEventListener(NOTES_EXPLORER_VIEW_CHANGED, this.refreshNotesLayout);
     this.colorPickers.forEach(picker => picker.destroy());
     this.colorPickers.clear();
@@ -1555,10 +1575,36 @@ export default class SettingsController extends Controller {
     try {
       const dto = await appConfig();
       renderAppInfo(this.infoElements, dto);
+      this.timezoneInputTarget.value = dto.display_tz;
+      this.comparisonTimezoneOneInputTarget.value = dto.comparison_tzs[0] ?? '';
+      this.comparisonTimezoneTwoInputTarget.value = dto.comparison_tzs[1] ?? '';
     } catch (err: unknown) {
       // App config is non-critical; log only (don't block the settings view).
       console.warn('[SettingsController] could not load app config:', err);
     }
+  }
+
+  async saveTimezones(): Promise<void> {
+    this.saveTimezonesBtnTarget.disabled = true;
+    this.timezonesErrorTarget.textContent = '';
+    this.timezonesStatusTarget.textContent = '';
+    try {
+      const comparisons = [this.comparisonTimezoneOneInputTarget.value, this.comparisonTimezoneTwoInputTarget.value].filter(Boolean);
+      const dto = await setTimezones(this.timezoneInputTarget.value, comparisons);
+      renderAppInfo(this.infoElements, dto);
+      this.timezoneInputTarget.value = dto.display_tz;
+      this.comparisonTimezoneOneInputTarget.value = dto.comparison_tzs[0] ?? '';
+      this.comparisonTimezoneTwoInputTarget.value = dto.comparison_tzs[1] ?? '';
+      this.timezonesStatusTarget.textContent = eventMessage('calendarTimezonesSaved');
+      window.dispatchEvent(new CustomEvent('jin:timezones-changed', { detail: dto }));
+    } catch (err: unknown) {
+      this.timezonesErrorTarget.textContent = isJinErrorDto(err) ? err.message : eventMessage('calendarTimezonesSaveFailed');
+    } finally { this.saveTimezonesBtnTarget.disabled = false; }
+  }
+
+  useDeviceTimezone(): void {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timezone) this.timezoneInputTarget.value = timezone;
   }
 
   // ── Target getters ────────────────────────────────────────────────────────

@@ -176,6 +176,12 @@ export function renderEventPreview(
     zone.textContent = event.start_tzid;
     when.append(zone);
   }
+  // Filled by the companion after core resolves canonical instants. Keeping a
+  // stable slot means the preview title and action focus are never replaced.
+  const comparison = document.createElement('div');
+  comparison.className = 'event-preview__time-comparison';
+  comparison.dataset.eventTimeComparisonRegion = 'true';
+  when.appendChild(comparison);
   header.append(when, identity);
   root.appendChild(header);
 

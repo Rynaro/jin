@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   syncCalendarEvent: vi.fn(),
   calendarRangeProjection: vi.fn(),
   getEventDetailById: vi.fn(),
+  appConfig: vi.fn(),
 }));
 
 vi.mock('../invoke', () => mocks);
@@ -161,6 +162,7 @@ describe('CalendarViewController safety and mode invariants', () => {
     mocks.createRoutedEvent.mockReset().mockResolvedValue(event);
     mocks.syncCalendarEvent.mockReset().mockResolvedValue(1);
     mocks.listGoogleAccounts.mockReset().mockResolvedValue([]);
+    mocks.appConfig.mockReset().mockResolvedValue({ display_tz: 'UTC', comparison_tzs: [] });
     mocks.deleteEvent.mockReset().mockResolvedValue(event);
     mocks.promoteTask.mockReset().mockResolvedValue(event);
     mocks.previewRecurrence.mockReset().mockResolvedValue({
@@ -375,6 +377,47 @@ describe('CalendarViewController safety and mode invariants', () => {
     expect(document.querySelector('.event-composer')).toBeTruthy();
     expect(document.querySelector('#event-composer-title')).toBeTruthy();
     expect(mocks.createEvent).not.toHaveBeenCalled();
+  });
+
+  it('opens a global event with the configured display date and timezone before projection is available', async () => {
+    vi.setSystemTime(new Date('2026-08-20T02:30:00Z'));
+    Object.assign(controller as unknown as {
+      selectedDate: string | null;
+      rangeProjection: null;
+      timezones: { display_tz: string; comparison_tzs: string[] };
+    }, {
+      selectedDate: null,
+      rangeProjection: null,
+      timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] },
+    });
+
+    await controller.openEventCreate();
+
+    const draft = (controller as unknown as {
+      companion: { getDraft(): { temporal: { start_date: string; timezone: string; end_timezone: string } } | null };
+    }).companion.getDraft();
+    expect(draft?.temporal).toMatchObject({
+      start_date: '2026-08-19',
+      timezone: 'America/Sao_Paulo',
+      end_timezone: 'America/Sao_Paulo',
+    });
+  });
+
+  it('uses the configured display day in the month grid instead of browser-local today', async () => {
+    vi.setSystemTime(new Date('2026-08-20T02:30:00Z'));
+    Object.assign(controller as unknown as {
+      rangeProjection: null;
+      timezones: { display_tz: string; comparison_tzs: string[] };
+      currentYear: number;
+      currentMonth: number;
+    }, {
+      rangeProjection: null,
+      timezones: { display_tz: 'America/Denver', comparison_tzs: [] },
+      currentYear: 2026,
+      currentMonth: 8,
+    });
+    (controller as unknown as { paintCurrentView(): void }).paintCurrentView();
+    expect(document.querySelector('[aria-current="date"]')?.getAttribute('data-date')).toBe('2026-08-19');
   });
 
   it('companion create serializes through createInputFromDraft without writing before Save', async () => {
@@ -1339,6 +1382,21 @@ describe('CalendarViewController safety and mode invariants', () => {
     controller.openNotifications();
     controller.openCalendarSettings();
     expect(intents).toEqual([{ kind: 'notifications', id: '' }, { kind: 'settings', id: 'calendars' }]);
+  });
+
+  it('routes the timezone summary to the Calendar settings pane', () => {
+    const intents: unknown[] = [];
+    document.querySelector('section')!.addEventListener('jin:navigate', event => intents.push((event as CustomEvent).detail));
+    (controller as unknown as { timezones: { display_tz: string; comparison_tzs: string[] } }).timezones = {
+      display_tz: 'America/Sao_Paulo', comparison_tzs: ['America/Denver'],
+    };
+
+    const summary = (controller as unknown as { createTimezoneSummary(): HTMLButtonElement | null })
+      .createTimezoneSummary();
+    expect(summary).not.toBeNull();
+    summary!.click();
+
+    expect(intents).toEqual([{ kind: 'settings', id: 'calendar' }]);
   });
 
   it('keeps due-task appendage after the time-grid scroller (AC-CALX-059)', async () => {

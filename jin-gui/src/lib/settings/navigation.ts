@@ -1,5 +1,6 @@
 export const SETTINGS_PANES = [
   'general',
+  'calendar',
   'calendars',
   'notifications',
   'data-storage',

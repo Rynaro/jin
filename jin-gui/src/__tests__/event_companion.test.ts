@@ -415,6 +415,8 @@ describe('EventCompanion', () => {
     const titleInput = workspace.querySelector<HTMLInputElement>('#event-composer-title')!;
     titleInput.value = 'Standup updated';
     titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+    // The optional core temporal preview clears its pending gate asynchronously.
+    await settle();
     const save = workspace.querySelector<HTMLButtonElement>('.event-composer__save')!;
     expect(save.disabled).toBe(false);
     save.click();

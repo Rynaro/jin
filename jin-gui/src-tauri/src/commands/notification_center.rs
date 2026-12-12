@@ -65,18 +65,24 @@ pub fn list_notification_items_fn(
     now: DateTime<Utc>,
 ) -> Result<NotificationCenterPage, NotificationCommandError> {
     let config = jin_core::Config::load(root).map_err(NotificationCommandError::from_jin)?;
-    NotificationCenter::open(&config.notification_center_path())
+    let mut page = NotificationCenter::open(&config.notification_center_path())
         .map_err(NotificationCommandError::from_jin)?
-        .list_with_invitation_visibility(&input, now, config.invitation_notifications_enabled)
+        .list_with_invitation_visibility(&input, now, config.invitation_notifications_enabled)?;
+    for item in &mut page.items {
+        jin_core::notification_center::enrich_invitation_temporal_projection(root, item);
+    }
+    Ok(page)
 }
 
 pub fn get_notification_item_fn(
     root: &Path,
     item_id: String,
 ) -> Result<NotificationItem, NotificationCommandError> {
-    open(root)?
+    let mut item = open(root)?
         .get_item(&item_id)
-        .map_err(NotificationCommandError::from_jin)
+        .map_err(NotificationCommandError::from_jin)?;
+    jin_core::notification_center::enrich_invitation_temporal_projection(root, &mut item);
+    Ok(item)
 }
 
 pub fn notification_center_summary_fn(
@@ -699,6 +705,8 @@ mod tests {
                             organizer_email: Some("organizer@example.com".to_string()),
                             start: "2099-09-03T10:00:00".to_string(),
                             end: "2099-09-03T11:00:00".to_string(),
+                            start_utc: None,
+                            end_utc: None,
                             all_day: false,
                             timezone: Some("UTC".to_string()),
                             location: None,
@@ -914,6 +922,8 @@ mod tests {
                             organizer_email: Some("organizer@example.com".to_string()),
                             start: "2099-09-03T10:00:00".to_string(),
                             end: "2099-09-03T11:00:00".to_string(),
+                            start_utc: None,
+                            end_utc: None,
                             all_day: false,
                             timezone: Some("UTC".to_string()),
                             location: None,

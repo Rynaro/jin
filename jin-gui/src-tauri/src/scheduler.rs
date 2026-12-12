@@ -519,6 +519,8 @@ mod tests {
                             organizer_email: None,
                             start: "2099-09-03T10:00:00Z".to_string(),
                             end: "2099-09-03T11:00:00Z".to_string(),
+                            start_utc: None,
+                            end_utc: None,
                             all_day: false,
                             timezone: Some("UTC".to_string()),
                             location: None,

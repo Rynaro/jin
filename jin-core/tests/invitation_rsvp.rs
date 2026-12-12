@@ -284,6 +284,12 @@ fn setup_invitation(
     };
     jin_core::store::fs::write_event(&config.events_dir(), &event).unwrap();
     jin_core::google::route_ownership::write(&config.events_dir(), &event_id, &target).unwrap();
+    jin_core::google::route_ownership::stamp_provider_start_tzid(
+        &config.events_dir(),
+        &event_id,
+        resource["start"]["timeZone"].as_str(),
+    )
+    .unwrap();
     let destination = SyncDestination::google(
         target.account_id.as_str().to_string(),
         target.calendar_id.clone(),
@@ -346,6 +352,8 @@ fn setup_invitation(
                         organizer_email: Some("organizer@example.com".to_string()),
                         start: "2099-09-03T10:00:00".to_string(),
                         end: "2099-09-03T11:00:00".to_string(),
+                        start_utc: Some("2099-09-03T10:00:00Z".to_string()),
+                        end_utc: Some("2099-09-03T11:00:00Z".to_string()),
                         all_day: false,
                         timezone: Some("UTC".to_string()),
                         location: Some("Room 1".to_string()),
@@ -1715,6 +1723,46 @@ mod google_delivery {
 
 mod invitation_reconcile {
     use super::*;
+
+    #[test]
+    fn invitation_source_zone_uses_provider_provenance_not_canonical_utc() {
+        let fixture = setup_invitation("needsAction", false, 1, None);
+        jin_core::google::route_ownership::stamp_provider_start_tzid(
+            &fixture.config.events_dir(),
+            &fixture.event_id,
+            None,
+        )
+        .unwrap();
+        jin_core::notification_center::reconcile_calendar_invitations(fixture.tmp.path(), now())
+            .unwrap();
+        let neutral = fixture.center().get_item(&fixture.item_id).unwrap();
+        let NotificationPayload::CalendarInvitation(neutral_payload) = &neutral.payload else {
+            panic!("expected invitation");
+        };
+        assert_eq!(
+            neutral_payload.start_utc,
+            Some("2099-09-03T10:00:00+00:00".to_string())
+        );
+        assert_eq!(neutral_payload.timezone, None);
+
+        jin_core::google::route_ownership::stamp_provider_start_tzid(
+            &fixture.config.events_dir(),
+            &fixture.event_id,
+            Some("UTC"),
+        )
+        .unwrap();
+        jin_core::notification_center::reconcile_calendar_invitations(
+            fixture.tmp.path(),
+            now() + chrono::Duration::minutes(1),
+        )
+        .unwrap();
+        let explicit = fixture.center().get_item(&fixture.item_id).unwrap();
+        let NotificationPayload::CalendarInvitation(explicit_payload) = &explicit.payload else {
+            panic!("expected invitation");
+        };
+        assert_eq!(explicit_payload.start_utc, neutral_payload.start_utc);
+        assert_eq!(explicit_payload.timezone.as_deref(), Some("UTC"));
+    }
 
     #[test]
     fn same_etag_reconcile_refreshes_disconnect_reconnect_role_and_generations() {
