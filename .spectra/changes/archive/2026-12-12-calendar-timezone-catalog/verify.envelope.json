@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass",
+  "context_delta": {
+    "acceptance_checks": [
+      "AC-TZCAT-01",
+      "AC-TZCAT-02",
+      "AC-TZCAT-03",
+      "AC-TZCAT-04",
+      "AC-TZCAT-05",
+      "AC-TZCAT-06"
+    ],
+    "evidence": "VIGIL verification, exact ordered parity of all 597 identifiers and reproducible generation, 23 calendar regressions, 2524 GUI tests, CSS lint, rustfmt, browser fixture at 1280×800 and 390×844 with dialog selection and internal list scrolling, verified macOS release build.",
+    "verdict": "verify_pass"
+  }
+}

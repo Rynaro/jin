@@ -35,6 +35,7 @@ import {
 } from './recurrence_scope';
 import type { EventOperationState } from './operation_state';
 import { isBusy } from './operation_state';
+import { enhanceTimezonePicker } from '../timezones/picker';
 
 export interface ComposerDestination {
   name: string;
@@ -488,7 +489,6 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
   timezone.type = 'text';
   timezone.className = 'form-input';
   timezone.value = draft.temporal.timezone;
-  timezone.setAttribute('list', 'timezone-suggestions');
   timezone.autocomplete = 'off';
   timezone.spellcheck = false;
   timezone.dataset.companionFocus = 'composer-timezone';
@@ -537,7 +537,9 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     timeRow(eventMessage('end', locale), endDate, endTime, eventMessage('endDate', locale), eventMessage('endTime', locale), 'end'),
   );
   const zoneSection = makeSection(eventMessage('timeZone', locale), false, () => draft.temporal.timezone, section => {
-    section.appendChild(labeled(eventMessage('timeZone', locale), timezone, 'event-composer-timezone'));
+    const timezoneField = labeled(eventMessage('timeZone', locale), timezone, 'event-composer-timezone');
+    section.appendChild(timezoneField);
+    enhanceTimezonePicker(timezone);
   }, 'clock');
   zoneSection.classList.add('event-composer__zone');
   temporal.appendChild(zoneSection);

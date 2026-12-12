@@ -25,6 +25,7 @@ import { eventMessage, type EventLocaleKey } from './locale';
 import type { RecurrenceDraft } from '../../invoke';
 import { recurrenceDraftFromRrule } from './recurrence';
 import { createJinCheckbox } from '../ui/checkbox';
+import { enhanceTimezonePicker } from '../timezones/picker';
 
 export interface EventTemporalProjection {
   start_date: string; end_date: string; is_all_day: boolean; start_time: string; end_time: string;
@@ -430,6 +431,7 @@ export function renderEventEditor(target: HTMLElement, detail: EventDetailDto, d
   timezone.autocomplete = 'off'; timezone.spellcheck = false; timezone.setAttribute('aria-describedby', 'event-edit-feedback');
   timezone.addEventListener('input', () => { draft.timezone = timezone.value; });
   const timezoneField = field('Time zone', timezone); timezoneField.classList.add('event-edit__timezone');
+  enhanceTimezonePicker(timezone);
   if (draft.is_all_day) timezoneField.classList.add('hidden');
   whenBody.appendChild(timezoneField);
   // Keep the concise date line and clocks in view. The disclosure contains

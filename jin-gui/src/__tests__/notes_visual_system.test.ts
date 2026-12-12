@@ -300,8 +300,8 @@ describe('Continuous Ink Workspace', () => {
   it('keeps calendar time zones as a dedicated Settings pane with curated IANA suggestions', () => {
     expect(markup).toMatch(/id="settings-pane-calendar"[\s\S]*?data-settings-pane-key="calendar"/);
     expect(markup).toMatch(/id="calendar-timezones" class="settings-section settings-timezones"/);
-    expect(markup).toMatch(/id="settings-display-timezone"[\s\S]*?list="timezone-suggestions"/);
-    expect(markup).toMatch(/<datalist id="timezone-suggestions">[\s\S]*?America\/Sao_Paulo[\s\S]*?America\/Denver[\s\S]*?America\/Phoenix/);
+    expect(markup).toMatch(/id="settings-display-timezone"/);
+    expect(markup).not.toContain('timezone-suggestions');
   });
 
   it('preserves the complete behavior-bearing Settings hook inventory', () => {

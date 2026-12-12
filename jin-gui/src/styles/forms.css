@@ -52,6 +52,17 @@ dialog::backdrop {
           backdrop-filter: blur(4px);
 }
 
+/* ── Time zone picker ────────────────────────────────────────────────────── */
+
+.timezone-picker { position: relative; display: flex; gap: var(--space-half); min-inline-size: 0; }
+.timezone-picker > .form-input { min-inline-size: 0; flex: 1; }
+.timezone-picker__toggle { flex: 0 0 auto; min-block-size: var(--control-height); border: 0.5px solid var(--separator); border-radius: var(--radius-sm); background: var(--fill-secondary); color: var(--accent-text); font: inherit; padding-inline: var(--space-1); }
+.timezone-picker__toggle:focus-visible, .timezone-picker__option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.timezone-picker__list { position: absolute; z-index: 100; inset-block-start: calc(100% + var(--space-half)); inset-inline: 0; max-block-size: min(18rem, 50vh); overflow-y: auto; border: 0.5px solid var(--separator-opaque); border-radius: var(--radius-sm); background: var(--workspace-transient); box-shadow: var(--elevation-shadow); padding: var(--space-half); }
+.timezone-picker__option { display: block; inline-size: 100%; min-block-size: var(--control-height); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--label); font: inherit; text-align: start; padding-inline: var(--space-1); }
+.timezone-picker__option:hover, .timezone-picker__option.is-active { background: var(--workspace-row-hover); }
+.timezone-picker__option[aria-selected="true"] { background: var(--workspace-row-selected); color: var(--ink-primary); font-weight: 600; }
+
 /* Reduced-transparency fallback: solid backdrop, no blur */
 [data-reduce-transparency="1"] dialog::backdrop {
   background: var(--modal-scrim-contrast);

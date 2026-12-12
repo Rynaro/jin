@@ -86,6 +86,7 @@ import {
 } from '../lib/events/locale';
 import { createJinColorPicker, type JinColorPicker } from '../lib/ui/color_picker';
 import { createJinCheckbox } from '../lib/ui/checkbox';
+import { enhanceTimezonePicker } from '../lib/timezones/picker';
 import {
   calendarColor,
   googleCalendarKey,
@@ -369,6 +370,9 @@ export default class SettingsController extends Controller {
     );
 
     void this.loadAppConfig();
+    for (const input of [this.timezoneInputTarget, this.comparisonTimezoneOneInputTarget, this.comparisonTimezoneTwoInputTarget]) {
+      enhanceTimezonePicker(input);
+    }
     if (this.hasWorkspaceStatusTarget && this.isWorkspacePaneActive()) void this.checkWorkspace(false);
     if (this.hasGoogleAccountsListTarget) void this.loadGoogleAccounts();
     if (this.hasQuarantinedOperationsListTarget) void this.loadQuarantinedOperations();
