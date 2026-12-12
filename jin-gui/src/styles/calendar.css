@@ -1855,6 +1855,31 @@ button.task-due-chip {
 .calendar-timezones__time { color: var(--accent-text); }
 .calendar-timezones:hover,
 .calendar-timezones:focus-visible { color: var(--label); text-decoration: underline; }
+
+.calendar-sync-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  color: var(--label-secondary);
+  font: 500 var(--text-footnote-size)/var(--text-footnote-line) var(--font-text);
+}
+
+.calendar-sync-indicator.hidden { display: none; }
+
+.calendar-sync-indicator svg {
+  inline-size: 0.85rem;
+  block-size: 0.85rem;
+  color: var(--accent);
+  animation: jin-calendar-sync-spin 1.2s linear infinite;
+}
+
+@keyframes jin-calendar-sync-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-sync-indicator svg { animation: none; }
+}
 .calendar-month-label {
   margin: 0;
   color: var(--label);

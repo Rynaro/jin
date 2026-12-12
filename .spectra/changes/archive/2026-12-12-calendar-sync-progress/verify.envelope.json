@@ -1,0 +1,25 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "vigil"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "verify_pass",
+  "context_delta": {
+    "acceptance_checks": [
+      "AC-SYNC-01",
+      "AC-SYNC-02",
+      "AC-SYNC-03",
+      "AC-SYNC-04",
+      "AC-SYNC-05",
+      "AC-SYNC-06",
+      "AC-SYNC-07",
+      "AC-SYNC-08"
+    ],
+    "evidence": "VIGIL verified account and destination lock handling, crash recovery, single-flight coordination, completion cleanup, and user feedback. The final run passed 594 Rust tests, with one unrelated opt-in network probe ignored, and 2532 UI tests in 88 files. Clippy, formatting, CSS lint, and type checking passed. The browser fixture showed a rotating indicator in Calendar, Calendar connections and the disabled Sync Now action. Reduced-motion checks at 390 pixels retained static status. No browser warnings or errors.",
+    "verdict": "verify_pass"
+  }
+}

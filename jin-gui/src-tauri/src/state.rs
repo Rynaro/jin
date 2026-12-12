@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Runtime};
+
 use tokio::sync::Notify;
 
 use crate::root_resolver::LaunchState;
@@ -23,6 +26,135 @@ pub struct AppState {
     /// The attempt id prevents an old Cancel click from cancelling a retry.
     google_connection: Mutex<Option<GoogleConnectionAttempt>>,
     google_connection_finished: Arc<Notify>,
+    /// Cross-route refresh state for calendar work. It is deliberately
+    /// anonymous: web content can see activity without learning account,
+    /// calendar, provider, or error details.
+    pub calendar_sync_activity: CalendarSyncActivity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarSyncKind {
+    Inbound,
+    Manual,
+    Discovery,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CalendarSyncActivitySnapshot {
+    pub running: bool,
+    pub revision: u64,
+    pub kind: Option<CalendarSyncKind>,
+}
+
+#[derive(Clone)]
+pub struct CalendarSyncActivity {
+    inner: Arc<Mutex<CalendarSyncActivitySnapshot>>,
+    finished: Arc<Notify>,
+}
+
+impl Default for CalendarSyncActivity {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(CalendarSyncActivitySnapshot::default())),
+            finished: Arc::new(Notify::new()),
+        }
+    }
+}
+
+/// Scoped ownership of the application-level refresh state. Dropping it
+/// restores idle state even if a blocking worker fails or is cancelled.
+pub struct CalendarSyncLease<R: Runtime> {
+    activity: CalendarSyncActivity,
+    app: AppHandle<R>,
+    active: bool,
+}
+
+impl CalendarSyncActivity {
+    pub fn snapshot(&self) -> CalendarSyncActivitySnapshot {
+        self.inner
+            .lock()
+            .expect("calendar sync activity lock poisoned")
+            .clone()
+    }
+
+    pub fn try_begin<R: Runtime>(
+        &self,
+        app: AppHandle<R>,
+        kind: CalendarSyncKind,
+    ) -> Option<CalendarSyncLease<R>> {
+        let mut snapshot = self
+            .inner
+            .lock()
+            .expect("calendar sync activity lock poisoned");
+        if snapshot.running {
+            return None;
+        }
+        snapshot.running = true;
+        snapshot.kind = Some(kind);
+        snapshot.revision = snapshot.revision.wrapping_add(1);
+        let started = snapshot.clone();
+        drop(snapshot);
+        let _ = app.emit("jin:calendar-sync-activity", started);
+        Some(CalendarSyncLease {
+            activity: self.clone(),
+            app,
+            active: true,
+        })
+    }
+
+    fn finish(&self) -> CalendarSyncActivitySnapshot {
+        let mut snapshot = self
+            .inner
+            .lock()
+            .expect("calendar sync activity lock poisoned");
+        if snapshot.running {
+            snapshot.running = false;
+            snapshot.kind = None;
+            snapshot.revision = snapshot.revision.wrapping_add(1);
+            self.finished.notify_waiters();
+        }
+        snapshot.clone()
+    }
+
+    /// Wait for an owner that began before this call to complete. Register the
+    /// notification before reading state so completion cannot be missed.
+    pub async fn wait_for_idle(&self) {
+        loop {
+            let notified = self.finished.notified();
+            if !self.snapshot().running {
+                return;
+            }
+            // `notify_waiters` intentionally does not retain a permit for a
+            // waiter that has not yet been polled. The short recheck avoids a
+            // missed handoff between the snapshot and await without creating
+            // a refresh queue or busy loop.
+            tokio::select! {
+                _ = notified => {},
+                _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {},
+            }
+        }
+    }
+}
+
+impl<R: Runtime> CalendarSyncLease<R> {
+    pub fn finish(mut self) -> CalendarSyncActivitySnapshot {
+        self.active = false;
+        let snapshot = self.activity.finish();
+        let _ = self
+            .app
+            .emit("jin:calendar-sync-activity", snapshot.clone());
+        snapshot
+    }
+}
+
+impl<R: Runtime> Drop for CalendarSyncLease<R> {
+    fn drop(&mut self) {
+        if self.active {
+            let snapshot = self.activity.finish();
+            let _ = self.app.emit("jin:calendar-sync-activity", snapshot);
+        }
+    }
 }
 
 struct GoogleConnectionAttempt {
@@ -39,6 +171,7 @@ impl AppState {
             bootstrap_gate: Mutex::new(()),
             google_connection: Mutex::new(None),
             google_connection_finished: Arc::new(Notify::new()),
+            calendar_sync_activity: CalendarSyncActivity::default(),
         }
     }
 
@@ -117,5 +250,56 @@ impl AppState {
             }
             notified.await;
         }
+    }
+}
+
+#[cfg(test)]
+mod calendar_sync_activity_tests {
+    use super::*;
+
+    fn test_app() -> tauri::App<tauri::test::MockRuntime> {
+        tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap()
+    }
+
+    #[test]
+    fn activity_is_single_flight_and_returns_to_idle_when_released() {
+        let activity = CalendarSyncActivity::default();
+        let app = test_app();
+        let lease = activity
+            .try_begin(app.handle().clone(), CalendarSyncKind::Inbound)
+            .expect("first owner must acquire activity");
+        assert_eq!(
+            activity.snapshot(),
+            CalendarSyncActivitySnapshot {
+                running: true,
+                revision: 1,
+                kind: Some(CalendarSyncKind::Inbound),
+            }
+        );
+        assert!(activity
+            .try_begin(app.handle().clone(), CalendarSyncKind::Manual)
+            .is_none());
+        assert_eq!(
+            lease.finish(),
+            CalendarSyncActivitySnapshot {
+                running: false,
+                revision: 2,
+                kind: None,
+            }
+        );
+    }
+
+    #[test]
+    fn dropped_lease_cleans_up_activity() {
+        let activity = CalendarSyncActivity::default();
+        let app = test_app();
+        let lease = activity
+            .try_begin(app.handle().clone(), CalendarSyncKind::Discovery)
+            .expect("first owner must acquire activity");
+        drop(lease);
+        assert!(!activity.snapshot().running);
+        assert_eq!(activity.snapshot().revision, 2);
     }
 }

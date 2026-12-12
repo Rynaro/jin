@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   syncCalendarEvent: vi.fn(),
   calendarRangeProjection: vi.fn(),
   getEventDetailById: vi.fn(),
-  appConfig: vi.fn(),
+  appConfig: vi.fn(), calendarSyncActivity: vi.fn().mockResolvedValue({ running: false, revision: 0, kind: null }),
 }));
 
 vi.mock('../invoke', () => mocks);

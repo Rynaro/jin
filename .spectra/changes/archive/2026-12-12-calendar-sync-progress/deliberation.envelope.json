@@ -1,0 +1,11 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "forge"
+  },
+  "to": {
+    "eidolon": "ramza"
+  },
+  "performative": "DECIDE",
+  "objective": "Use a stable kernel-backed advisory lock with automatic cleanup and a shared native lifecycle event and snapshot. Preserve live owners, distinguish contention from sign-in errors, and keep identifiers out of user-facing status."
+}

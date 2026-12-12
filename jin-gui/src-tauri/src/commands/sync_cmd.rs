@@ -2,19 +2,50 @@
 
 use std::path::Path;
 
-use jin_core::ops::sync::{sync, SyncSummary};
-
 use crate::error::JinErrorDto;
-use crate::state::AppState;
+use crate::state::{AppState, CalendarSyncActivitySnapshot, CalendarSyncKind};
+use jin_core::ops::sync::{sync, SyncSummary};
 
 pub fn run_sync_fn(root: &Path) -> Result<SyncSummary, JinErrorDto> {
     sync(root).map_err(JinErrorDto::from)
 }
 
 #[tauri::command]
-pub async fn run_sync(state: tauri::State<'_, AppState>) -> Result<SyncSummary, JinErrorDto> {
+pub async fn run_sync<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+) -> Result<SyncSummary, JinErrorDto> {
+    let activity = state.calendar_sync_activity.clone();
+    let lease = activity
+        .try_begin(app, CalendarSyncKind::Manual)
+        .ok_or_else(calendar_sync_in_progress_error)?;
     let root = state.root.clone();
-    super::blocking::run("calendar sync", move || run_sync_fn(&root)).await
+    super::blocking::run("calendar sync", move || {
+        let result = run_sync_fn(&root);
+        lease.finish();
+        result
+    })
+    .await
+}
+
+/// Read by routes that mounted after the watcher began. The paired native
+/// event gives prompt transitions while this snapshot prevents missed starts.
+#[tauri::command]
+pub fn calendar_sync_activity(state: tauri::State<'_, AppState>) -> CalendarSyncActivitySnapshot {
+    state.calendar_sync_activity.snapshot()
+}
+
+/// A local operation is running. This is deliberately a distinct, retryable
+/// UI condition, separate from OAuth and provider authorization failures.
+pub fn calendar_sync_in_progress_error() -> JinErrorDto {
+    let mut error = JinErrorDto::from(jin_core::JinError::OperationBlocked {
+        operation_id: "calendar_sync_in_progress".to_string(),
+        reason: "calendar_sync_in_progress".to_string(),
+    });
+    error.kind = "busy".to_string();
+    error.message = "calendar_sync_in_progress".to_string();
+    error.retriable = true;
+    error
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -50,6 +81,7 @@ mod ipc_tests {
                 },
             ))
             .invoke_handler(tauri::generate_handler![
+                calendar_sync_activity,
                 sync_calendar_event,
                 super::super::google_accounts::refresh_google_event_details,
                 super::super::google_accounts::rename_google_account,
@@ -65,6 +97,26 @@ mod ipc_tests {
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
+
+        let activity = tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "calendar_sync_activity".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .expect("activity command must be available through Tauri IPC")
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(activity["running"], false);
+        assert_eq!(activity["revision"], 0);
+        assert!(activity["kind"].is_null());
+
         for (command, body) in [
             (
                 "rename_google_account",
@@ -145,5 +197,14 @@ mod ipc_tests {
             !response,
             "a stale attempt id must not cancel a later attempt"
         );
+    }
+
+    #[test]
+    fn calendar_sync_busy_error_is_not_authentication() {
+        let error = calendar_sync_in_progress_error();
+        assert_eq!(error.kind, "busy");
+        assert_eq!(error.message, "calendar_sync_in_progress");
+        assert!(error.retriable);
+        assert_ne!(error.code, 5);
     }
 }

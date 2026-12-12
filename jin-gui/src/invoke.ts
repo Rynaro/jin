@@ -46,6 +46,7 @@ import type {
   EditEventResultDto,
   CalendarRangeProjectionDto,
   CalendarRangeProjectionInput,
+  CalendarSyncActivityDto,
   EventTemporalPreviewDto,
   EventTemporalPreviewInput,
   ExportResultDto,
@@ -930,6 +931,11 @@ export function setCaptureReview(input: {
 
 export function runSync(): Promise<SyncSummary> {
   return invoke<SyncSummary>('run_sync', {});
+}
+
+/** A sanitized snapshot used to catch up with calendar refresh activity after route navigation. */
+export function calendarSyncActivity(): Promise<CalendarSyncActivityDto> {
+  return invoke<CalendarSyncActivityDto>('calendar_sync_activity', {});
 }
 
 export function syncCalendarEvent(eventId: string): Promise<number> {

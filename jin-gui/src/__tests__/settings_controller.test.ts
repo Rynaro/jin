@@ -128,6 +128,7 @@ import {
   formatAuthStatus,
   formatSyncResult, formatCalendarPauseReason,
   formatSyncError,
+  isCalendarSyncBusyError,
   isSyncAuthError,
   isSyncOfflineError,
   formatExportResult,
@@ -1696,6 +1697,25 @@ describe('runSync() — invoke args', () => {
 
     expect(dispatch).not.toHaveBeenCalled();
   });
+
+  it('renders repeated contention summaries as one neutral status', async () => {
+    const staleLock = 'demo@example.com/example@group.calendar.google.com: auth error (re-auth required): Google account refresh is already in progress: File exists (os error 17)';
+    mockInvoke.mockResolvedValue(makeSyncSummary({ errors: [staleLock, staleLock, staleLock] }));
+    const status = vi.fn();
+    const elements = makeSyncElements();
+    const context = Object.assign(Object.create(SettingsController.prototype), {
+      calendarSyncActivity: { running: false, revision: 0, kind: null },
+      dispatch: vi.fn(),
+      loadGoogleAccounts: vi.fn().mockResolvedValue(undefined),
+      showGoogleAccountsStatus: status,
+    });
+    Object.defineProperty(context, 'syncElements', { get: () => elements });
+
+    await context.runSync();
+
+    expect(status).toHaveBeenCalledWith('Calendar update already in progress.');
+    expect(elements.syncError.classList.contains('hidden')).toBe(true);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2075,6 +2095,52 @@ describe('expired account sync feedback', () => {
     expect(el.syncError.classList.contains('hidden')).toBe(false);
     expect(el.syncError.textContent).toContain('Reconnect this account');
     expect(el.syncStatus.textContent).not.toBe('Sync complete');
+  });
+});
+
+describe('calendar refresh contention feedback', () => {
+  const staleLock = 'demo@example.com/example@group.calendar.google.com: auth error (re-auth required): Google account refresh is already in progress: File exists (os error 17)';
+
+  it('recognizes legacy lock contention from the raw route summary', () => {
+    expect(isCalendarSyncBusyError(staleLock)).toBe(true);
+  });
+
+  it('updates and restores the bottom sync control as activity starts and ends', () => {
+    const button = document.createElement('button');
+    button.innerHTML = '<i data-lucide="refresh-cw" aria-hidden="true"></i> Sync Now';
+    const status = document.createElement('p');
+    const context = Object.assign(Object.create(SettingsController.prototype), {
+      googleInitialPullResult: null,
+      calendarSyncActivity: { running: true, revision: 1, kind: 'manual' },
+    });
+    const root = document.createElement('section');
+    Object.defineProperties(context, {
+      element: { get: () => root },
+      hasGoogleAccountsStatusTarget: { get: () => true },
+      googleAccountsStatusTarget: { get: () => status },
+      hasSyncBtnTarget: { get: () => true },
+      syncBtnTarget: { get: () => button },
+    });
+
+    context.renderCalendarSyncActivity();
+    expect(button.textContent).toContain('Updating calendars');
+    expect(button.disabled).toBe(true);
+    expect(status.textContent).toContain('Updating calendars');
+
+    context.calendarSyncActivity = { running: false, revision: 2, kind: null };
+    context.renderCalendarSyncActivity();
+    expect(button.textContent).toContain('Sync Now');
+    expect(button.disabled).toBe(false);
+    expect(status.classList.contains('calendar-sync-status')).toBe(false);
+  });
+
+  it('deduplicates repeated stale-lock errors into one neutral summary without identifiers', () => {
+    const raw = [staleLock, staleLock.replace('example@group.calendar.google.com', 'other@group.calendar.google.com'), staleLock];
+    const messageFor = (SettingsController.prototype as any).calendarSyncMessage;
+    const messages = [...new Set(raw.map(error => messageFor.call({}, error)))];
+    expect(messages).toEqual(['Calendar update already in progress.']);
+    expect(messages.join(' ')).not.toContain('@');
+    expect(messages.join(' ')).not.toContain('File exists');
   });
 });
 

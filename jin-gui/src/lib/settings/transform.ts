@@ -216,6 +216,9 @@ export function formatSyncResult(dto: SyncSummary): SyncResultView {
  *   other            → the DTO message
  */
 export function formatSyncError(err: JinErrorDto): string {
+  if (isCalendarSyncBusyError(err)) {
+    return 'Calendar update already in progress.';
+  }
   if (err.code === 5) {
     return 'Connect Google first — use the Google Account section above to sign in.';
   }
@@ -223,6 +226,17 @@ export function formatSyncError(err: JinErrorDto): string {
     return 'Offline — local changes are queued and will sync automatically when reconnected.';
   }
   return err.message || `Sync failed (${err.kind})`;
+}
+
+/** Current native coordination errors and the former lock wording are not auth failures. */
+export function isCalendarSyncBusyError(error: unknown): boolean {
+  const message = typeof error === 'string'
+    ? error
+    : error && typeof error === 'object' ? (error as Partial<JinErrorDto>).message : undefined;
+  return (error as Partial<JinErrorDto> | null)?.kind === 'busy'
+    || message === 'calendar_sync_in_progress'
+    || message?.includes('Google calendar update already in progress') === true
+    || message?.includes('Google account refresh is already in progress') === true;
 }
 
 /**

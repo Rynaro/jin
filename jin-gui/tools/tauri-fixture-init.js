@@ -18,6 +18,14 @@
   }
 
   var NOW = '2026-07-01T10:00:00Z';
+  // `jin.fixture.calendarSyncActivity` can be `inbound`, `manual`, or
+  // `discovery` for deterministic busy-state visual QA. It contains no
+  // account or provider data, matching the native command contract.
+  function calendarSyncActivity() {
+    var kind = fixtureStorageGet('jin.fixture.calendarSyncActivity');
+    var running = kind === 'inbound' || kind === 'manual' || kind === 'discovery';
+    return { running: running, revision: running ? 1 : 0, kind: running ? kind : null };
+  }
   var FIXTURE_IMAGE_HASH = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
   var FIXTURE_IMAGE_BYTES = [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,8,215,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130];
   // Set localStorage.jin.fixture.firstRun = 'true' and reload to exercise the
@@ -1559,6 +1567,7 @@
         return Promise.resolve(clone(matchingEvents));
       }
       if (cmd === 'calendar_range_projection') return Promise.resolve(clone(fixtureCalendarProjection(options.input)));
+      if (cmd === 'calendar_sync_activity') return Promise.resolve(calendarSyncActivity());
       if (cmd === 'event_temporal_preview') return Promise.resolve(clone(fixtureEventTemporalPreview(options.input)));
       if (cmd === 'set_timezones') {
         fixtures.app_config.display_tz = String(options.displayTz || 'UTC');

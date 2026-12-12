@@ -33,11 +33,11 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
   listEvents, createEvent, createRoutedEvent, deleteEvent, syncCalendarEvent,
   listGoogleAccounts, listTasks, newOperationId,
-  calendarRangeProjection, getEventDetailById, editEventDelta, editRoutedEventDelta, appConfig,
+  calendarRangeProjection, getEventDetailById, editEventDelta, editRoutedEventDelta, appConfig, calendarSyncActivity,
 } from '../invoke';
 import { isJinErrorDto } from '../types/error';
 import type {
-  AppConfigDto, CalendarRangeEntryDto, CalendarRangeProjectionDto, EventDetailDto, EventDto, GoogleAccountDto, TaskDto,
+  AppConfigDto, CalendarRangeEntryDto, CalendarRangeProjectionDto, CalendarSyncActivityDto, EventDetailDto, EventDto, GoogleAccountDto, TaskDto,
 } from '../types/dto';
 import { initIcons } from '../lib/icons';
 import { beginMovementSelection } from '../lib/ui/movement';
@@ -218,6 +218,9 @@ export default class CalendarViewController extends Controller {
   /** Bumps whenever Settings receives newer Google calendar discovery. */
   private filterAccountsRevision = 0;
   private googleInitialPullUnlisten: UnlistenFn | null = null;
+  private calendarSyncActivityUnlisten: UnlistenFn | null = null;
+  private calendarSyncActivitySubscriptionGeneration = 0;
+  private calendarSyncActivity: CalendarSyncActivityDto = { running: false, revision: 0, kind: null };
   private calendarWatchUnlisten: UnlistenFn | null = null;
   private googleInitialPullSubscriptionGeneration = 0;
   private initialPullRefreshQueued = false;
@@ -275,6 +278,7 @@ export default class CalendarViewController extends Controller {
     void this.initializeCalendar();
     void this.subscribeToGoogleInitialPulls();
     void this.subscribeToCalendarWatch();
+    void this.subscribeToCalendarSyncActivity();
   }
 
   disconnect(): void {
@@ -292,6 +296,9 @@ export default class CalendarViewController extends Controller {
     this.googleInitialPullUnlisten = null;
     this.calendarWatchUnlisten?.();
     this.calendarWatchUnlisten = null;
+    this.calendarSyncActivityUnlisten?.();
+    this.calendarSyncActivityUnlisten = null;
+    this.calendarSyncActivitySubscriptionGeneration += 1;
     this.initialPullRefreshQueued = false;
     this.calendarLoadQueued = false;
     this.workspaceObserver?.disconnect();
@@ -409,6 +416,43 @@ export default class CalendarViewController extends Controller {
       return;
     }
     this.calendarWatchUnlisten = unlisten;
+  }
+
+  /** Native snapshot plus events keep the Calendar header truthful across route changes. */
+  private async subscribeToCalendarSyncActivity(): Promise<void> {
+    const generation = ++this.calendarSyncActivitySubscriptionGeneration;
+    let unlisten: UnlistenFn | null = null;
+    try {
+      unlisten = await listen<CalendarSyncActivityDto>('jin:calendar-sync-activity', ({ payload }) => {
+        this.applyCalendarSyncActivity(payload);
+      });
+    } catch {
+      // The web fixture can provide a snapshot without an event bridge.
+    }
+    if (!this.connected || generation !== this.calendarSyncActivitySubscriptionGeneration) {
+      unlisten?.();
+      return;
+    }
+    this.calendarSyncActivityUnlisten = unlisten;
+    try {
+      this.applyCalendarSyncActivity(await calendarSyncActivity());
+    } catch {
+      // Native-only state. The fixture intentionally omits this command.
+    }
+  }
+
+  private applyCalendarSyncActivity(activity: CalendarSyncActivityDto): void {
+    if (!activity || typeof activity.running !== 'boolean' || !Number.isFinite(activity.revision)
+      || ![null, 'inbound', 'manual', 'discovery'].includes(activity.kind)) return;
+    if (activity.revision < this.calendarSyncActivity.revision) return;
+    const changed = activity.revision !== this.calendarSyncActivity.revision
+      || activity.running !== this.calendarSyncActivity.running;
+    this.calendarSyncActivity = activity;
+    if (!changed || !this.connected) return;
+    this.element.setAttribute('aria-busy', String(activity.running));
+    this.element.querySelectorAll<HTMLElement>('.calendar-sync-indicator').forEach(indicator => {
+      this.renderCalendarSyncIndicator(indicator);
+    });
   }
 
   private queueInitialPullRefresh(): void {
@@ -1340,12 +1384,39 @@ export default class CalendarViewController extends Controller {
     identity.append(monthYearLabel);
     const zones = this.createTimezoneSummary();
     if (zones) identity.append(zones);
+    identity.append(this.createCalendarSyncIndicator());
     leading.append(identity);
     viewControls.append(this.createViewSwitch());
     controls.append(dragRegion, leading, viewControls, navContainer);
     if (this.addButton) controls.appendChild(this.addButton);
     header.append(controls);
     return header;
+  }
+
+  private createCalendarSyncIndicator(): HTMLElement {
+    const indicator = document.createElement('span');
+    indicator.className = 'calendar-sync-indicator';
+    indicator.setAttribute('role', 'status');
+    indicator.setAttribute('aria-live', 'polite');
+    this.renderCalendarSyncIndicator(indicator);
+    return indicator;
+  }
+
+  private renderCalendarSyncIndicator(indicator: HTMLElement): void {
+    const busy = this.calendarSyncActivity.running;
+    indicator.classList.toggle('hidden', !busy);
+    indicator.setAttribute('aria-busy', String(busy));
+    if (!busy) {
+      indicator.replaceChildren();
+      return;
+    }
+    const icon = document.createElement('i');
+    icon.dataset.lucide = 'loader';
+    icon.setAttribute('aria-hidden', 'true');
+    const copy = document.createElement('span');
+    copy.textContent = eventMessage('calendarUpdating', resolveEventLocale());
+    indicator.replaceChildren(icon, copy);
+    initIcons();
   }
 
   private displayTimezone(): string | undefined {

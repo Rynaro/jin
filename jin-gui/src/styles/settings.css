@@ -737,6 +737,27 @@
   padding-block: var(--space-1);
 }
 
+/* Shared native refresh status. It is text-first so reduced-motion users get the same state. */
+.calendar-sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--label-secondary);
+}
+
+.calendar-sync-status svg,
+.calendar-sync-button svg {
+  inline-size: 0.9rem;
+  block-size: 0.9rem;
+  color: var(--accent);
+  animation: jin-calendar-sync-spin 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-sync-status svg,
+  .calendar-sync-button svg { animation: none; }
+}
+
 /* ── Sync summary grid ───────────────────────────────────────────────────── */
 
 .sync-summary {

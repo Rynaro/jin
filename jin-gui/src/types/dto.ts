@@ -775,6 +775,13 @@ export interface SyncSummary {
   errors: string[];
 }
 
+/** Shared native calendar-refresh lifecycle state. It never contains provider or account details. */
+export interface CalendarSyncActivityDto {
+  running: boolean;
+  revision: number;
+  kind: 'inbound' | 'manual' | 'discovery' | null;
+}
+
 /** Mirrors jin-gui/src-tauri/src/commands/export.rs ExportResultDto */
 export interface ExportResultDto {
   dest: string;
