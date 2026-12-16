@@ -67,6 +67,13 @@ def preserve_mcp_tools(path: Path, base_tools: list[str]) -> None:
         source = source[:match.start()] + replacement + source[match.end():]
     path.write_text(source)
 
-preserve_mcp_tools(Path(".claude/agents/forge.md"), ["Read"])
-preserve_mcp_tools(Path(".claude/agents/idg.md"), ["Read", "Edit", "Write"])
+for names, tools in [(("ignis", "forge"), ["Read"]), (("orran", "idg"), ["Read", "Edit", "Write"])]:
+    paths = [Path(f".claude/agents/{name}.md") for name in names]
+    if not any(path.is_file() for path in paths):
+        raise FileNotFoundError(f"Missing managed adapter for {names[0]}")
+    for path in paths:
+        if path.is_file():
+            if path.is_symlink() or "generated_by: eidolons" not in path.read_text().splitlines():
+                raise ValueError(f"Unmanaged adapter {path}")
+            preserve_mcp_tools(path, tools)
 PY
