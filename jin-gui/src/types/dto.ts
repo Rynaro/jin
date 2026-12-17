@@ -809,6 +809,105 @@ export interface WorkspaceStatusDto {
   message: string | null;
 }
 
+export type DatabaseStoreId = 'index' | 'notificationCenter' | 'reminderState' | 'syncState';
+export type DatabaseCheckState = 'notChecked' | 'ok' | 'attention' | 'unavailable';
+export type DatabaseRepairKind = 'none' | 'rebuildIndex' | 'repairNotificationCenter';
+
+export interface DatabaseBytesDto {
+  main: number;
+  wal: number;
+  shm: number;
+  total: number;
+}
+
+export interface DatabaseCheckDto {
+  state: DatabaseCheckState;
+  checkedAt: string | null;
+  integrityIssueCount: number | null;
+  foreignKeyIssueCount: number | null;
+  message: string | null;
+}
+
+export interface DatabaseStatisticDto {
+  id: string;
+  value: number;
+}
+
+export interface DatabaseRepairAvailabilityDto {
+  kind: DatabaseRepairKind;
+  canPrepareRepair: boolean;
+  reason: string | null;
+  duplicateDiagnostics: number;
+  confirmationId: string | null;
+  pendingRecovery?: boolean;
+  queuedResponseCount?: number;
+  recurrence?: {
+    state: 'none' | 'returned' | 'unavailable';
+    repairedAt?: string | null;
+    detectedAt?: string | null;
+  };
+}
+
+export interface NotificationCenterRepairResultDto {
+  repaired: boolean;
+  duplicateDiagnosticsRemoved: number;
+  /** Sanitized recovery label, never a filesystem path. */
+  backupLocation: string | null;
+  backupCreatedAt: string | null;
+  validation: {
+    integrityOk: boolean;
+    foreignKeyViolations: number;
+  };
+  queuedResponsesPreserved?: number;
+  recurrenceReceiptRecorded?: boolean;
+}
+
+export interface PortableMigrationPreviewDto {
+  sourceMode: 'legacy' | 'portable';
+  canPrepareMigration: boolean;
+  reason: string | null;
+  canonical: Record<'notes' | 'tasks' | 'events' | 'lists' | 'tags' | 'collections' | 'attachments' | 'files', number>;
+  excludedOperational: string[];
+  sourcePreserved: boolean;
+  credentialsNeedReconnect: boolean;
+  externalSyncPauseRequired: boolean;
+  confirmationId: string | null;
+  /** Sanitized label only, never a filesystem path. */
+  destinationLabel: string;
+}
+
+export interface PortableMigrationResultDto {
+  migrated: boolean;
+  restartRequired: boolean;
+  canonicalFiles: number;
+  credentialsNeedReconnect: boolean;
+  completedAt: string;
+}
+
+export interface DatabaseIndexRebuildResultDto {
+  rebuilt: boolean;
+  backupCreated: boolean;
+  completedAt: string;
+}
+
+export interface DatabaseStoreHealthDto {
+  id: DatabaseStoreId;
+  label: string;
+  layer: 'derived' | 'operational';
+  runtimeScope: 'local' | 'workspace';
+  presence: 'present' | 'missing' | 'unavailable';
+  bytes: DatabaseBytesDto;
+  check: DatabaseCheckDto;
+  statistics: DatabaseStatisticDto[];
+  repair: DatabaseRepairAvailabilityDto;
+}
+
+export interface DatabaseHealthReportDto {
+  scannedAt: string;
+  storageMode: 'legacy' | 'portable';
+  stores: DatabaseStoreHealthDto[];
+}
+
 /** Mirrors jin-gui/src-tauri/src/commands/export.rs AppConfigDto */
 export interface AppConfigDto {
   root_path: string;

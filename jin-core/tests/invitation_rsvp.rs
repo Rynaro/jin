@@ -178,6 +178,32 @@ impl Fixture {
         )
         .unwrap();
     }
+
+    fn replace_mapping_etag(&self, etag: &str) {
+        let event = jin_core::store::fs::read_event(
+            &jin_core::store::fs::find_event_path(&self.config.events_dir(), &self.event_id)
+                .unwrap(),
+        )
+        .unwrap();
+        let sync = state::open_sync_db(&self.config.sync_dir()).unwrap();
+        state::upsert_scoped_entry(
+            &sync,
+            &ScopedEventSyncEntry {
+                destination: SyncDestination::google(
+                    self.target.account_id.as_str().to_string(),
+                    self.target.calendar_id.clone(),
+                ),
+                jin_id: self.event_id.clone(),
+                recurrence_key: MASTER_RECURRENCE_KEY.to_string(),
+                google_event_id: Some(self.google_event_id.clone()),
+                ical_uid: event.frontmatter.ical_uid.clone(),
+                etag: Some(etag.to_string()),
+                google_updated: Some(now().to_rfc3339()),
+                last_synced_at: Some(now().to_rfc3339()),
+            },
+        )
+        .unwrap();
+    }
 }
 
 fn invitation_resource(
@@ -501,6 +527,110 @@ mod event_mutation {
         assert_eq!(operation.google_event_id.as_deref(), Some("google-event-1"));
         assert_eq!(operation.recurrence_key, MASTER_RECURRENCE_KEY);
         assert_eq!(operation.base_etag.as_deref(), Some("etag-1"));
+    }
+
+    #[test]
+    fn stale_rsvp_reconciles_before_reservation_and_requires_a_fresh_choice() {
+        let fixture = setup_invitation("needsAction", false, 1, None);
+        fixture.replace_mapping_etag("etag-2");
+
+        let mut center = fixture.center();
+        let error = center
+            .respond_to_invitation(
+                fixture.tmp.path(),
+                &fixture.request("stale-projection", InvitationResponse::Allow),
+                now(),
+            )
+            .unwrap_err();
+        assert_eq!(error.code, "stale_item");
+        let refreshed = error.item.unwrap();
+        let NotificationPayload::CalendarInvitation(payload) = &refreshed.payload else {
+            panic!("expected a calendar invitation");
+        };
+        assert_eq!(refreshed.source_revision, "etag-2");
+        assert_eq!(payload.etag, "etag-2");
+        assert_eq!(refreshed.version, fixture.item_version + 1);
+        assert!(payload.capabilities.can_respond);
+        assert!(center.action_attempt("stale-projection").unwrap().is_none());
+        let sync = state::open_sync_db(&fixture.config.sync_dir()).unwrap();
+        assert!(state::get_outbox_operation(&sync, "stale-projection")
+            .unwrap()
+            .is_none());
+
+        center
+            .respond_to_invitation(
+                fixture.tmp.path(),
+                &RespondInvitationRequest {
+                    item_id: refreshed.id.clone(),
+                    expected_item_version: refreshed.version,
+                    operation_id: "fresh-projection".to_string(),
+                    response: InvitationResponse::Allow,
+                    recurrence_scope: None,
+                },
+                now(),
+            )
+            .unwrap();
+        let operation = state::get_outbox_operation(&sync, "fresh-projection")
+            .unwrap()
+            .unwrap();
+        assert_eq!(operation.base_etag.as_deref(), Some("etag-2"));
+        assert!(center.action_attempt("fresh-projection").unwrap().is_some());
+    }
+
+    #[test]
+    fn detail_refresh_reconciles_the_matching_invitation_projection() {
+        let fixture = setup_invitation("needsAction", false, 1, None);
+        let original = fixture.center().get_item(&fixture.item_id).unwrap();
+        let NotificationPayload::CalendarInvitation(mut unrelated_payload) = original.payload
+        else {
+            panic!("expected a calendar invitation");
+        };
+        unrelated_payload.canonical_event_id = "unrelated-event".to_string();
+        unrelated_payload.google_event_id = "unrelated-google-event".to_string();
+        unrelated_payload.etag = "unrelated-etag".to_string();
+        let unrelated = fixture
+            .center()
+            .upsert_source(
+                &NotificationSource {
+                    source_key: format!(
+                        "google/{}/{}/unrelated-google-event/master",
+                        fixture.target.account_id, fixture.target.calendar_id
+                    ),
+                    source_revision: "unrelated-etag".to_string(),
+                    request_native_signal: false,
+                    new_response_cycle: false,
+                    payload: NotificationPayload::CalendarInvitation(unrelated_payload),
+                },
+                now(),
+            )
+            .unwrap()
+            .unwrap();
+        let http = MockHttpClient::new(vec![response(
+            200,
+            invitation_resource("google-event-1", "etag-2", "needsAction", false, 1, None),
+        )]);
+
+        jin_core::ops::google_accounts::refresh_event_details(
+            fixture.tmp.path(),
+            &fixture.event_id,
+            &fixture.target.account_id,
+            &fixture.target.calendar_id,
+            "access",
+            &http,
+        )
+        .unwrap();
+
+        let item = fixture.center().get_item(&fixture.item_id).unwrap();
+        let NotificationPayload::CalendarInvitation(payload) = item.payload else {
+            panic!("expected a calendar invitation");
+        };
+        assert_eq!(item.source_revision, "etag-2");
+        assert_eq!(payload.etag, "etag-2");
+        assert_eq!(item.version, fixture.item_version + 1);
+        assert_eq!(
+            fixture.center().get_item(&unrelated.id).unwrap().status,
+            NotificationStatus::Active
+        );
     }
 
     #[test]

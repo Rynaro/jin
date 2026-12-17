@@ -180,6 +180,170 @@ fn collect_manifest(
     })
 }
 
+/// Inspect the portable, canonical part of a vault without creating an export.
+///
+/// This intentionally follows the same selection rules as [`export`] while
+/// excluding the device-local sync audit. Callers can use its manifest as a
+/// stable fingerprint for a proposed portable copy without ever creating a
+/// staging directory inside the vault.
+pub fn canonical_inventory(root: &Path) -> Result<(ExportManifest, ExportSummary)> {
+    validate_export_identities(root)?;
+
+    fn reject_symlinks(path: &Path) -> Result<()> {
+        if !path.exists() {
+            return Ok(());
+        }
+        let metadata = std::fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(JinError::Integrity(format!(
+                "canonical inventory refuses symlink: {}",
+                path.display()
+            )));
+        }
+        if metadata.is_dir() {
+            for entry in std::fs::read_dir(path)? {
+                reject_symlinks(&entry?.path())?;
+            }
+        }
+        Ok(())
+    }
+
+    // The existing export traversal deliberately skips unrelated files. Scan
+    // only the portable roots it can include, so a preview never follows a
+    // symlink even if a provider placed one beside canonical content.
+    for relative in [
+        "notes",
+        "tasks",
+        "events",
+        "lists",
+        "tags",
+        "collections",
+        ".jin/assets",
+    ] {
+        reject_symlinks(&root.join(relative))?;
+    }
+
+    let mut files = Vec::new();
+    let mut manifest_files = Vec::new();
+    let mut notes = 0;
+    let mut tasks = 0;
+    let mut events = 0;
+    let mut lists = 0;
+    let mut tags = 0;
+    let mut collections = 0;
+    let mut directories = Vec::new();
+
+    let mut include = |source: PathBuf, relative: String| -> Result<()> {
+        let bytes = read_regular_file(&source)?;
+        manifest_files.push(ExportFile {
+            path: relative.clone(),
+            sha256: digest(&bytes),
+            size: bytes.len() as u64,
+        });
+        files.push(relative);
+        Ok(())
+    };
+
+    let notes_src = root.join("notes");
+    if notes_src.exists() {
+        for folder in fs::list_note_folders(&notes_src)? {
+            if !folder.is_empty() {
+                directories.push(format!("notes/{folder}"));
+            }
+        }
+        for source in fs::list_note_paths(&notes_src)? {
+            let relative = source
+                .strip_prefix(root)
+                .map_err(|_| JinError::Integrity("note escaped vault root".to_string()))?;
+            let relative = relative_string(relative);
+            include(source, relative)?;
+            notes += 1;
+        }
+    }
+
+    for (directory, count) in [
+        ("tasks", &mut tasks),
+        ("events", &mut events),
+        ("lists", &mut lists),
+        ("tags", &mut tags),
+    ] {
+        let source_dir = root.join(directory);
+        if !source_dir.exists() {
+            continue;
+        }
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(&source_dir)? {
+            let path = entry?.path();
+            if path.extension().and_then(|extension| extension.to_str()) == Some("md") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        for source in paths {
+            let relative = source.strip_prefix(root).expect("source under root");
+            let relative = relative_string(relative);
+            include(source, relative)?;
+            *count += 1;
+        }
+    }
+
+    let collections_src = root.join("collections");
+    if collections_src.exists() {
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(&collections_src)? {
+            let path = entry?.path();
+            if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        for source in paths {
+            let relative = source.strip_prefix(root).expect("source under root");
+            let relative = relative_string(relative);
+            include(source, relative)?;
+            collections += 1;
+        }
+    }
+
+    let asset_manifest = assets::load_manifest(root)?;
+    let mut attachments = 0;
+    if !asset_manifest.assets.is_empty() {
+        include(
+            root.join(".jin/assets/manifest.json"),
+            ".jin/assets/manifest.json".to_string(),
+        )?;
+        for hash in asset_manifest.assets.keys() {
+            let _ = assets::get_attachment(root, hash)?;
+            let relative = format!(".jin/assets/sha256/{hash}");
+            include(root.join(&relative), relative)?;
+            attachments += 1;
+        }
+    }
+
+    files.sort();
+    manifest_files.sort_by(|a, b| a.path.cmp(&b.path));
+    directories.sort();
+    directories.dedup();
+    Ok((
+        ExportManifest {
+            format_version: EXPORT_MANIFEST_VERSION,
+            files: manifest_files,
+            directories,
+        },
+        ExportSummary {
+            notes,
+            tasks,
+            events,
+            lists,
+            tags,
+            attachments,
+            collections,
+            audit_included: false,
+            files,
+        },
+    ))
+}
+
 fn safe_export_path(relative: &str) -> Result<PathBuf> {
     let path = Path::new(relative);
     if path.is_absolute()
@@ -1139,6 +1303,50 @@ mod tests {
             .path();
         std::fs::write(note, "tampered").unwrap();
         assert!(verify_export(exported.path()).is_err());
+    }
+
+    #[test]
+    fn canonical_inventory_matches_export_without_device_local_audit_and_preserves_empty_folders() {
+        let root = TempDir::new().unwrap();
+        let exported = TempDir::new().unwrap();
+        let attachment_source = TempDir::new().unwrap();
+        ops::init(root.path()).unwrap();
+        create_note(
+            &root.path().join("notes"),
+            CreateNoteParams {
+                title: "Portable".to_string(),
+                body: "body".to_string(),
+                tags: vec![],
+                folder: "Work/Current".to_string(),
+            },
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.path().join("notes/Empty/Nested")).unwrap();
+        let clip = attachment_source.path().join("clip.webm");
+        std::fs::write(&clip, b"video bytes").unwrap();
+        import_attachment(root.path(), &clip).unwrap();
+        let audit = Config::load(root.path())
+            .unwrap()
+            .sync_dir()
+            .join("audit.jsonl");
+        fs::atomic_write(&audit, b"device local audit\n").unwrap();
+
+        let before = tree_fingerprint(root.path());
+        let (inventory, summary) = canonical_inventory(root.path()).unwrap();
+        assert_eq!(tree_fingerprint(root.path()), before);
+        assert!(!summary.audit_included);
+        assert!(!summary.files.iter().any(|file| file.contains("audit")));
+        assert!(inventory
+            .directories
+            .contains(&"notes/Empty/Nested".to_string()));
+
+        export(root.path(), exported.path(), false).unwrap();
+        let mut exported_manifest = verify_export(exported.path()).unwrap();
+        exported_manifest
+            .files
+            .retain(|file| file.path != ".jin/sync/audit.jsonl");
+        assert_eq!(inventory.files, exported_manifest.files);
+        assert_eq!(inventory.directories, exported_manifest.directories);
     }
 
     #[test]

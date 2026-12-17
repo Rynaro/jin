@@ -38,7 +38,7 @@ const SQLITE_BUSY_TIMEOUT: StdDuration = StdDuration::from_secs(5);
 
 static INITIALIZATION_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>> = OnceLock::new();
 
-const SCHEMA: &str = r#"
+pub(crate) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS notification_center_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -1653,9 +1653,20 @@ impl NotificationCenter {
         }
         let service = crate::ops::event_mutation::EventMutationService::new(root)
             .map_err(NotificationCommandError::from_jin)?;
-        service
-            .validate_invitation_response(&mutation_request)
-            .map_err(|error| invitation_mutation_error(error, item.clone()))?;
+        if let Err(error) = service.validate_invitation_response(&mutation_request) {
+            if matches!(
+                &error,
+                JinError::OperationConflict { reason, .. } if reason == "stale_item"
+            ) {
+                reconcile_calendar_invitation(root, &payload.canonical_event_id, now)
+                    .map_err(NotificationCommandError::from_jin)?;
+                let refreshed = self
+                    .get_item(&request.item_id)
+                    .map_err(NotificationCommandError::from_jin)?;
+                return Err(NotificationCommandError::stale(refreshed));
+            }
+            return Err(invitation_mutation_error(error, item.clone()));
+        }
         self.prepare_action_attempt(&intent, now)?;
         if let Err(error) = service.respond_to_invitation(mutation_request) {
             let code = invitation_error_code(&error).to_string();
@@ -2851,6 +2862,29 @@ pub fn reconcile_calendar_invitations(
     now: DateTime<Utc>,
 ) -> Result<InvitationReconcileReport> {
     let config = crate::Config::load(root)?;
+    let paths = crate::store::fs::list_event_paths(&config.events_dir())?;
+    reconcile_calendar_invitation_paths(config, paths, now, true)
+}
+
+/// Rebuild one invitation projection after a provider detail refresh or a
+/// pre-reservation stale-revision conflict. This intentionally leaves unrelated
+/// invitations and their diagnostics untouched.
+pub(crate) fn reconcile_calendar_invitation(
+    root: &Path,
+    event_id: &str,
+    now: DateTime<Utc>,
+) -> Result<InvitationReconcileReport> {
+    let config = crate::Config::load(root)?;
+    let path = crate::store::fs::find_event_path(&config.events_dir(), event_id)?;
+    reconcile_calendar_invitation_paths(config, vec![path], now, false)
+}
+
+fn reconcile_calendar_invitation_paths(
+    config: crate::Config,
+    paths: Vec<std::path::PathBuf>,
+    now: DateTime<Utc>,
+    reconcile_missing_sources: bool,
+) -> Result<InvitationReconcileReport> {
     let sync = crate::sync::state::open_sync_db(&config.sync_dir())?;
     let mut center = NotificationCenter::open(&config.notification_center_path())?;
     let mut report = InvitationReconcileReport::default();
@@ -2859,7 +2893,7 @@ pub fn reconcile_calendar_invitations(
     let mut incomplete_sources = std::collections::HashSet::new();
     let mut incomplete_accounts = std::collections::HashSet::new();
 
-    for path in crate::store::fs::list_event_paths(&config.events_dir())? {
+    for path in paths {
         report.scanned += 1;
         let path_fallback_key = format!(
             "canonical/{}",
@@ -3366,6 +3400,9 @@ pub fn reconcile_calendar_invitations(
         }
     }
 
+    if !reconcile_missing_sources {
+        return Ok(report);
+    }
     for item in all_items(&center.conn)? {
         let NotificationPayload::CalendarInvitation(payload) = &item.payload else {
             continue;

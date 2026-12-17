@@ -4,6 +4,7 @@ export const SETTINGS_PANES = [
   'calendars',
   'notifications',
   'data-storage',
+  'database-health',
 ] as const;
 
 export type SettingsPaneKey = typeof SETTINGS_PANES[number];

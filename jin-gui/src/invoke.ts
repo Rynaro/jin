@@ -71,6 +71,11 @@ import type {
   TaskDto,
   TestNotificationResultDto,
   WorkspaceStatusDto,
+  DatabaseHealthReportDto,
+  DatabaseIndexRebuildResultDto,
+  NotificationCenterRepairResultDto,
+  PortableMigrationPreviewDto,
+  PortableMigrationResultDto,
   FirstRunStateDto,
   LaunchStateDto,
 } from './types/dto';
@@ -1054,6 +1059,41 @@ export function workspaceStatus(): Promise<WorkspaceStatusDto> {
 /** Rebuild the local search/index projection after a clean workspace check. */
 export function refreshWorkspaceProjection(): Promise<WorkspaceStatusDto> {
   return invoke<WorkspaceStatusDto>('refresh_workspace_projection', {});
+}
+
+/** Quick local-only inventory. It never creates a database or changes a file. */
+export function databaseHealth(): Promise<DatabaseHealthReportDto> {
+  return invoke<DatabaseHealthReportDto>('database_health', {});
+}
+
+/** Full opt-in integrity and foreign-key checks for each local database. */
+export function checkDatabaseHealth(): Promise<DatabaseHealthReportDto> {
+  return invoke<DatabaseHealthReportDto>('check_database_health', {});
+}
+
+/** Applies a previously diagnosed, single-use notification-center repair. */
+export function repairNotificationCenter(confirmationId: string): Promise<NotificationCenterRepairResultDto> {
+  return invoke<NotificationCenterRepairResultDto>('repair_notification_center', { confirmationId });
+}
+
+/** Rebuilds only Jin's disposable derived search index. */
+export function rebuildDatabaseIndex(): Promise<DatabaseIndexRebuildResultDto> {
+  return invoke<DatabaseIndexRebuildResultDto>('rebuild_database_index', {});
+}
+
+/** Previews a local-only copy from legacy workspace storage; it changes nothing. */
+export function previewPortableMigration(destination: string): Promise<PortableMigrationPreviewDto> {
+  return invoke<PortableMigrationPreviewDto>('preview_portable_migration', { destination });
+}
+
+/** Copies only canonical workspace data into an explicitly selected empty folder. */
+export function migrateToPortableWorkspace(destination: string, confirmationId: string): Promise<PortableMigrationResultDto> {
+  return invoke<PortableMigrationResultDto>('migrate_to_portable_workspace', { destination, confirmationId });
+}
+
+/** Revalidates a completed portable copy immediately before selecting it on restart. */
+export function switchVerifiedPortableWorkspace(path: string): Promise<void> {
+  return invoke<void>('switch_verified_portable_workspace', { path });
 }
 
 export function openWorkspaceFolder(): Promise<void> {

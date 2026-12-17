@@ -30,6 +30,7 @@ pub mod link;
 pub mod link_preview;
 pub mod linked_creation;
 pub mod lists;
+pub mod migration_switch;
 pub mod notes;
 pub mod notification_center;
 pub mod promote;

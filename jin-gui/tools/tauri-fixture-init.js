@@ -91,6 +91,56 @@
       message: attention ? 'Jin found two files with the same identity. Both versions are preserved. Review the listed files in your workspace, then check again.' : null
     };
   }
+  // Database health fixtures keep all data synthetic. Set
+  // jin.fixture.databaseHealthScenario to healthy, damaged, index, unsupported, disabled, repaired,
+  // reintroduced, blocked, migration-ready, migration-blocked, migration-fail, or error
+  // to exercise the Settings recovery UI without touching a vault.
+  function databaseHealth(deep) {
+    var scenario = fixtureStorageGet('jin.fixture.databaseHealthScenario') || 'healthy';
+    if (scenario === 'error') {
+      throw { code: 1, kind: 'other', message: 'Fixture database inventory is unavailable.', retriable: true };
+    }
+    var notificationAlreadyRepaired = fixtureStorageGet('jin.fixture.databaseHealthRepaired') === 'true';
+    var notificationDamaged = deep && (scenario === 'damaged' || scenario === 'reintroduced' || scenario === 'blocked') && !notificationAlreadyRepaired;
+    var indexDamaged = deep && scenario === 'index' && fixtureStorageGet('jin.fixture.databaseHealthRepaired') !== 'true';
+    var unsupported = deep && scenario === 'unsupported';
+    var disabled = scenario === 'disabled';
+    var repaired = scenario === 'repaired';
+    var checkedAt = deep ? '2026-07-01T10:05:00Z' : null;
+    return {
+      scannedAt: deep ? '2026-07-01T10:05:00Z' : '2026-07-01T10:00:00Z',
+      storageMode: (disabled || scenario === 'damaged' || scenario === 'reintroduced' || scenario === 'blocked' || scenario === 'index' || scenario === 'unsupported' || scenario.indexOf('migration-') === 0) ? 'legacy' : 'portable',
+      stores: [
+        {
+          id: 'index', label: 'Search index', layer: 'derived', runtimeScope: 'local', presence: 'present',
+          bytes: { main: 2097152, wal: 65536, shm: 32768, total: 2195456 },
+          check: { state: indexDamaged ? 'attention' : (deep ? 'ok' : 'notChecked'), checkedAt: checkedAt, integrityIssueCount: deep ? (indexDamaged ? 1 : 0) : null, foreignKeyIssueCount: deep ? 0 : null, message: null },
+          statistics: [{ id: 'pageCount', value: 512 }, { id: 'pageSizeBytes', value: 4096 }, { id: 'notes', value: 14 }, { id: 'tasks', value: 8 }, { id: 'events', value: 3 }],
+          repair: { kind: indexDamaged ? 'rebuildIndex' : 'none', canPrepareRepair: indexDamaged, reason: null, duplicateDiagnostics: 0, confirmationId: null, pendingRecovery: false, queuedResponseCount: 0, recurrence: { state: 'none' } }
+        },
+        {
+          id: 'notificationCenter', label: 'Notification center', layer: 'operational', runtimeScope: 'local', presence: 'present',
+          bytes: { main: 262144, wal: 0, shm: 0, total: 262144 },
+          check: { state: (notificationDamaged || unsupported) ? 'attention' : (deep ? 'ok' : 'notChecked'), checkedAt: checkedAt, integrityIssueCount: deep ? ((notificationDamaged || unsupported) ? 1 : 0) : null, foreignKeyIssueCount: deep ? 0 : null, message: unsupported ? 'SELECT private_path FROM sqlite_schema' : null },
+          statistics: notificationDamaged ? (scenario === 'reintroduced' ? [{ id: 'pendingNotificationActions', value: 1 }] : []) : [{ id: 'activeNotifications', value: 2 }, { id: 'pendingNotificationActions', value: scenario === 'reintroduced' ? 1 : 0 }],
+          repair: { kind: notificationDamaged ? 'repairNotificationCenter' : 'none', canPrepareRepair: notificationDamaged && scenario !== 'blocked', reason: unsupported || scenario === 'blocked' ? '/private/vault is locked' : null, duplicateDiagnostics: notificationDamaged ? 2 : 0, confirmationId: notificationDamaged && scenario !== 'blocked' ? 'fixture-notification-repair' : null, pendingRecovery: scenario === 'reintroduced' && !notificationAlreadyRepaired, queuedResponseCount: scenario === 'reintroduced' && !notificationAlreadyRepaired ? 1 : 0, recurrence: (scenario === 'reintroduced' && !notificationAlreadyRepaired) || scenario === 'blocked' ? { state: 'returned', repairedAt: '2026-07-01T09:00:00Z', detectedAt: '2026-07-01T10:05:00Z' } : { state: 'none' } }
+        },
+        {
+          id: 'reminderState', label: 'Reminder state', layer: 'operational', runtimeScope: 'local', presence: disabled ? 'unavailable' : 'present',
+          bytes: { main: disabled ? 0 : 131072, wal: 0, shm: 0, total: disabled ? 0 : 131072 },
+          check: { state: disabled ? 'unavailable' : (deep ? 'ok' : 'notChecked'), checkedAt: disabled ? null : checkedAt, integrityIssueCount: null, foreignKeyIssueCount: null, message: null },
+          statistics: disabled ? [] : [{ id: 'scheduledReminders', value: 4 }],
+          repair: { kind: 'none', canPrepareRepair: false, reason: null, duplicateDiagnostics: 0, confirmationId: null, pendingRecovery: false, queuedResponseCount: 0, recurrence: { state: 'none' } }
+        },
+        {
+          id: 'syncState', label: 'Calendar sync state', layer: 'operational', runtimeScope: 'workspace', presence: scenario === 'reintroduced' ? 'present' : 'missing',
+          bytes: { main: scenario === 'reintroduced' ? 32768 : 0, wal: 0, shm: 0, total: scenario === 'reintroduced' ? 32768 : 0 },
+          check: { state: scenario === 'reintroduced' && deep ? 'ok' : 'notChecked', checkedAt: scenario === 'reintroduced' ? checkedAt : null, integrityIssueCount: null, foreignKeyIssueCount: null, message: null },
+          statistics: scenario === 'reintroduced' ? [{ id: 'pendingCalendarOperations', value: 1 }] : [], repair: { kind: 'none', canPrepareRepair: false, reason: null, duplicateDiagnostics: 0, confirmationId: null, pendingRecovery: false, queuedResponseCount: 0, recurrence: { state: 'none' } }
+        }
+      ]
+    };
+  }
   var lists = [
     { id: 'inbox', name: 'Inbox', color: 'accent', icon: 'inbox', position: 'V', parent_id: null, view: 'list', sort_mode: 'manual', workflow_kind: 'checklist', columns: [], initial_column_id: null, is_default: true, task_count: 4, sections: [] },
     { id: 'work', name: 'Work', color: 'blue', icon: 'briefcase', position: 'W', parent_id: null, view: 'list', sort_mode: 'manual', workflow_kind: null, columns: [], initial_column_id: null, is_default: false, task_count: 3, sections: [
@@ -881,6 +931,15 @@
         fixtureStorageSet('jin.fixture.firstRunState', JSON.stringify({ schema_version: 1, status: 'completed', step: 'review', selected_root: String(options.path || '/Users/fixture/Jin') }));
         return Promise.resolve();
       }
+      if (cmd === 'switch_verified_portable_workspace') {
+        var verifiedMigrationMode = fixtureStorageGet('jin.fixture.databaseHealthScenario');
+        if (verifiedMigrationMode === 'migration-switch-fail') {
+          return Promise.reject({ code: 4, kind: 'conflict', message: 'Portable copy no longer matches its verified inventory.', retriable: false });
+        }
+        fixtureStorageSet('jin.fixture.activeRoot', String(options.path || '/Users/fixture/Jin'));
+        fixtureStorageSet('jin.fixture.firstRun', 'false');
+        return Promise.resolve();
+      }
       if (cmd === 'close_store_root') {
         fixtureStorageRemove('jin.fixture.activeRoot');
         fixtureStorageSet('jin.fixture.firstRun', 'true');
@@ -919,6 +978,40 @@
         } catch (error) {
           return Promise.reject(error);
         }
+      }
+      if (cmd === 'database_health' || cmd === 'check_database_health') {
+        try {
+          return Promise.resolve(clone(databaseHealth(cmd === 'check_database_health')));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
+      if (cmd === 'preview_portable_migration') {
+        var migrationScenario = fixtureStorageGet('jin.fixture.databaseHealthScenario') || 'healthy';
+        if (!options || !options.destination) return Promise.reject({ code: 2, kind: 'usage', message: 'Choose an empty destination first.', retriable: false });
+        var migrationBlocked = migrationScenario === 'migration-blocked' || migrationScenario === 'blocked' || migrationScenario === 'reintroduced';
+        return Promise.resolve({ sourceMode: 'legacy', canPrepareMigration: !migrationBlocked, reason: migrationBlocked ? 'Local notification or outbox work still needs attention.' : null, canonical: { notes: 14, tasks: 8, events: 3, lists: 2, tags: 4, collections: 1, attachments: 2, files: 34 }, excludedOperational: ['search index', 'Notification Center', 'reminder delivery', 'calendar connection state', 'credentials'], sourcePreserved: true, credentialsNeedReconnect: true, externalSyncPauseRequired: true, confirmationId: migrationBlocked ? null : 'fixture-portable-migration', destinationLabel: 'Selected folder' });
+      }
+      if (cmd === 'migrate_to_portable_workspace') {
+        var migrationMode = fixtureStorageGet('jin.fixture.databaseHealthScenario');
+        if (migrationMode === 'migration-fail') return Promise.reject({ code: 1, kind: 'other', message: 'Fixture verification failed.', retriable: true });
+        if (!options || options.confirmationId !== 'fixture-portable-migration' || !options.destination) return Promise.reject({ code: 2, kind: 'usage', message: 'Migration confirmation has expired.', retriable: false });
+        return Promise.resolve({ migrated: true, restartRequired: true, canonicalFiles: 34, credentialsNeedReconnect: true, completedAt: '2026-07-01T10:07:00Z' });
+      }
+      if (cmd === 'repair_notification_center') {
+        if (fixtureStorageGet('jin.fixture.databaseHealthRefuseRepair') === 'true') {
+          return Promise.reject({ code: 3, kind: 'conflict', message: 'Pending notification work prevents repair.', retriable: true });
+        }
+        if (!options || options.confirmationId !== 'fixture-notification-repair') {
+          return Promise.reject({ code: 2, kind: 'usage', message: 'Repair confirmation has expired.', retriable: false });
+        }
+        fixtureStorageSet('jin.fixture.databaseHealthRepaired', 'true');
+        return Promise.resolve({ repaired: true, duplicateDiagnosticsRemoved: 2, backupLocation: "Jin's private local recovery folder", backupCreatedAt: '2026-07-01T10:06:00Z', validation: { integrityOk: true, foreignKeyViolations: 0 }, queuedResponsesPreserved: fixtureStorageGet('jin.fixture.databaseHealthScenario') === 'reintroduced' ? 1 : 0, recurrenceReceiptRecorded: true });
+      }
+      if (cmd === 'rebuild_database_index') {
+        if (fixtureStorageGet('jin.fixture.databaseHealthRefuseRepair') === 'true') return Promise.reject({ code: 3, kind: 'conflict', message: 'Workspace requires attention.', retriable: true });
+        fixtureStorageSet('jin.fixture.databaseHealthRepaired', 'true');
+        return Promise.resolve({ rebuilt: true, backupCreated: true, completedAt: '2026-07-01T10:06:00Z' });
       }
       if (cmd === 'open_workspace_folder') {
         window.__JIN_WORKSPACE_OPEN_CALLS__ = window.__JIN_WORKSPACE_OPEN_CALLS__ || [];
