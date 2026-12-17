@@ -22,7 +22,7 @@ chrono             = { version = "0.4", features = ["serde"] }
 thiserror          = "2"
 tokio              = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # Cross-platform home/config directory resolution (never defaults to cwd).
-dirs               = "5"
+dirs               = "7"
 reqwest            = { workspace = true }
 base64             = { workspace = true }
 dom_query          = "0.28"
