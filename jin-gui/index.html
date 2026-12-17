@@ -1913,10 +1913,71 @@
                   data-settings-pane-key="data-storage"
                   data-action="click->settings#selectPane"
                 ><span class="jin-navigation-row__label">Files &amp; backups</span></button>
+                <button
+                  type="button"
+                  class="settings-nav__item jin-nav-item jin-navigation-row tap-target"
+                  aria-controls="settings-pane-database-health"
+                  data-settings-target="settingsNavItem"
+                  data-settings-pane-key="database-health"
+                  data-action="click->settings#selectPane"
+                ><span class="jin-navigation-row__label">Database health</span></button>
               </nav>
             </div>
 
             <div class="settings-workspace jin-workspace-pane" data-settings-target="settingsWorkspace" data-sidebar-workspace>
+              <section
+                id="settings-pane-database-health"
+                class="settings-pane"
+                aria-labelledby="settings-pane-database-health-title"
+                data-settings-target="settingsPane"
+                data-settings-pane-key="database-health"
+                hidden
+              >
+                <header class="settings-pane__header">
+                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-database-health-title" class="settings-pane__title">Database health</h2></div>
+                  <p class="settings-pane__description">Check local storage and repair supported problems. Nothing is uploaded.</p>
+                </header>
+
+                <section class="settings-section database-health">
+                  <div class="database-health__overview">
+                    <div class="database-health__summary-row">
+                      <span class="workspace-status-pill"><i data-lucide="database" aria-hidden="true"></i><span class="database-health__status" data-settings-target="databaseHealthStatus" data-status="notChecked" role="status" aria-live="polite">Not checked</span></span>
+                      <time class="database-health__last-check" data-settings-target="databaseHealthCheckedAt" aria-label="Last full check">No full check yet</time>
+                    </div>
+                    <div class="settings-section__actions database-health__actions">
+                      <button type="button" class="btn-primary tap-target" data-settings-target="databaseHealthCheckBtn" data-action="click->settings#checkDatabaseHealth">Check databases</button>
+                      <button type="button" class="btn-secondary tap-target" data-settings-target="databaseHealthCopyBtn" data-action="click->settings#copyDatabaseHealthReport" disabled><i data-lucide="copy" aria-hidden="true"></i>Copy report</button>
+                    </div>
+                    <p class="database-health__scope" data-settings-target="databaseHealthScope">Loading local storage details…</p>
+                    <p class="database-health__message text-callout color-secondary" data-settings-target="databaseHealthMessage" aria-live="polite">A full check verifies each database separately.</p>
+                  </div>
+                  <div class="database-health__stores" data-settings-target="databaseHealthStores" aria-label="Database storage overview"></div>
+                  <p class="jin-status-message" data-settings-target="databaseHealthResult" role="status" aria-live="polite" aria-atomic="true"></p>
+                  <p class="settings-error jin-status-message hidden" data-state="error" data-settings-target="databaseHealthError" role="alert" aria-live="assertive"></p>
+                </section>
+
+                <section class="settings-section database-health__guidance" data-settings-target="databaseHealthGuidance" hidden aria-label="Database recovery guidance"></section>
+
+                <section class="settings-section database-health__migration" data-settings-target="portableMigration" aria-labelledby="portable-migration-title" hidden>
+                  <h3 id="portable-migration-title" class="settings-section__heading">Keep databases on this device</h3>
+                  <p class="text-callout">Copy your workspace files to a new folder. Jin will keep its databases on this device.</p>
+                  <p class="database-health__message" data-settings-target="portableMigrationSummary"></p>
+                  <div class="database-health__migration-excluded" data-settings-target="portableMigrationExclusionsGroup" hidden>
+                    <p class="database-health__migration-excluded-label">Excluded from the copy</p>
+                    <ul class="database-health__migration-exclusions" data-settings-target="portableMigrationExclusions" aria-label="Excluded from the portable workspace"></ul>
+                    <p class="database-health__migration-excluded-note">Calendar accounts will need reconnecting after you switch.</p>
+                  </div>
+                  <div class="settings-section__actions database-health__actions">
+                    <button type="button" class="btn-secondary tap-target" data-settings-target="portableMigrationPreviewBtn" data-action="click->settings#choosePortableMigrationDestination">Choose new empty folder…</button>
+                    <button type="button" class="btn-secondary tap-target" data-settings-target="portableMigrationChooseBtn" data-action="click->settings#choosePortableMigrationDestination" hidden>Choose another folder…</button>
+                    <button type="button" class="btn-primary tap-target" data-settings-target="portableMigrationRunBtn" data-action="click->settings#confirmPortableMigration" disabled>Copy and verify</button>
+                    <button type="button" class="btn-secondary tap-target" data-settings-target="portableMigrationSwitchBtn" data-action="click->settings#switchToPortableMigration" disabled>Switch to this workspace</button>
+                  </div>
+                  <p class="jin-status-message" data-settings-target="portableMigrationStatus" role="status" aria-live="polite"></p>
+                  <p class="settings-error jin-status-message hidden" data-settings-target="portableMigrationError" role="alert" aria-live="assertive"></p>
+                </section>
+              </section>
+
               <section
                 id="settings-pane-calendars"
                 class="settings-pane"

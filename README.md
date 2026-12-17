@@ -23,6 +23,8 @@ track tasks, and see calendar context without handing over your data: Markdown
 and YAML are the source of truth, while SQLite is a rebuildable index. The
 desktop app and command-line interface use the same Rust core.
 
+When local database state needs checking, see the [Database health guide](docs/database-health.md).
+
 ## Features
 
 - **A connected day.** See events, tasks, and related notes together in Today.

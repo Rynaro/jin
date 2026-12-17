@@ -270,21 +270,21 @@ describe('Continuous Ink Workspace', () => {
     expect(settings).toMatch(/\.settings-section \{[\s\S]*?background: transparent;[\s\S]*?border-block-end: 1px solid var\(--separator\);/);
   });
 
-  it('composes Settings as a persistent five-category split view', () => {
+  it('composes Settings as a persistent six-category split view', () => {
     expect(markup).toContain('settings-view jin-split-view');
     expect(markup).toContain('settings-nav jin-context-rail');
     expect(markup).toContain('settings-workspace jin-workspace-pane');
     expect(settings).toContain('grid-template-columns: var(--context-rail-width) minmax(0, 1fr)');
 
-    const labels = ['General', 'Calendar', 'Calendar connections', 'Notifications', 'Files &amp; backups'];
+    const labels = ['General', 'Calendar', 'Calendar connections', 'Notifications', 'Files &amp; backups', 'Database health'];
     const settingsNav = markup.slice(markup.indexOf('<nav class="settings-nav__items'), markup.indexOf('</nav>', markup.indexOf('<nav class="settings-nav__items')));
     const offsets = labels.map(label => settingsNav.indexOf(`>${label}</span></button>`));
     expect(offsets.every(offset => offset >= 0)).toBe(true);
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
-    expect(markup.match(/data-settings-target="settingsPane"/g)).toHaveLength(5);
-    expect(markup.match(/data-settings-target="settingsNavItem"/g)).toHaveLength(5);
+    expect(markup.match(/data-settings-target="settingsPane"/g)).toHaveLength(6);
+    expect(markup.match(/data-settings-target="settingsNavItem"/g)).toHaveLength(6);
     expect(markup.match(/data-settings-target="settingsWorkspace"/g)).toHaveLength(1);
-    expect(markup.match(/class="settings-nav__item jin-nav-item jin-navigation-row tap-target"/g)).toHaveLength(5);
+    expect(markup.match(/class="settings-nav__item jin-nav-item jin-navigation-row tap-target"/g)).toHaveLength(6);
     expect(markup).not.toMatch(/class="settings-nav__item jin-rail-row tap-target"/);
     expect(markup).not.toContain('<aside class="settings-nav');
     expect(markup.match(/<nav class="settings-nav__items jin-navigation-list" aria-label="Settings categories">/g)).toHaveLength(1);

@@ -41,14 +41,14 @@
 import { Controller } from '@hotwired/stimulus';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
-  runSync, calendarSyncActivity, exportFiles, appConfig, setTimezones, chooseExistingVaultFolder, switchStoreRoot, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl,
+  runSync, calendarSyncActivity, exportFiles, appConfig, setTimezones, chooseExistingVaultFolder, switchStoreRoot, switchVerifiedPortableWorkspace, closeStoreRoot, workspaceStatus, refreshWorkspaceProjection, openWorkspaceFolder, openExternalUrl, databaseHealth, checkDatabaseHealth, repairNotificationCenter, rebuildDatabaseIndex, previewPortableMigration, migrateToPortableWorkspace,
   listGoogleAccounts, addGoogleAccount, connectNewGoogleAccount, importGoogleClientJson, googleClientConfigured, googleOAuthModeStatus, setGoogleOAuthMode, renameGoogleAccount,
   connectGoogleAccount, cancelGoogleConnection, disconnectGoogleAccount, refreshGoogleCalendars, setGoogleCalendarEnabled,
   listQuarantinedSyncOperations, reviewQuarantinedSyncOperation, syncCalendarEvent,
   notificationStatus, requestNotificationPermission, invitationNotificationsEnabled, setInvitationNotificationsEnabled,
   openNotificationSettings, sendTestNotification,
 } from '../invoke';
-import type { CalendarSyncActivityDto, GoogleAccountDto, GoogleOAuthModeStatusDto, NotificationStatusDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
+import type { CalendarSyncActivityDto, DatabaseHealthReportDto, DatabaseStoreHealthDto, DatabaseStoreId, GoogleAccountDto, GoogleOAuthModeStatusDto, NotificationStatusDto, PortableMigrationPreviewDto, QuarantinedSyncOperationDto, WorkspaceStatusDto } from '../types/dto';
 import { isJinErrorDto, toSyntheticErrorDto } from '../types/error';
 import {
   formatSyncResult, formatCalendarPauseReason,
@@ -102,12 +102,28 @@ import {
   loadSettingsPane,
   saveSettingsPane,
 } from '../lib/settings/navigation';
+import { checkLabel, databaseHealthReportText, formatBytes, reportOverview, statisticCountText, statisticLabel, storeSummary } from '../lib/settings/database_health';
+import { ConfirmDialog } from '../lib/ui/confirm_dialog';
 
 interface GoogleInitialPullFinished {
   attempt_id: string;
   account_id: string;
   status: 'ok' | 'partial' | 'error';
 }
+
+const DATABASE_STORE_ICONS: Record<DatabaseStoreId, string> = {
+  index: 'search',
+  notificationCenter: 'bell',
+  reminderState: 'clock',
+  syncState: 'cloud',
+};
+
+const DATABASE_HEALTH_ICONS = {
+  ok: 'check',
+  attention: 'alert-triangle',
+  unavailable: 'alert-circle',
+  notChecked: 'circle',
+} as const;
 
 export default class SettingsController extends Controller {
   // ── Targets ───────────────────────────────────────────────────────────────
@@ -151,6 +167,10 @@ export default class SettingsController extends Controller {
     'workspaceStatus', 'workspaceCheckedAt', 'workspaceFileCount', 'workspaceMessage', 'workspaceMode', 'workspaceConflictGuidance',
     'workspaceConflicts', 'workspaceCheckBtn', 'workspaceRefreshBtn', 'workspaceOpenBtn',
     'workspaceActivity', 'workspaceActivitySection',
+    // Database health
+    'databaseHealthStatus', 'databaseHealthCheckedAt', 'databaseHealthScope', 'databaseHealthMessage',
+    'databaseHealthStores', 'databaseHealthCheckBtn', 'databaseHealthCopyBtn', 'databaseHealthResult',
+    'databaseHealthError', 'databaseHealthGuidance', 'portableMigration', 'portableMigrationSummary', 'portableMigrationExclusions', 'portableMigrationExclusionsGroup', 'portableMigrationStatus', 'portableMigrationError', 'portableMigrationPreviewBtn', 'portableMigrationChooseBtn', 'portableMigrationRunBtn', 'portableMigrationSwitchBtn',
     // Appearance (init-only)
     'appearanceLight',
     'appearanceDark',
@@ -239,6 +259,29 @@ export default class SettingsController extends Controller {
   declare workspaceActivitySectionTarget: HTMLElement;
   declare readonly hasWorkspaceStatusTarget: boolean;
 
+  declare databaseHealthStatusTarget: HTMLElement;
+  declare databaseHealthCheckedAtTarget: HTMLElement;
+  declare databaseHealthScopeTarget: HTMLElement;
+  declare databaseHealthMessageTarget: HTMLElement;
+  declare databaseHealthStoresTarget: HTMLElement;
+  declare databaseHealthCheckBtnTarget: HTMLButtonElement;
+  declare databaseHealthCopyBtnTarget: HTMLButtonElement;
+  declare databaseHealthResultTarget: HTMLElement;
+  declare databaseHealthErrorTarget: HTMLElement;
+  declare databaseHealthGuidanceTarget: HTMLElement;
+  declare portableMigrationTarget: HTMLElement;
+  declare portableMigrationSummaryTarget: HTMLElement;
+  declare portableMigrationExclusionsTarget: HTMLElement;
+  declare portableMigrationExclusionsGroupTarget: HTMLElement;
+  declare portableMigrationStatusTarget: HTMLElement;
+  declare portableMigrationErrorTarget: HTMLElement;
+  declare portableMigrationPreviewBtnTarget: HTMLButtonElement;
+  declare portableMigrationChooseBtnTarget: HTMLButtonElement;
+  declare portableMigrationRunBtnTarget: HTMLButtonElement;
+  declare portableMigrationSwitchBtnTarget: HTMLButtonElement;
+  declare readonly hasPortableMigrationTarget: boolean;
+  declare readonly hasDatabaseHealthStatusTarget: boolean;
+
   declare appearanceLightTarget: HTMLElement;
   declare appearanceDarkTarget: HTMLElement;
   declare appearanceAutoTarget: HTMLElement;
@@ -318,6 +361,15 @@ export default class SettingsController extends Controller {
   private calendarSyncActivityUnlisten: UnlistenFn | null = null;
   private calendarSyncActivitySubscriptionGeneration = 0;
   private workspaceOperationGeneration = 0;
+  private databaseHealthOperationGeneration = 0;
+  private databaseHealthSnapshot: DatabaseHealthReportDto | null = null;
+  private databaseHealthHasFullCheck = false;
+  private databaseHealthRepairDialog: ConfirmDialog | null = null;
+  private portableMigrationPreview: PortableMigrationPreviewDto | null = null;
+  private portableMigrationDestination: string | null = null;
+  private portableMigrationPreparedDestination: string | null = null;
+  private portableMigrationComplete = false;
+  private portableMigrationDialog: ConfirmDialog | null = null;
   private exportCollisionDestination: string | null = null;
   private notificationRefreshQueued = false;
   private hasSuccessfulNotificationStatus = false;
@@ -365,6 +417,7 @@ export default class SettingsController extends Controller {
     this.refreshNotesLayout();
     if (this.hasQuarantinedOperationsListTarget) void this.loadQuarantinedOperations();
     if (this.hasWorkspaceStatusTarget && targeted === 'data-storage') void this.checkWorkspace(false);
+    if (this.hasDatabaseHealthStatusTarget && targeted === 'database-health') void this.loadDatabaseHealth();
   }
 
   connect(): void {
@@ -380,6 +433,7 @@ export default class SettingsController extends Controller {
       enhanceTimezonePicker(input);
     }
     if (this.hasWorkspaceStatusTarget && this.isWorkspacePaneActive()) void this.checkWorkspace(false);
+    if (this.hasDatabaseHealthStatusTarget && this.isDatabaseHealthPaneActive()) void this.loadDatabaseHealth();
     if (this.hasGoogleAccountsListTarget) void this.loadGoogleAccounts();
     if (this.hasQuarantinedOperationsListTarget) void this.loadQuarantinedOperations();
     void this.loadNotificationStatus();
@@ -422,6 +476,7 @@ export default class SettingsController extends Controller {
     this.settingsWorkspaceTarget.scrollTop = 0;
     saveSettingsPane(pane);
     if (pane === 'data-storage' && this.hasWorkspaceStatusTarget) void this.checkWorkspace(false);
+    if (pane === 'database-health' && this.hasDatabaseHealthStatusTarget) void this.loadDatabaseHealth();
     window.dispatchEvent(new CustomEvent('jin:sidebar-selection'));
   }
 
@@ -440,6 +495,8 @@ export default class SettingsController extends Controller {
     window.removeEventListener(NOTES_EXPLORER_VIEW_CHANGED, this.refreshNotesLayout);
     this.colorPickers.forEach(picker => picker.destroy());
     this.colorPickers.clear();
+    this.databaseHealthRepairDialog?.destroy();
+    this.databaseHealthRepairDialog = null;
   }
 
   changeTextSize(): void {
@@ -1071,7 +1128,7 @@ export default class SettingsController extends Controller {
         'jin:google-calendar-initial-pull-finished',
         ({ payload }) => this.handleGoogleInitialPullFinished(payload),
       );
-    } catch {
+    } catch (error: unknown) {
       // Web and older native bridges can still provide the snapshot command.
     }
     if (generation !== this.googleInitialPullSubscriptionGeneration) {
@@ -1568,6 +1625,595 @@ export default class SettingsController extends Controller {
 
   private exportOverwriteOption(): HTMLElement | null {
     return this.exportForceToggleTarget.closest<HTMLElement>('[aria-label="Force overwrite option"]');
+  }
+
+  /** Load a read-only inventory. A full consistency check is always opt-in. */
+  async loadDatabaseHealth(): Promise<void> {
+    if (!this.hasDatabaseHealthStatusTarget || !this.isDatabaseHealthPaneActive()) return;
+    const generation = ++this.databaseHealthOperationGeneration;
+    this.setDatabaseHealthBusy(true, 'Loading local details…');
+    this.clearDatabaseHealthError();
+    try {
+      const report = await databaseHealth();
+      if (generation !== this.databaseHealthOperationGeneration) return;
+      this.databaseHealthHasFullCheck = false;
+      this.databaseHealthSnapshot = report;
+      this.renderDatabaseHealth(report);
+    } catch (error: unknown) {
+      if (generation !== this.databaseHealthOperationGeneration) return;
+      this.databaseHealthHasFullCheck = false;
+      this.databaseHealthSnapshot = null;
+      this.databaseHealthStatusTarget.textContent = 'Inventory unavailable';
+      this.databaseHealthStatusTarget.dataset.status = 'unavailable';
+      this.databaseHealthScopeTarget.textContent = 'Local database details could not be read.';
+      this.databaseHealthStoresTarget.replaceChildren();
+      this.databaseHealthCopyBtnTarget.disabled = true;
+      this.showDatabaseHealthError('Jin could not read database details. Check access to this folder and try again. No repair was attempted.');
+    } finally {
+      if (generation === this.databaseHealthOperationGeneration) this.setDatabaseHealthBusy(false);
+    }
+  }
+
+  async checkDatabaseHealth(): Promise<boolean> {
+    if (!this.hasDatabaseHealthStatusTarget) return false;
+    const generation = ++this.databaseHealthOperationGeneration;
+    this.setDatabaseHealthBusy(true, 'Checking databases…');
+    this.clearDatabaseHealthError();
+    this.databaseHealthResultTarget.textContent = '';
+    try {
+      const report = await checkDatabaseHealth();
+      if (generation !== this.databaseHealthOperationGeneration) return false;
+      this.databaseHealthHasFullCheck = true;
+      this.databaseHealthSnapshot = report;
+      this.renderDatabaseHealth(report);
+      const overview = reportOverview(report);
+      this.databaseHealthResultTarget.textContent = overview.status === 'ok'
+        ? 'Full database check completed.'
+        : 'Full database check completed. Review the results below.';
+      return true;
+    } catch (error: unknown) {
+      if (generation !== this.databaseHealthOperationGeneration) return false;
+      this.databaseHealthHasFullCheck = false;
+      this.databaseHealthSnapshot = null;
+      this.databaseHealthStatusTarget.textContent = 'Check failed';
+      this.databaseHealthStatusTarget.dataset.status = 'attention';
+      this.databaseHealthStoresTarget.replaceChildren();
+      this.databaseHealthCopyBtnTarget.disabled = true;
+      this.showDatabaseHealthError('Jin could not complete the database check. Try again when this folder is available. No repair was attempted.');
+      return false;
+    } finally {
+      if (generation === this.databaseHealthOperationGeneration) this.setDatabaseHealthBusy(false);
+    }
+  }
+
+  async copyDatabaseHealthReport(): Promise<void> {
+    if (!this.databaseHealthSnapshot) return;
+    const report = databaseHealthReportText(this.databaseHealthSnapshot, this.databaseHealthHasFullCheck);
+    try {
+      await navigator.clipboard.writeText(report);
+      this.databaseHealthResultTarget.textContent = 'Redacted report copied. It contains no paths, record content, or account identifiers.';
+    } catch {
+      this.clearDatabaseHealthError();
+      const fallback = document.createElement('textarea');
+      fallback.className = 'database-health__copy-fallback';
+      fallback.readOnly = true;
+      fallback.value = report;
+      fallback.setAttribute('aria-label', 'Redacted database health report for manual copy');
+      this.databaseHealthResultTarget.replaceChildren(fallback);
+      fallback.focus();
+      fallback.select();
+    }
+  }
+
+  private isDatabaseHealthPaneActive(): boolean {
+    return this.databaseHealthStatusTarget.closest<HTMLElement>('[data-settings-pane-key="database-health"]')?.hidden === false;
+  }
+
+  private setDatabaseHealthBusy(busy: boolean, status?: string): void {
+    this.databaseHealthCheckBtnTarget.disabled = busy;
+    this.databaseHealthCopyBtnTarget.disabled = busy || !this.databaseHealthSnapshot;
+    if (busy && status) this.databaseHealthStatusTarget.textContent = status;
+  }
+
+  private renderDatabaseHealth(report: DatabaseHealthReportDto): void {
+    const overview = reportOverview(report);
+    const total = report.stores.reduce((sum, store) => sum + store.bytes.total, 0);
+    this.databaseHealthStatusTarget.textContent = overview.text;
+    this.databaseHealthStatusTarget.dataset.status = overview.status;
+    this.databaseHealthCheckedAtTarget.textContent = this.databaseHealthHasFullCheck
+      ? `Last checked ${this.latestDatabaseCheckTime(report) ?? 'unavailable'}`
+      : 'No full check yet';
+    this.databaseHealthScopeTarget.textContent = report.storageMode === 'portable'
+      ? 'Portable storage · local databases are kept on this device, separate from the workspace.'
+      : 'Workspace storage · local databases are kept in the workspace folder.';
+    this.databaseHealthMessageTarget.textContent = this.databaseHealthHasFullCheck
+      ? 'Each present database was checked independently. A database that has not been created is not an error.'
+      : 'Inventory only. Run a full check to verify database consistency.';
+    this.databaseHealthCopyBtnTarget.disabled = false;
+    this.databaseHealthCheckBtnTarget.textContent = this.databaseHealthHasFullCheck ? 'Check again' : 'Check databases';
+    this.databaseHealthStoresTarget.replaceChildren(
+      this.databaseCapacityBreakdown(report.stores, total),
+      ...report.stores.map(store => this.databaseStoreRow(store)),
+    );
+    initIcons(this.databaseHealthStoresTarget);
+    const needsReview = this.databaseHealthHasFullCheck && report.stores.some(store =>
+      (store.check.state === 'attention' || store.check.state === 'unavailable') && !store.repair.canPrepareRepair,
+    );
+    const needsSyncWarning = this.databaseHealthHasFullCheck && report.storageMode === 'legacy' && report.stores.some(store => store.repair.canPrepareRepair);
+    this.databaseHealthGuidanceTarget.hidden = !needsReview && !needsSyncWarning;
+    if (needsReview || needsSyncWarning) {
+      this.databaseHealthGuidanceTarget.replaceChildren(this.databaseHealthGuidance(needsReview, needsSyncWarning));
+    } else {
+      this.databaseHealthGuidanceTarget.replaceChildren();
+    }
+    this.renderPortableMigration(report.storageMode);
+  }
+
+  private renderPortableMigration(storageMode: 'legacy' | 'portable'): void {
+    if (!this.hasPortableMigrationTarget) return;
+    this.portableMigrationTarget.hidden = storageMode !== 'legacy';
+    if (storageMode !== 'legacy') return;
+    if (this.portableMigrationComplete) {
+      this.portableMigrationSummaryTarget.textContent = 'Verified portable workspace ready. Switch only when you are ready.';
+      this.portableMigrationExclusionsTarget.replaceChildren();
+      this.portableMigrationExclusionsGroupTarget.hidden = true;
+      this.portableMigrationPreviewBtnTarget.hidden = true;
+      this.portableMigrationChooseBtnTarget.hidden = true;
+      this.portableMigrationRunBtnTarget.hidden = true;
+      this.portableMigrationSwitchBtnTarget.hidden = !this.portableMigrationPreparedDestination;
+      this.portableMigrationSwitchBtnTarget.disabled = !this.portableMigrationPreparedDestination;
+      return;
+    }
+    const preview = this.portableMigrationPreview;
+    if (!preview) {
+      this.portableMigrationSummaryTarget.textContent = 'Preview what Jin can copy to a new, empty folder. Your current workspace stays unchanged.';
+      this.portableMigrationExclusionsTarget.replaceChildren();
+      this.portableMigrationExclusionsGroupTarget.hidden = true;
+      this.portableMigrationPreviewBtnTarget.hidden = false;
+      this.portableMigrationPreviewBtnTarget.textContent = 'Choose new empty folder…';
+      this.portableMigrationChooseBtnTarget.disabled = true;
+      this.portableMigrationRunBtnTarget.disabled = true;
+      this.portableMigrationSwitchBtnTarget.disabled = !this.portableMigrationPreparedDestination;
+      this.portableMigrationChooseBtnTarget.hidden = true;
+      this.portableMigrationRunBtnTarget.hidden = true;
+      this.portableMigrationSwitchBtnTarget.hidden = !this.portableMigrationPreparedDestination;
+      return;
+    }
+    const files = preview.canonical.files;
+    const contents = `${preview.canonical.notes} notes · ${preview.canonical.tasks} tasks · ${preview.canonical.events} events · ${preview.canonical.attachments} attachments`;
+    this.portableMigrationSummaryTarget.textContent = preview.canPrepareMigration
+      ? `${files} workspace file${files === 1 ? '' : 's'} can be copied to ${preview.destinationLabel}. ${contents}. The source workspace will stay unchanged.`
+      : 'Migration is not ready yet. Finish local notification or pending outbox work, resolve workspace conflicts, then preview again.';
+    this.portableMigrationExclusionsTarget.replaceChildren(...preview.excludedOperational.map(item => {
+      const line = document.createElement('li'); line.textContent = item; return line;
+    }));
+    this.portableMigrationExclusionsGroupTarget.hidden = preview.excludedOperational.length === 0;
+    this.portableMigrationPreviewBtnTarget.hidden = true;
+    this.portableMigrationChooseBtnTarget.disabled = false;
+    this.portableMigrationRunBtnTarget.disabled = !preview.canPrepareMigration || !preview.confirmationId || !this.portableMigrationDestination;
+    this.portableMigrationSwitchBtnTarget.disabled = !this.portableMigrationPreparedDestination;
+    this.portableMigrationChooseBtnTarget.hidden = false;
+    this.portableMigrationRunBtnTarget.hidden = !preview.canPrepareMigration || !this.portableMigrationDestination;
+    this.portableMigrationSwitchBtnTarget.hidden = !this.portableMigrationPreparedDestination;
+  }
+
+  async previewPortableMigration(destination: string): Promise<void> {
+    this.portableMigrationPreviewBtnTarget.disabled = true;
+    this.portableMigrationErrorTarget.classList.add('hidden');
+    this.portableMigrationPreparedDestination = null;
+    this.portableMigrationComplete = false;
+    try {
+      this.portableMigrationPreview = await previewPortableMigration(destination);
+      this.portableMigrationDestination = destination;
+      this.renderPortableMigration('legacy');
+      this.portableMigrationStatusTarget.textContent = this.portableMigrationPreview.canPrepareMigration
+        ? `Selected folder is ready to review. Nothing has been copied.`
+        : 'Pending local notification or outbox actions need attention. Finish them, then choose a folder again.';
+      if (this.portableMigrationPreview.canPrepareMigration) this.portableMigrationRunBtnTarget.focus();
+    } catch (error: unknown) {
+      this.portableMigrationPreview = null;
+      this.portableMigrationDestination = null;
+      this.portableMigrationPreparedDestination = null;
+      this.portableMigrationComplete = false;
+      this.renderPortableMigration('legacy');
+      this.portableMigrationSummaryTarget.textContent = 'Jin could not prepare a migration preview. Your current workspace was not changed.';
+      this.portableMigrationStatusTarget.textContent = 'Preview did not complete. Nothing was copied or switched.';
+      this.portableMigrationErrorTarget.textContent = this.portableMigrationPreviewAdvice(error);
+      this.portableMigrationErrorTarget.classList.remove('hidden');
+    } finally { this.portableMigrationPreviewBtnTarget.disabled = false; }
+  }
+
+  private portableMigrationPreviewAdvice(error: unknown): string {
+    const message = isJinErrorDto(error) ? error.message.toLowerCase() : '';
+    if (message.includes('empty')) return 'Choose a new empty folder, then preview again.';
+    if (message.includes('space') || message.includes('disk')) return 'Make space on this device, then choose a new empty folder and preview again.';
+    if (message.includes('unsafe') || message.includes('inside')) return 'Choose a different empty folder outside the current workspace, then preview again.';
+    return 'Try again after local storage is available.';
+  }
+
+  async choosePortableMigrationDestination(): Promise<void> {
+    try {
+      const destination = await chooseExistingVaultFolder();
+      if (!destination) return;
+      this.portableMigrationStatusTarget.textContent = 'Checking the selected folder before copying.';
+      await this.previewPortableMigration(destination);
+    } catch {
+      this.portableMigrationErrorTarget.textContent = 'Jin could not use that folder. Choose another empty folder.';
+      this.portableMigrationErrorTarget.classList.remove('hidden');
+    }
+  }
+
+  confirmPortableMigration(): void {
+    const preview = this.portableMigrationPreview;
+    const destination = this.portableMigrationDestination;
+    if (!preview?.canPrepareMigration || !preview.confirmationId || !destination) return;
+    this.portableMigrationDialog?.destroy();
+    this.portableMigrationDialog = new ConfirmDialog({
+      title: 'Create portable workspace',
+      message: `${preview.canonical.files} workspace file${preview.canonical.files === 1 ? '' : 's'} will be copied and verified in ${preview.destinationLabel}. Your source workspace stays unchanged. Search indexes, Notification Center history, reminder delivery, calendar connection state, and credentials are not copied. Calendar accounts will need reconnecting after you switch. Close other Jin instances before copying. Jin will not switch workspaces, restart, or contact a provider.`,
+      checkboxLabel: preview.externalSyncPauseRequired ? 'External file sync is paused or isn’t used for this transition.' : undefined,
+      confirmLabel: 'Copy and verify', variant: 'default',
+      failureMessage: 'Confirm that external file sync is paused or not used before copying.',
+      onConfirm: async (acknowledged) => {
+        if (preview.externalSyncPauseRequired && !acknowledged) throw new Error('Confirm that external file sync is paused or not used before copying.');
+        let result;
+        try { result = await migrateToPortableWorkspace(destination, preview.confirmationId!); }
+        catch (error: unknown) {
+          const runtimeUnavailable = isJinErrorDto(error)
+            && error.message === 'The files were verified and copied, but Jin could not prepare the local index. Your original workspace is still selected.';
+          this.portableMigrationPreview = null;
+          this.portableMigrationDestination = null;
+          this.portableMigrationPreparedDestination = null;
+          this.portableMigrationComplete = false;
+          this.renderPortableMigration('legacy');
+          this.portableMigrationStatusTarget.textContent = runtimeUnavailable
+            ? 'The verified copy was not selected.'
+            : 'Copy did not complete. Nothing was switched.';
+          this.portableMigrationErrorTarget.textContent = runtimeUnavailable
+            ? 'The files were verified and copied, but Jin could not prepare the local index. Your original workspace is still selected. Check local storage, then open the verified copy from Files & backups.'
+            : 'Jin could not verify the copy. Your current workspace was not changed. Choose a folder again to create a new preview.';
+          this.portableMigrationErrorTarget.classList.remove('hidden');
+          return;
+        }
+        if (!result.migrated) {
+          this.portableMigrationPreview = null;
+          this.portableMigrationDestination = null;
+          this.portableMigrationPreparedDestination = null;
+          this.portableMigrationComplete = false;
+          this.renderPortableMigration('legacy');
+          this.portableMigrationStatusTarget.textContent = 'Copy did not complete. Nothing was switched.';
+          this.portableMigrationErrorTarget.textContent = 'Jin could not verify the copy. Your current workspace was not changed. Choose a folder again to create a new preview.';
+          this.portableMigrationErrorTarget.classList.remove('hidden');
+          return;
+        }
+        this.portableMigrationStatusTarget.textContent = `${result.canonicalFiles} workspace file${result.canonicalFiles === 1 ? '' : 's'} copied and verified. Jin has not switched workspaces or reconnected calendars. Select “Switch to this workspace” when you are ready. Calendar credentials will need reconnecting.`;
+        this.portableMigrationPreparedDestination = destination;
+        this.portableMigrationDestination = null;
+        this.portableMigrationComplete = true;
+        this.renderPortableMigration('legacy');
+      }, onClose: () => { this.portableMigrationDialog = null; },
+    });
+    this.portableMigrationDialog.open();
+  }
+
+  async switchToPortableMigration(): Promise<void> {
+    if (!this.portableMigrationPreparedDestination) return;
+    this.portableMigrationSwitchBtnTarget.disabled = true;
+    try {
+      this.portableMigrationStatusTarget.textContent = 'Switching to the verified workspace. Jin will restart if needed.';
+      await switchVerifiedPortableWorkspace(this.portableMigrationPreparedDestination);
+    } catch {
+      this.portableMigrationPreparedDestination = null;
+      this.portableMigrationDestination = null;
+      this.portableMigrationPreview = null;
+      this.portableMigrationComplete = false;
+      this.renderPortableMigration('legacy');
+      this.portableMigrationStatusTarget.textContent = 'The portable copy was not selected.';
+      this.portableMigrationErrorTarget.textContent = 'Jin could not confirm the copy is still current. Your original workspace stays selected. Check both folders before making another copy.';
+      this.portableMigrationErrorTarget.classList.remove('hidden');
+    }
+  }
+
+  private latestDatabaseCheckTime(report: DatabaseHealthReportDto): string | null {
+    const checked = report.stores
+      .map(store => store.check.checkedAt)
+      .filter((value): value is string => Boolean(value));
+    if (checked.length === 0) return null;
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+    }).format(new Date(checked.sort().at(-1)!));
+  }
+
+  private databaseCapacityBreakdown(stores: DatabaseStoreHealthDto[], total: number): HTMLElement {
+    const section = document.createElement('section');
+    section.className = 'database-health__capacity';
+    const heading = document.createElement('div');
+    heading.className = 'database-health__capacity-heading';
+    const amount = document.createElement('strong');
+    amount.textContent = formatBytes(total);
+    const label = document.createElement('span');
+    label.textContent = 'local database storage';
+    heading.append(amount, label);
+    const bar = document.createElement('div');
+    bar.className = 'database-health__capacity-bar';
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', `Total local database storage ${formatBytes(total)}`);
+    for (const store of stores.filter(store => store.presence === 'present' && store.bytes.total > 0)) {
+      const segment = document.createElement('span');
+      segment.className = 'database-health__capacity-segment';
+      segment.dataset.store = store.id;
+      segment.style.flexGrow = String(store.bytes.total);
+      segment.title = `${store.label}: ${formatBytes(store.bytes.total)}`;
+      bar.appendChild(segment);
+    }
+    if (!bar.childElementCount) bar.classList.add('is-empty');
+    const legend = document.createElement('div');
+    legend.className = 'database-health__capacity-legend';
+    for (const store of stores.filter(store => store.presence === 'present' && store.bytes.total > 0)) {
+      const item = document.createElement('span');
+      item.className = 'database-health__capacity-legend-item';
+      item.dataset.store = store.id;
+      const marker = document.createElement('span');
+      marker.className = 'database-health__capacity-marker';
+      marker.dataset.store = store.id;
+      marker.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = `${store.label} ${formatBytes(store.bytes.total)}`;
+      item.append(marker, label);
+      legend.append(item);
+    }
+    section.append(heading, bar, legend);
+    return section;
+  }
+
+  private databaseStoreRow(store: DatabaseStoreHealthDto): HTMLElement {
+    const row = document.createElement('section');
+    row.className = 'database-health__store';
+    row.dataset.status = store.check.state;
+    const heading = document.createElement('div');
+    heading.className = 'database-health__store-heading';
+    const name = document.createElement('strong');
+    name.textContent = store.label;
+    const nameGroup = document.createElement('span');
+    nameGroup.className = 'database-health__store-name';
+    const identity = document.createElement('span');
+    identity.className = 'database-health__store-identity';
+    identity.dataset.store = store.id;
+    identity.setAttribute('aria-hidden', 'true');
+    const storeIcon = document.createElement('i');
+    storeIcon.dataset.lucide = DATABASE_STORE_ICONS[store.id];
+    identity.append(storeIcon);
+    const identityText = document.createElement('span');
+    identityText.className = 'database-health__store-name-text';
+    identityText.append(name);
+    const health = document.createElement('span');
+    health.className = 'database-health__store-health';
+    health.dataset.status = store.check.state;
+    const healthIcon = document.createElement('i');
+    healthIcon.dataset.lucide = DATABASE_HEALTH_ICONS[store.check.state];
+    healthIcon.setAttribute('aria-hidden', 'true');
+    const healthText = document.createElement('span');
+    healthText.textContent = store.presence === 'missing' ? 'Not created' : checkLabel(store.check.state);
+    health.append(healthIcon, healthText);
+    nameGroup.append(identity, identityText);
+    const usefulStatistics = store.statistics.filter(statistic => statistic.id !== 'pageCount' && statistic.id !== 'pageSizeBytes' && statistic.value > 0);
+    if (usefulStatistics.length) {
+      const counts = document.createElement('span');
+      counts.className = 'database-health__store-counts';
+      counts.textContent = usefulStatistics
+        .map(statistic => statisticCountText(statistic).replace(/^\d+/, statistic.value.toLocaleString()))
+        .join(' · ');
+      identityText.append(counts);
+    }
+    if (store.presence !== 'missing') {
+      const facts = document.createElement('span');
+      facts.className = 'database-health__store-facts';
+      const size = document.createElement('span');
+      size.textContent = store.presence === 'unavailable'
+        ? 'Unavailable'
+        : storeSummary(store);
+      facts.append(size, health);
+      heading.append(nameGroup, facts);
+    } else {
+      identityText.append(health);
+      heading.append(nameGroup);
+    }
+    row.append(heading);
+    if (store.presence === 'present') {
+      const details = document.createElement('details');
+      details.className = 'database-health__store-details';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Technical details';
+      details.append(summary);
+      const statistics = document.createElement('dl');
+      statistics.className = 'database-health__statistics';
+      const bytes = [
+        ['Main database', formatBytes(store.bytes.main)],
+        ['Write-ahead log', formatBytes(store.bytes.wal)],
+        ['Shared memory', formatBytes(store.bytes.shm)],
+      ];
+      for (const [label, value] of bytes) {
+        const term = document.createElement('dt');
+        term.textContent = label;
+        const amount = document.createElement('dd');
+        amount.textContent = value;
+        statistics.append(term, amount);
+      }
+      for (const statistic of store.statistics) {
+        const term = document.createElement('dt');
+        const label = statisticLabel(statistic);
+        term.textContent = `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+        const value = document.createElement('dd');
+        value.textContent = statistic.id === 'pageSizeBytes' ? formatBytes(statistic.value) : statistic.value.toLocaleString();
+        statistics.append(term, value);
+      }
+      details.append(statistics);
+      if (store.check.integrityIssueCount !== null || store.check.foreignKeyIssueCount !== null) {
+        const detail = document.createElement('p');
+        detail.className = 'database-health__check-detail database-health__integrity-summary';
+        const findings = [
+          store.check.integrityIssueCount !== null ? `Integrity issues ${store.check.integrityIssueCount}` : null,
+          store.check.foreignKeyIssueCount !== null ? `Foreign-key issues ${store.check.foreignKeyIssueCount}` : null,
+        ].filter((value): value is string => value !== null);
+        findings.forEach((finding, index) => {
+          if (index > 0) detail.append(' · ');
+          const item = document.createElement('span');
+          item.textContent = finding;
+          detail.append(item);
+        });
+        details.append(detail);
+      }
+      if (store.check.message) {
+        const detail = document.createElement('p');
+        detail.className = 'database-health__check-detail';
+        const safeMessage = this.safeDatabaseDiagnostic(store.check.message);
+        if (safeMessage) {
+          detail.textContent = safeMessage;
+          details.append(detail);
+        }
+      }
+      row.append(details);
+    }
+    if (!store.repair.canPrepareRepair && store.repair.reason) {
+      const detail = document.createElement('p');
+      detail.className = 'database-health__check-detail';
+      const reason = store.repair.reason.toLowerCase();
+      detail.textContent = store.repair.reason === 'Jin cannot safely merge this notification diagnostic history. Keep originals and backups, then copy this report for support.'
+        ? store.repair.reason
+        : reason.includes('queued response') || reason.includes('pending')
+        ? 'Jin could not match local notification and calendar work safely. Let that pending work settle, then check again. Do not resend an RSVP from this page.'
+        : 'No automatic repair is available for this database.';
+      row.append(detail);
+    }
+    if (store.repair.recurrence?.state === 'returned') {
+      const detail = document.createElement('p');
+      detail.className = 'database-health__check-detail';
+      const repaired = store.repair.recurrence.repairedAt ? new Date(store.repair.recurrence.repairedAt).toLocaleString() : 'an earlier repair';
+      const detected = store.repair.recurrence.detectedAt ? new Date(store.repair.recurrence.detectedAt).toLocaleString() : 'this check';
+      detail.textContent = `Previously repaired damage is present again. Repaired on ${repaired}. Detected on ${detected}. Jin cannot determine what changed it.`;
+      row.append(detail);
+    } else if (store.repair.recurrence?.state === 'unavailable') {
+      const detail = document.createElement('p'); detail.className = 'database-health__check-detail';
+      detail.textContent = 'Jin cannot read prior repair history on this device.'; row.append(detail);
+    }
+    const queuedResponses = store.repair.queuedResponseCount ?? 0;
+    if (store.repair.pendingRecovery && queuedResponses > 0) {
+      const detail = document.createElement('p'); detail.className = 'database-health__check-detail';
+      detail.textContent = `${queuedResponses} queued calendar response${queuedResponses === 1 ? '' : 's'} will remain queued. Jin will not send, retry, cancel, or change ${queuedResponses === 1 ? 'it' : 'them'}.`; row.append(detail);
+    }
+    if (this.databaseHealthHasFullCheck && store.check.state === 'attention' && store.repair.kind === 'repairNotificationCenter' && store.repair.canPrepareRepair && store.repair.confirmationId) {
+      const repair = document.createElement('button');
+      repair.type = 'button';
+      repair.className = 'btn-secondary tap-target database-health__repair';
+      repair.textContent = 'Repair Notification Center';
+      repair.addEventListener('click', () => this.confirmNotificationCenterRepair(store));
+      row.append(repair);
+    }
+    if (this.databaseHealthHasFullCheck && store.check.state === 'attention' && store.repair.kind === 'rebuildIndex' && store.repair.canPrepareRepair) {
+      const rebuild = document.createElement('button');
+      rebuild.type = 'button';
+      rebuild.className = 'btn-secondary tap-target database-health__repair';
+      rebuild.textContent = 'Rebuild local search index';
+      rebuild.addEventListener('click', () => this.confirmIndexRebuild());
+      row.append(rebuild);
+    }
+    return row;
+  }
+
+  private confirmNotificationCenterRepair(store: DatabaseStoreHealthDto): void {
+    const confirmationId = store.repair.confirmationId;
+    if (!confirmationId) return;
+    const queuedResponses = store.repair.queuedResponseCount ?? 0;
+    this.databaseHealthRepairDialog?.destroy();
+    const needsSyncAcknowledgement = this.databaseHealthSnapshot?.storageMode === 'legacy';
+    this.databaseHealthRepairDialog = new ConfirmDialog({
+      title: 'Repair notification center',
+      message: `Rebuild affected notification indexes with a verified private backup? Invitations and history are preserved.${store.repair.duplicateDiagnostics > 0 ? ` ${store.repair.duplicateDiagnostics} older duplicate diagnostic record${store.repair.duplicateDiagnostics === 1 ? '' : 's'} will be removed.` : ''}${queuedResponses > 0 ? ` ${queuedResponses} queued calendar response${queuedResponses === 1 ? '' : 's'} will remain queued. Jin will not send, retry, cancel, or change ${queuedResponses === 1 ? 'it' : 'them'}.` : ' Jin will refuse the repair while related notification or sync work is pending.'}`,
+      checkboxLabel: needsSyncAcknowledgement ? 'External file sync is paused or isn’t used for this folder.' : undefined,
+      confirmLabel: 'Repair and recheck',
+      variant: 'danger',
+      onConfirm: async (acknowledged) => {
+        if (needsSyncAcknowledgement && !acknowledged) throw new Error('Confirm that external file sync is paused or not used before repairing.');
+        let result;
+        try { result = await repairNotificationCenter(confirmationId); }
+        catch { throw new Error('Repair was not performed. Run a new full check after pending work has finished.'); }
+        if (!result.repaired || !result.validation.integrityOk || result.validation.foreignKeyViolations > 0) {
+          throw new Error('Jin could not verify the notification-center repair. No success was recorded.');
+        }
+        if (!await this.checkDatabaseHealth()) {
+          this.databaseHealthResultTarget.textContent = 'Notification center repair completed, but the follow-up check did not complete. No calendar response was sent, retried, cancelled, or changed.';
+          return;
+        }
+        const queued = result.queuedResponsesPreserved ?? 0;
+        const pending = queued > 0 ? ` ${queued} queued calendar response${queued === 1 ? ' remains' : ' remain'} queued. No calendar request was made.` : '';
+        const receipt = result.recurrenceReceiptRecorded === true ? ' Jin recorded a local repair receipt to recognise this exact damage if it returns.' : ' Jin could not record a local repair receipt.';
+        this.databaseHealthResultTarget.textContent = result.backupLocation
+          ? `Notification center repaired and rechecked. ${result.duplicateDiagnosticsRemoved} duplicate diagnostic record${result.duplicateDiagnosticsRemoved === 1 ? '' : 's'} removed. Recovery backup: ${result.backupLocation}${result.backupCreatedAt ? `, ${new Date(result.backupCreatedAt).toLocaleString()}` : ''}.${pending}${receipt} You can check again at any time.`
+          : `Notification center repaired and rechecked.${pending}${receipt} You can check again at any time.`;
+      },
+      onClose: () => { this.databaseHealthRepairDialog = null; },
+    });
+    this.databaseHealthRepairDialog.open();
+  }
+
+  private confirmIndexRebuild(): void {
+    this.databaseHealthRepairDialog?.destroy();
+    const needsSyncAcknowledgement = this.databaseHealthSnapshot?.storageMode === 'legacy';
+    this.databaseHealthRepairDialog = new ConfirmDialog({
+      title: 'Rebuild local search index',
+      message: 'Rebuild the derived search index? Canonical notes, tasks, and events are preserved. Jin will refuse while the workspace needs attention.',
+      checkboxLabel: needsSyncAcknowledgement ? 'External file sync is paused or isn’t used for this folder.' : undefined,
+      confirmLabel: 'Rebuild and recheck',
+      variant: 'danger',
+      onConfirm: async (acknowledged) => {
+        if (needsSyncAcknowledgement && !acknowledged) throw new Error('Confirm that external file sync is paused or not used before rebuilding.');
+        let result;
+        try { result = await rebuildDatabaseIndex(); }
+        catch { throw new Error('Rebuild was not performed. Check the workspace, then run a new full check.'); }
+        if (!result.rebuilt) throw new Error('Jin did not confirm that the local search index was rebuilt.');
+        if (!await this.checkDatabaseHealth()) {
+          this.databaseHealthResultTarget.textContent = 'Local search index rebuild completed, but the follow-up check did not complete.';
+          return;
+        }
+        this.databaseHealthResultTarget.textContent = `Local search index rebuilt and rechecked. Canonical workspace files were unchanged. Completed ${new Date(result.completedAt).toLocaleString()}. You can check again at any time.`;
+      },
+      onClose: () => { this.databaseHealthRepairDialog = null; },
+    });
+    this.databaseHealthRepairDialog.open();
+  }
+
+  private databaseHealthGuidance(needsReview: boolean, needsSyncWarning: boolean): DocumentFragment {
+    const fragment = document.createDocumentFragment();
+    const heading = document.createElement('h3');
+    heading.className = 'settings-section__heading';
+    heading.textContent = 'Before a repair';
+    const copy = document.createElement('p');
+    copy.className = 'text-callout';
+    copy.textContent = needsReview
+      ? 'No automatic repair is available for this database. Keep originals and backups, then copy this report for support.'
+      : 'Pause external file sync before applying the available local repair.';
+    if (needsReview && needsSyncWarning) copy.textContent += ' Pause external file sync before applying any available local repair.';
+    fragment.append(heading, copy);
+    return fragment;
+  }
+
+  private safeDatabaseDiagnostic(message: string): string | null {
+    const normalized = message.toLowerCase();
+    if (normalized.includes('busy') || normalized.includes('locked')) return 'This database is busy. Wait for current work to finish, then check again.';
+    if (normalized.includes('pending notification')) return 'Notification work is pending. Wait for it to finish, then run a new full check.';
+    if (normalized.includes('expired') || normalized.includes('changed plan')) return 'The repair plan changed or expired. Run a new full check before retrying.';
+    if (normalized.includes('validation') || normalized.includes('backup')) return 'Jin could not verify a repair safely. Keep the original database and copy this report for support.';
+    return null;
+  }
+
+  private showDatabaseHealthError(message: string): void {
+    this.databaseHealthErrorTarget.textContent = message;
+    this.databaseHealthErrorTarget.classList.remove('hidden');
+  }
+
+  private clearDatabaseHealthError(): void {
+    this.databaseHealthErrorTarget.textContent = '';
+    this.databaseHealthErrorTarget.classList.add('hidden');
   }
 
   /** Check only what Jin can inspect locally. Cloud-provider progress is not available to the app. */

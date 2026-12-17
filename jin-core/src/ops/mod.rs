@@ -5,6 +5,7 @@ pub mod attach;
 pub mod calendar_projection;
 pub mod capture_review;
 pub mod collections;
+pub mod database_health;
 pub mod event_mutation;
 pub mod events;
 pub mod export;

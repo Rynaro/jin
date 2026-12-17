@@ -233,6 +233,12 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::export::set_timezones,
             commands::workspace::workspace_status,
             commands::workspace::refresh_workspace_projection,
+            commands::workspace::database_health,
+            commands::workspace::check_database_health,
+            commands::workspace::repair_notification_center,
+            commands::workspace::rebuild_database_index,
+            commands::workspace::preview_portable_migration,
+            commands::workspace::migrate_to_portable_workspace,
             commands::first_run::open_workspace_folder,
             notifications::notification_status,
             notifications::request_notification_permission,
@@ -242,6 +248,7 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
             commands::store_root::set_store_root,
             commands::store_root::get_store_root,
             commands::store_root::switch_store_root,
+            commands::store_root::switch_verified_portable_workspace,
             commands::store_root::close_store_root,
             // First-run setup. These commands are the only bridge surface used
             // before an initialized root exists.

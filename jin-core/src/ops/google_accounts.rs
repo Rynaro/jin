@@ -588,7 +588,9 @@ pub fn refresh_event_details<H: HttpClient>(
             last_synced_at: Some(chrono::Utc::now().to_rfc3339()),
         },
     )?;
-    crate::ops::api::refresh(root).map(|_| ())
+    crate::ops::api::refresh(root)?;
+    crate::notification_center::reconcile_calendar_invitation(root, event_id, chrono::Utc::now())?;
+    Ok(())
 }
 
 pub fn set_calendar_enabled(
