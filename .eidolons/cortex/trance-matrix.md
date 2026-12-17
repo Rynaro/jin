@@ -16,14 +16,14 @@ TRANCE is **never** the default. Auto-trigger requires **both** a complexity fla
 
 | Gate | Eidolon | Condition |
 |------|---------|-----------|
-| G1 — Discovery scatter | ATLAS | Surface > 25 files OR > 5 modules → scatter sub-agents per module, aggregate via Abstract phase |
-| G2 — Hard-decision consistency | FORGE | ≥ 3 plausible alternatives AND (high-stakes flag OR explicit TRANCE token) → N=3 reasoning traces, majority-vote |
+| G1 — Discovery scatter | Locke | Surface > 25 files OR > 5 modules → scatter sub-agents per module, aggregate via Abstract phase |
+| G2 — Hard-decision consistency | Ignis | ≥ 3 plausible alternatives AND (high-stakes flag OR explicit TRANCE token) → N=3 reasoning traces, majority-vote |
 | G3 — Spec evaluator-optimizer | RAMZA | Complexity ≥ 7/12 AND (high-stakes OR ambiguous reqs) → generator + evaluator, max 3 iterations |
 | G4 — Parallel implementation | Vivi | RAMZA emitted > 1 independent story AND budget bounded → one Vivi per track, worktree isolation |
-| G5 — Doc parallel synthesis | IDG | Large source artifact set AND topological order allows parallelism → per-section parallel, CHT per section, one-revision cap preserved |
-| G6 — Forensic counterfactuals | VIGIL | ≥ 2 plausible root-cause hypotheses AND bisect surface allows independent testing → parallel hypothesis tests on isolated bisects |
+| G5 — Doc parallel synthesis | Orran | Large source artifact set AND topological order allows parallelism → per-section parallel, CHT per section, one-revision cap preserved |
+| G6 — Forensic counterfactuals | Nashu | ≥ 2 plausible root-cause hypotheses AND bisect surface allows independent testing → parallel hypothesis tests on isolated bisects |
 
-**TRANCE refusals (immutable):** A refused capability does not become available at TRANCE. ATLAS still does not write. RAMZA still does not implement. IDG still does not retrieve. FORGE still does not tool-call. VIGIL still does not auto-apply patches. Per-Eidolon retry budgets remain enforced inside TRANCE. Gilgamesh (generalist, fallback-only) has no TRANCE form — it dispatches only at `standard` tier via Step-2(a); TRANCE escalation never applies to a Step-2(a) fallthrough.
+**TRANCE refusals (immutable):** A refused capability does not become available at TRANCE. Locke still does not write. RAMZA still does not implement. Orran still does not retrieve. Ignis still does not tool-call. Nashu still does not auto-apply patches. Per-Eidolon retry budgets remain enforced inside TRANCE. Gilgamesh (generalist, fallback-only) has no TRANCE form — it dispatches only at `standard` tier via Step-2(a); TRANCE escalation never applies to a Step-2(a) fallthrough.
 
 ---
 
@@ -31,12 +31,12 @@ TRANCE is **never** the default. Auto-trigger requires **both** a complexity fla
 
 | Eidolon | TRANCE form | Granted | Forbidden at TRANCE |
 |---|---|---|---|
-| ATLAS | Scatter sub-agents per module | Parallel fan-out (G1); worktree isolation; Abstract-phase aggregation | Writing, editing — D2 refusal stands |
+| Locke | Scatter sub-agents per module | Parallel fan-out (G1); worktree isolation; Abstract-phase aggregation | Writing, editing — D2 refusal stands |
 | RAMZA | Evaluator-optimizer loop on draft spec | Generator + evaluator + termination gate (G3); cap 3 iterations | Implementing code; > 3 cycles |
 | Vivi | Parallel feature branches in worktrees + verifier cascade | Multi-track implementation (G4); per-track verifier; loop shape remains bounded | Writing in a shared tree without isolation; novel architecture |
-| IDG | Parallel doc-section synthesis | Per-section parallelism with topological respect (G5); CHT verification per section | Retrieval; > 1 revision per section |
-| FORGE | Self-consistency on reasoning chains | N=3 (or N=5 high-stakes) sampled traces with majority-vote / judge-merge (G2) | Tool calls, retrieval, code emission; debate without heterogeneity |
-| VIGIL | Parallel hypothesis testing on isolated bisects | Counterfactual fan-out on worktrees (G6); 5-intervention budget preserved | Auto-apply patches; writing outside `verified-patch.diff` |
+| Orran | Parallel doc-section synthesis | Per-section parallelism with topological respect (G5); CHT verification per section | Retrieval; > 1 revision per section |
+| Ignis | Self-consistency on reasoning chains | N=3 (or N=5 high-stakes) sampled traces with majority-vote / judge-merge (G2) | Tool calls, retrieval, code emission; debate without heterogeneity |
+| Nashu | Parallel hypothesis testing on isolated bisects | Counterfactual fan-out on worktrees (G6); 5-intervention budget preserved | Auto-apply patches; writing outside `verified-patch.diff` |
 | Gilgamesh | None (standard-only fallback) | Bounded Step-2(a) fallthrough work | TRANCE escalation; routing, spawning, specialist or underspecified work |
 
 ---
@@ -50,12 +50,12 @@ The tier ladder `light < standard < deep` assigns a vendor-neutral capability le
 | Eidolon | Suggested tier | Rationale |
 |---|---|---|
 | RAMZA | deep | Default planner; mission-critical requirements and decision quality |
-| FORGE | deep | Deliberation; self-consistency via N=3 traces |
-| VIGIL | deep | Forensic; counterfactual chains require depth |
-| ATLAS | standard | Scout; deterministic retrieval first, LLM second |
+| Ignis | deep | Deliberation; self-consistency via N=3 traces |
+| Nashu | deep | Forensic; counterfactual chains require depth |
+| Locke | standard | Scout; deterministic retrieval first, LLM second |
 | Vivi | standard | Default coder; iterative implementation and verification |
 | Gilgamesh | standard | Bounded fallback generalist; autonomous non-specialist work |
-| IDG | light | Scriber; synthesis from provided context |
+| Orran | light | Scriber; synthesis from provided context |
 | Kupo | light | Executor; localized micro-tasks |
 
 **Resolution precedence** (most-specific wins): per-member PIN → per-tier calibration → active profile → roster `suggested_tier` → class default → nexus `default_profile`. Use `eidolons model show` to inspect resolved values; `eidolons model use` to override.
@@ -77,10 +77,10 @@ The tier ladder `light < standard < deep` assigns a vendor-neutral capability le
 
 ## Refusal Gates (TRANCE MUST NOT override these)
 
-- **R1** — Refused capabilities remain refused at TRANCE. ATLAS still does not write. RAMZA still does not implement. IDG still does not retrieve. FORGE still does not tool-call. VIGIL still does not auto-apply patches.
-- **R2** — FORGE parallel fan-out is reasoning-only. FORGE's TRANCE is self-consistency on reasoning chains; it does not gain tool access.
+- **R1** — Refused capabilities remain refused at TRANCE. Locke still does not write. RAMZA still does not implement. Orran still does not retrieve. Ignis still does not tool-call. Nashu still does not auto-apply patches.
+- **R2** — Ignis parallel fan-out is reasoning-only. Ignis's TRANCE is self-consistency on reasoning chains; it does not gain tool access.
 - **R3** — Bounded budgets are inviolable. Per-Eidolon retry budgets remain enforced inside TRANCE. TRANCE adds parallelism, not a fresh budget.
-- **R4** — D5 unbounded reflection forbidden. TRANCE may not extend reflection loops past published caps (RAMZA 3 cycles, IDG 1 revision, Vivi’s configured retry ceiling).
+- **R4** — D5 unbounded reflection forbidden. TRANCE may not extend reflection loops past published caps (RAMZA 3 cycles, Orran 1 revision, Vivi’s configured retry ceiling).
 - **R5** — Partial-team deployment degrades gracefully. If a needed Eidolon is not installed (`eidolons.lock` check), TRANCE is degraded: cortex emits a `[GAP]` and a fallback chain rather than spawning fan-out into a member that doesn't exist.
 
 ---
@@ -103,4 +103,4 @@ The tier ladder `light < standard < deep` assigns a vendor-neutral capability le
 |---|---|---|
 | OQ-1 | LLM-self-routing against descriptors is good enough for v1. | Migrate to calibrated classifier (RouteLLM) when mis-routing > 10% in telemetry. |
 | OQ-4 | TRANCE-on-demand is the right v1 stance. | Add TRANCE-default flag in `eidolons.yaml`; cortex still emits `[DECISION]` at C4 ceilings. |
-| OQ-7 | Self-consistency at N=3/N=5 is right for FORGE-TRANCE. | Tune from logs; drop N back to 3 or standard if empirical evidence disagrees. |
+| OQ-7 | Self-consistency at N=3/N=5 is right for Ignis-TRANCE. | Tune from logs; drop N back to 3 or standard if empirical evidence disagrees. |

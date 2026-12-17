@@ -1,0 +1,1 @@
+../../../.eidolons/orran/skills/section-parallel/SKILL.md

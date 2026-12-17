@@ -12,21 +12,21 @@ The active roster defines eligible members. The [pinned ECL composition referenc
 Every chain step records `edge_origin: "roster" | "composition" | "implicit"`.
 
 ```
-ATLAS  ──(roster:downstream)──▶  RAMZA
-ATLAS  ──(roster:downstream)──▶  Vivi        # documented bypass
+Locke  ──(roster:downstream)──▶  RAMZA
+Locke  ──(roster:downstream)──▶  Vivi        # documented bypass
 RAMZA ──(roster:downstream)──▶ Vivi
-Vivi ──(roster:downstream)──▶ IDG
-RAMZA ──(composition.md)────▶  IDG            # plan-only docs
-ATLAS  ──(composition.md)────▶  IDG            # read-only audits
-VIGIL  ──(roster:lateral)──────▶ RAMZA / IDG / FORGE / ATLAS / Vivi
-FORGE  ──(composition.md:67-68)▶ <any caller>  # consultation return
+Vivi ──(roster:downstream)──▶ Orran
+RAMZA ──(composition.md)────▶  Orran            # plan-only docs
+Locke  ──(composition.md)────▶  Orran            # read-only audits
+Nashu  ──(roster:lateral)──────▶ RAMZA / Orran / Ignis / Locke / Vivi
+Ignis  ──(composition.md:67-68)▶ <any caller>  # consultation return
 orchestrator ─(dispatch)─▶ Kupo  # localized ≤2-file verifier-backed micro-task; Eidolons FLAG, the orchestrator dispatches (subagents cannot spawn subagents)
 Kupo   ──(PROPOSE)──▶ <delegating parent>       # verified edit-proposal; parent applies & commits (Kupo never commits)
 ANY    ──(any)──▶  human                        # implicit terminal
 ```
 
 Lateral edges are bidirectional; both directions are roster-declared via the lateral array
-(`vigil.handoffs.lateral: [atlas, ramza, vivi, idg, forge]`). VIGIL→{atlas,ramza,vivi,idg,forge}
+(`nashu.handoffs.lateral: [locke, ramza, vivi, orran, ignis]`). Nashu→{locke,ramza,vivi,orran,ignis}
 edges previously marked `[DISPUTED]` (OQ-3) are now confirmed roster-declared.
 
 **Kupo (executor) is orchestrator-dispatched.** No Eidolon subagent can spawn Kupo
@@ -34,27 +34,37 @@ edges previously marked `[DISPUTED]` (OQ-3) are now confirmed roster-declared.
 dispatcher**. An Eidolon may FLAG a localized micro-task in its hand-off report; the
 orchestrator reads that flag and dispatches Kupo (orchestrator-brokered). The
 conceptual `<from>→kupo` / `kupo→<from>` edges in `kupo.handoffs.upstream`
-[ramza, vigil, forge, vivi, atlas] and the per-edge ECL contracts
+[ramza, nashu, ignis, vivi, locke] and the per-edge ECL contracts
 (`<from>-to-kupo.yaml` DELEGATE; `kupo-to-<from>.yaml` PROPOSE/INFORM/ESCALATE/REFUSE)
 remain the **wire-contract identity** for the artifact each Eidolon flags — they
 describe the *artifact shape and authorship*, not a runtime subagent-spawn.
-`kupo→atlas` carries no PROPOSE (a read-only scout's flagged task cannot be applied
+`kupo→locke` carries no PROPOSE (a read-only scout's flagged task cannot be applied
 by the scout). Kupo is a **worker, never a router** — it replies to the orchestrator
 that dispatched it.
 
 ---
 
+## Member aliases on handoffs
+
+Resolve the sender and receiver using the same pairs as in `agent-naming.md`.
+Compare each actor once for permissions, independence and memory scope. Verify
+the original payload bytes and keep the original attribution. An alias creates
+no additional edge or witness. For a legacy run or an old or unknown receiver,
+use the former IDs in both the envelope and payload before hashing. Use the
+current IDs when the verified release supports them. Never retry a refused
+handoff under a different name.
+
 ## Disambiguation Table
 
 | Prompt class | Default route | Override condition |
 |---|---|---|
-| "Fix the bug" | Vivi standard | Prior attempt failed in this conversation OR stack trace + "flaky" → VIGIL |
+| "Fix the bug" | Vivi standard | Prior attempt failed in this conversation OR stack trace + "flaky" → Nashu |
 | "Design X" | RAMZA standard | Prompt also asks to write code → RAMZA → Vivi chain |
-| "Find and fix" | ATLAS → Vivi direct | Surface > complexity threshold OR "unclear requirements" → ATLAS → RAMZA → Vivi |
-| "Document this" | IDG | Prior artifact missing on disk → re-route ATLAS first (IDG refuses retrieval) |
-| "Should we use X or Y?" | FORGE | Decision is also implementable → FORGE → RAMZA chain |
-| "Audit the auth flow" | ATLAS standard | Auditor wants written narrative → ATLAS → IDG |
-| "Write a runbook" with no source artifacts | CLARIFY (IDG cannot retrieve) | User provides artifacts → IDG |
+| "Find and fix" | Locke → Vivi direct | Surface > complexity threshold OR "unclear requirements" → Locke → RAMZA → Vivi |
+| "Document this" | Orran | Prior artifact missing on disk → re-route Locke first (Orran refuses retrieval) |
+| "Should we use X or Y?" | Ignis | Decision is also implementable → Ignis → RAMZA chain |
+| "Audit the auth flow" | Locke standard | Auditor wants written narrative → Locke → Orran |
+| "Write a runbook" with no source artifacts | CLARIFY (Orran cannot retrieve) | User provides artifacts → Orran |
 
 ---
 
@@ -62,14 +72,14 @@ that dispatched it.
 
 | Template | Edge origins | Spec source |
 |---|---|---|
-| plan-before-build | roster (ATLAS→RAMZA), roster (RAMZA→Vivi), roster (Vivi→IDG) | MANIFESTO.md §"What you can do" row 1; composition.md |
-| audit-without-touching | composition.md (ATLAS→IDG) | Preset `research`; MANIFESTO.md:79 |
+| plan-before-build | roster (Locke→RAMZA), roster (RAMZA→Vivi), roster (Vivi→Orran) | MANIFESTO.md §"What you can do" row 1; composition.md |
+| audit-without-touching | composition.md (Locke→Orran) | Preset `research`; MANIFESTO.md:79 |
 | ship-fast | roster (RAMZA→Vivi) | Preset `plan-and-build` |
-| direct-implementation-bypass | roster (ATLAS→Vivi) | roster/index.yaml:60; spec §7.3 |
-| decide-then-implement | composition.md (FORGE→caller), roster (RAMZA→Vivi) | composition.md:60-69 |
-| forensic-then-fix | composition.md (VIGIL→Vivi) | roster/index.yaml:298; composition.md:46-48 |
-| failed-attempt-recovery | composition.md (Vivi failure → VIGIL) | .eidolons/vivi/skills/failure-recovery/SKILL.md |
-| decision-only | (terminal FORGE) | composition.md:60-69 |
+| direct-implementation-bypass | roster (Locke→Vivi) | roster/index.yaml:60; spec §7.3 |
+| decide-then-implement | composition.md (Ignis→caller), roster (RAMZA→Vivi) | composition.md:60-69 |
+| forensic-then-fix | composition.md (Nashu→Vivi) | roster/index.yaml:298; composition.md:46-48 |
+| failed-attempt-recovery | composition.md (Vivi failure → Nashu) | .eidolons/vivi/skills/failure-recovery/SKILL.md |
+| decision-only | (terminal Ignis) | composition.md:60-69 |
 
 ---
 
@@ -89,7 +99,7 @@ depends on whether junction is present in the project:
 - `mcp__junction__*` tools are registered in the project `.mcp.json` (a project-wide
   transport surface reachable by all hosts — claude-code, cursor, opencode).
 - `mcp__junction__*` tools **never** appear in any agent's `tools:` allowlist line.
-  They are not wired into ATLAS, RAMZA, Vivi, IDG, FORGE, or VIGIL tool lists.
+  They are not wired into Locke, RAMZA, Vivi, Orran, Ignis, or Nashu tool lists.
 - `wiring_mode: transport` in the catalogue encodes this distinction explicitly.
   The `mcp_wiring_grant_targets` function short-circuits on this field, producing
   zero agent-file targets.
@@ -99,10 +109,10 @@ junction bus endpoint; individual Eidolons do not interact with junction directl
 
 ---
 
-## ATLAS MCP-first When atlas-aci Present
+## Locke MCP-first When atlas-aci Present
 
 When `atlas-aci` is installed in the target project (i.e. `mcp__atlas-aci__*`
-tools are wired into ATLAS's `tools:` allowlist), ATLAS applies MCP-first
+tools are wired into Locke's `tools:` allowlist), Locke applies MCP-first
 precedence for structural reads:
 
 | Structural task | Preferred | Fallback |
@@ -114,7 +124,7 @@ precedence for structural reads:
 | Graph query | `mcp__atlas-aci__graph_query` | — (no native equivalent) |
 
 This is the opposite of junction's transport model: `atlas-aci` is a genuine
-**in-agent capability** that is injected into ATLAS's allowlist (the catalogue grants Atlas-ACI to ATLAS, Kupo and Vivi). MCP-first preference maximises
+**in-agent capability** that is injected into Locke's allowlist (the catalogue grants Atlas-ACI to Locke, Kupo and Vivi). MCP-first preference maximises
 the structural intelligence of the graph backend while keeping native tools as a
 reliable fallback when atlas-aci is absent.
 
@@ -130,7 +140,7 @@ means allowlist-injection for all installed Eidolons, not transport-eligibility)
 | Wiring dimension | junction | atlas-aci | crystalium |
 |---|---|---|---|
 | `wiring_mode` | `transport` | `allowlist` (default) | `allowlist` (default) |
-| Agent `tools:` injection | Never | ATLAS only | All six Eidolons |
+| Agent `tools:` injection | Never | Locke only | All six Eidolons |
 | `.mcp.json` server entry | Yes | Yes | Yes |
 | Rationale | Bus; parent dispatches | In-agent structural reads | Shared memory; every Eidolon recalls/commits |
 
@@ -148,5 +158,5 @@ see `memory-protocol.md`.
 
 | ID | Assumption | Mitigation |
 |---|---|---|
-| OQ-3 | VIGIL lateral edges are roster-declared via `vigil.handoffs.lateral`. | Resolved 2026-05-08 — `[DISPUTED]` markers removed; lateral array is the authoritative roster declaration. |
+| OQ-3 | Nashu lateral edges are roster-declared via `nashu.handoffs.lateral`. | Resolved 2026-05-08 — `[DISPUTED]` markers removed; lateral array is the authoritative roster declaration. |
 | OQ-6 | Max 2 reroutes per turn is sufficient to prevent ping-pong. | Raise cap with explicit `[BLOCKED]` exit; never remove the cap. |

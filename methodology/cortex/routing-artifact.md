@@ -71,10 +71,10 @@ refusal_rerouting: false
 ### Chain dispatch
 
 ```yaml
-selected: [ATLAS, RAMZA, Vivi]
+selected: [Locke, RAMZA, Vivi]
 tier: standard
 chain:
-  - eidolon: ATLAS
+  - eidolon: Locke
     role: scout
     edge_origin: roster
   - eidolon: RAMZA

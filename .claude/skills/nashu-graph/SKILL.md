@@ -1,0 +1,1 @@
+../../../.eidolons/nashu/skills/graph/SKILL.md

@@ -16,20 +16,20 @@ Relocated out of the EIDOLONS.md always-loaded region per R-021/R-022
 
 | Template | Steps | When |
 |----------|-------|------|
-| **scout-diagnose-decide-plan-fix** | ATLAS → VIGIL → FORGE → RAMZA → Vivi → IDG | Every routed class present — the full pipeline (widest) |
-| **scout-diagnose-plan-fix** | ATLAS → VIGIL → RAMZA → Vivi → IDG | Unfamiliar code + a live failure + a build |
-| **scout-diagnose-decide-fix** | ATLAS → VIGIL → FORGE → Vivi → IDG | Unfamiliar code + a live failure + a decision + a fix |
-| **plan-before-build** | ATLAS → RAMZA → Vivi → IDG | Unfamiliar code + multi-component change |
-| **scout-diagnose-fix** | ATLAS → VIGIL → Vivi → IDG | Unfamiliar code + a live failure + a fix, no spec needed |
-| **diagnose-then-plan-then-fix** | VIGIL → RAMZA → Vivi | A live failure that needs a spec before the patch |
-| **scout-then-spec** | ATLAS → RAMZA | Discovery + spec verbs co-occur (V3) |
-| **audit-without-touching** | ATLAS → IDG | "Audit", "explain", "review" with no write intent |
+| **scout-diagnose-decide-plan-fix** | Locke → Nashu → Ignis → RAMZA → Vivi → Orran | Every routed class present — the full pipeline (widest) |
+| **scout-diagnose-plan-fix** | Locke → Nashu → RAMZA → Vivi → Orran | Unfamiliar code + a live failure + a build |
+| **scout-diagnose-decide-fix** | Locke → Nashu → Ignis → Vivi → Orran | Unfamiliar code + a live failure + a decision + a fix |
+| **plan-before-build** | Locke → RAMZA → Vivi → Orran | Unfamiliar code + multi-component change |
+| **scout-diagnose-fix** | Locke → Nashu → Vivi → Orran | Unfamiliar code + a live failure + a fix, no spec needed |
+| **diagnose-then-plan-then-fix** | Nashu → RAMZA → Vivi | A live failure that needs a spec before the patch |
+| **scout-then-spec** | Locke → RAMZA | Discovery + spec verbs co-occur (V3) |
+| **audit-without-touching** | Locke → Orran | "Audit", "explain", "review" with no write intent |
 | **ship-fast** | RAMZA → Vivi | Known terrain, scoped feature |
-| **direct-implementation-bypass** | ATLAS → Vivi (skip RAMZA) | Complexity < 7/12 AND small surface AND unambiguous reqs; emit `[DECISION]` |
-| **decide-then-implement** | FORGE → RAMZA → Vivi | "Should we use X or Y, then build it" |
-| **forensic-then-fix** | VIGIL → Vivi | Bug with reproduction + verified patch suggestion |
-| **failed-attempt-recovery** | (prior coder failure) → VIGIL → Vivi | Conversation shows prior coder Reflect-exhaustion |
-| **decision-only** | FORGE | No code touching; deliberation emitting verdict + assumptions |
+| **direct-implementation-bypass** | Locke → Vivi (skip RAMZA) | Complexity < 7/12 AND small surface AND unambiguous reqs; emit `[DECISION]` |
+| **decide-then-implement** | Ignis → RAMZA → Vivi | "Should we use X or Y, then build it" |
+| **forensic-then-fix** | Nashu → Vivi | Bug with reproduction + verified patch suggestion |
+| **failed-attempt-recovery** | (prior coder failure) → Nashu → Vivi | Conversation shows prior coder Reflect-exhaustion |
+| **decision-only** | Ignis | No code touching; deliberation emitting verdict + assumptions |
 
 ### Explicit phases
 
@@ -38,8 +38,8 @@ request distinct eligible roles and the template skips one, the kernel
 composes `explicit-phases` in the order defined by `roster/routing.yaml`.
 This also works when no template matches. It retains the selected template’s
 implicit steps and honors named peers within each class. For example,
-`scan, reason, plan and implement` adds FORGE to the usual ATLAS → RAMZA →
-Vivi → IDG chain. A reference to “the reason” inside a sentence adds no step.
+`scan, reason, plan and implement` adds Ignis to the usual Locke → RAMZA →
+Vivi → Orran chain. A reference to “the reason” inside a sentence adds no step.
 
 The CLI tests cover all 57 multi-role subsets using one explicit English
 phrase per role. Implicit keyword matches still depend on the template

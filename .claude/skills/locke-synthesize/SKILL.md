@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/synthesize/SKILL.md

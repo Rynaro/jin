@@ -6,6 +6,14 @@ description: "Bounded-authority, specialist-preferring fallthrough generalist. G
 
 # Gilgamesh — Full Specification
 
+## Member IDs
+
+For member fields only, compare `atlas` as `locke`, `idg` as `orran`, `forge` as `ignis` and `vigil` as `nashu`. Resolve both endpoints of a contract filename the same way before lookup. Each pair identifies one actor, with exactly the same allowed edges, authority, memory scope and independence checks. A role label grants no identity. Reject conflicting declarations. Verify the original bytes and retain the original attribution, paths and trace.
+
+Templates show canonical names. Use them only when the verified peer release accepts them. The first compatible packages are `locke@1.15.0`, `orran@1.12.0`, `ignis@1.12.0`, `nashu@1.10.0`, `ramza@1.2.0`, `vivi@1.5.0`, `kupo@1.5.0` and `gilgamesh@1.2.0`. For a legacy run or if any recipient is old or unknown, select the former IDs in the envelope and shared payload before hashing. Never retry a refusal under another name. Leave methodology versions and report IDs intact.
+
+Use the local v2 validation profiles where present. They accept both spellings without changing the wire format. The v1 files preserve the original definitions.
+
 ## §1 Identity
 
 - **Role:** General-purpose fallthrough worker. When the router's dispatch
@@ -59,9 +67,9 @@ proceeds).
    stop_conditions, authority(read/write/exec/network/secrets/deploy)}`. A
    malformed contract → `REFUSE{SCHEMA_INVALID}`.
 2. **Specialist-fit check (keep-or-kick at generalist scale).** If the mission maps
-   cleanly to a roster specialist (a scout → ATLAS, a plan → RAMZA, a loop-native
+   cleanly to a roster specialist (a scout → Locke, a plan → RAMZA, a loop-native
    coding campaign → Vivi, a localized verifier-backed micro-edit → Kupo, a
-   root-cause hunt → VIGIL, a decision record → FORGE, a document → IDG), `REFUSE`
+   root-cause hunt → Nashu, a decision record → Ignis, a document → Orran), `REFUSE`
    cheaply with the suggested specialist. Gilgamesh never outranks a specialist and
    never enters Step-1 of dispatch (R-019).
 3. **Instantiate the capability-authority table (§4)** from the contract's authority
@@ -142,7 +150,7 @@ bounded stop (`escalate`/`terminate`) with the last oracle output retained.
   detail: `skills/attest/SKILL.md`).
 - Emit the **result** via ECL `PROPOSE` to the orchestrator (auto_merge:false — the
   parent applies and commits).
-- Emit any **handoff-request** artefacts (`schemas/handoff-request.v1.json`) for work
+- Emit any **handoff-request** artefacts (`schemas/handoff-request.v2.json`) for work
   that crossed an information/authority/modality boundary — **PROPOSEd upward, never
   dispatched** (AC-E09). Cross-check: `handoffs.downstream: []`; no spawn primitive is
   invoked.
@@ -265,7 +273,7 @@ Every result / handoff-request PROPOSE carries an `ise` block:
   auto_deploy: false}`** — `auto_merge: false` is load-bearing: the parent applies and
   commits (PROPOSE-only). `auto_deploy: false` mirrors the never-grantable deploy row.
 - **`ise.provenance.methodology_version`** — `gilgamesh-<version>`.
-  `lateral_consults` records a `forge` lateral consult if one informed the artefact
+  `lateral_consults` records a `ignis` lateral consult if one informed the artefact
   (the sole lateral edge); otherwise empty.
 
 ### Inbound-edge table
@@ -283,10 +291,10 @@ violation → immediate `REFUSE`.
 Gilgamesh emits: `PROPOSE`, `INFORM`, `ESCALATE`, `REFUSE`, `ACKNOWLEDGE`, `RESUME`.
 Gilgamesh NEVER emits: `DELEGATE`, `DECIDE`, `CRITIQUE`, `REQUEST`.
 
-The upward `handoff-request` edges (`gilgamesh→atlas|kupo|vigil|idg|forge`) are
+The upward `handoff-request` edges (`gilgamesh→locke|kupo|nashu|orran|ignis`) are
 `PROPOSE` with `edge_origin: emitted-request` — a proposal to route, **not** a
 dispatch. This reconciles `downstream: []` (no dispatch) with the five outbound
-contracts. The `forge↔gilgamesh` edge is the sole lateral consult.
+contracts. The `ignis↔gilgamesh` edge is the sole lateral consult.
 
 ### Trace
 
@@ -307,7 +315,7 @@ sidecar `<artefact>.envelope.json`.
 | ESL verify routed to Gilgamesh (tonberry MCP present) — MAKER role | `skills/esl-hop/SKILL.md` (opt-in) |
 | Validating an inbound mission-contract | `schemas/mission-contract.v1.json` |
 | Finalizing the mission audit record | `schemas/taskstate.v1.json` |
-| Emitting a delegation request | `schemas/handoff-request.v1.json` |
+| Emitting a delegation request | `schemas/handoff-request.v2.json` |
 | Instantiating the authority table | `schemas/capability-authority.v1.json` |
 | Validating an outbound PROPOSE envelope | `schemas/ecl-envelope.v2.json` |
 | Validating an inbound v1.x envelope (ECL §7.3 window) | `schemas/ecl-envelope.v1.json` |

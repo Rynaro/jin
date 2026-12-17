@@ -1,0 +1,1 @@
+../../../.eidolons/ignis/skills/self-consistency/SKILL.md

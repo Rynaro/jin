@@ -1,0 +1,1 @@
+../../../.eidolons/nashu/skills/esl-hop/SKILL.md

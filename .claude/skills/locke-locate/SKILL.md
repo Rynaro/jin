@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/locate/SKILL.md

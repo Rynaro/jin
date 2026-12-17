@@ -1,0 +1,1 @@
+../../../.eidolons/ignis/skills/deliberation/SKILL.md

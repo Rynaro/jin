@@ -1,0 +1,1 @@
+../../../.eidolons/orran/skills/verification/SKILL.md

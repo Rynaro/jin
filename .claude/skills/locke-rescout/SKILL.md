@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/rescout/SKILL.md
