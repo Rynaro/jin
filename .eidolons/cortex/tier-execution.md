@@ -61,7 +61,7 @@ already instances of it:
 - **Kupo**'s bounded ≤2-file micro-task scope — the light-tier row taken to
   its floor: one orchestrator-dispatched step, mechanically verified.
 - **`eidolons sandbox loop`'s escalation cascade** (`roster/aci.yaml`
-  `escalation:` — category-counter/ceiling → VIGIL hand-off) — deterministic
+  `escalation:` — category-counter/ceiling → Nashu hand-off) — deterministic
   escalation by rule, never the worker's own "I'm done" claim.
 
 `roster/routing.yaml` `suggested_tier` (and any future `degraded_mode` /

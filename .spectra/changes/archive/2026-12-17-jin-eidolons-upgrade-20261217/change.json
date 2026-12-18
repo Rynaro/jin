@@ -1,0 +1,39 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-eidolons-upgrade-20261217",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "kupo",
+  "acceptance_checks": [
+    {
+      "id": "AC-version-consistency",
+      "given": "Jin has a configured Eidolons release and eight declared members",
+      "when": "The project upgrade and reconciliation complete",
+      "then": "The lock shall resolve every declared member to the latest compatible stable release, the core version stamps shall agree with the active CLI and a repeat check shall find no eligible member upgrades.",
+      "verify_method": "Compare eidolons version, eidolons.yaml, eidolons.lock and eidolons upgrade --check --project --json before and after the upgrade."
+    },
+    {
+      "id": "AC-integrity-and-routing",
+      "given": "Jin declares its installed Eidolons and Codex host wiring",
+      "when": "The upgraded installation is verified",
+      "then": "Each member shall pass integrity and structural checks and a representative Codex request shall route to an installed agent or chain.",
+      "verify_method": "Run eidolons verify, verify-release --strict, doctor --deep, harness check and a representative eidolons run --host codex --json. Compare external availability issues to the baseline."
+    },
+    {
+      "id": "AC-preservation",
+      "given": "The existing worktree state and project preferences are recorded",
+      "when": "Upgrade-generated changes are reviewed",
+      "then": "Unrelated edits, host settings, model choices, MCP membership, enforcement settings and version constraints shall retain their meaning across any required name migration.",
+      "verify_method": "Compare Git status and diff with the baseline, review manifest, lock and adapter settings, and inspect eidolons model show and MCP health."
+    }
+  ],
+  "spec_ref": ".spectra/changes/jin-eidolons-upgrade-20261217/spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-17-jin-eidolons-upgrade-20261217",
+  "has_code": true,
+  "memory_preflight": {
+    "ran": true,
+    "records": 3
+  }
+}

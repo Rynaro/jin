@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/abstract/SKILL.md

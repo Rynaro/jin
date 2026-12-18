@@ -1,0 +1,1 @@
+../../../.eidolons/orran/skills/esl-hop/SKILL.md

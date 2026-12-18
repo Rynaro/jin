@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/verify-incoming/SKILL.md

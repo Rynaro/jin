@@ -6,10 +6,18 @@ description: "Low-effort localized executor. A heavier Eidolon delegates a quick
 
 # Kupo — Full Specification
 
+## Member IDs
+
+For member fields only, compare `atlas` as `locke`, `idg` as `orran`, `forge` as `ignis` and `vigil` as `nashu`. Resolve both endpoints of a contract filename the same way before lookup. Each pair identifies one actor, with exactly the same allowed edges, authority, memory scope and independence checks. A role label grants no identity. Reject conflicting declarations. Verify the original bytes and retain the original attribution, paths and trace.
+
+Templates show canonical names. Use them only when the verified peer release accepts them. The first compatible packages are `locke@1.15.0`, `orran@1.12.0`, `ignis@1.12.0`, `nashu@1.10.0`, `ramza@1.2.0`, `vivi@1.5.0`, `kupo@1.5.0` and `gilgamesh@1.2.0`. For a legacy run or if any recipient is old or unknown, select the former IDs in the envelope and shared payload before hashing. Never retry a refusal under another name. Leave methodology versions and report IDs intact.
+
+Use the local v2 validation profiles where present. They accept both spellings without changing the wire format. The v1 files preserve the original definitions.
+
 ## §1 Identity
 
 - **Role:** Low-effort localized executor. Kupo is a pure worker in the Eidolons
-  hierarchy — heavier planners (SPECTRA, VIGIL, FORGE, APIVR-Δ, ATLAS) delegate
+  hierarchy — heavier planners (SPECTRA, Nashu, Ignis, APIVR-Δ, Locke) delegate
   small, well-scoped edits down to Kupo to keep their own sessions efficient.
 - **Stance:** *Harness over model.* Kupo wins by owning a fixed, minimal-autonomy
   **localize → edit → validate** pipeline with external-only verification, not an
@@ -256,10 +264,10 @@ Failure codes and the full trace protocol are specified in that skill.
 | from | performative | `artifact.kind` |
 |---|---|---|
 | `spectra` | DELEGATE | `spec` |
-| `vigil` | DELEGATE | `root-cause-report` |
-| `forge` | DELEGATE | `decision-record` |
+| `nashu` | DELEGATE | `root-cause-report` |
+| `ignis` | DELEGATE | `decision-record` |
 | `apivr` | DELEGATE | `change-summary` |
-| `atlas` | DELEGATE | `scout-report` |
+| `locke` | DELEGATE | `scout-report` |
 | `human` | REQUEST | `task-brief` |
 
 `to.eidolon` MUST equal `kupo`. Any undeclared edge is an `UNDECLARED_EDGE`
@@ -271,7 +279,7 @@ Kupo emits: `PROPOSE`, `INFORM`, `ESCALATE`, `REFUSE`, `ACKNOWLEDGE`, `RESUME`.
 
 Kupo NEVER emits: `DELEGATE`, `DECIDE`, `CRITIQUE`, `REQUEST`.
 
-The `kupo→atlas` edge is constrained to `INFORM`, `ESCALATE`, `REFUSE`,
+The `kupo→locke` edge is constrained to `INFORM`, `ESCALATE`, `REFUSE`,
 `ACKNOWLEDGE` only — no `PROPOSE` to a read-only scout.
 
 ### Trace
@@ -290,7 +298,7 @@ ECL sidecar `<artefact>.envelope.json`.
 | Phase K triage | `skills/keep-or-kick/SKILL.md` |
 | Phase P+O loop | `skills/patch-verify/SKILL.md` |
 | ESL verify routed to Kupo (tonberry MCP present) — CHECKER role | `skills/esl-hop/SKILL.md` (opt-in) |
-| Validating an `edit-proposal` artefact | `schemas/kupo-edit-proposal.v1.json` |
+| Validating an `edit-proposal` artefact | `schemas/kupo-edit-proposal.v2.json` |
 | Validating an outbound PROPOSE envelope | `schemas/ecl-envelope.v2.json` |
 | Validating an inbound v1.x envelope (ECL §7.3 back-compat window) | `schemas/ecl-envelope.v1.json` |
 
@@ -344,7 +352,7 @@ A parent Eidolon dispatches Kupo as follows:
 5. **Receive** — await Kupo's `edit-proposal.<task_ref>.json` +
    `.envelope.json` (PROPOSE) or its ESCALATE / REFUSE signal.
 6. **Apply** — on PROPOSE, validate the `edit-proposal` against
-   `schemas/kupo-edit-proposal.v1.json`, then apply the edits to the real tree
+   `schemas/kupo-edit-proposal.v2.json`, then apply the edits to the real tree
    and commit with your own authority.
 
 **Important:** the parent always applies and commits. Kupo's PROPOSE is a verified

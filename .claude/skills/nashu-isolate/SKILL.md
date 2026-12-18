@@ -1,0 +1,1 @@
+../../../.eidolons/nashu/skills/isolate/SKILL.md

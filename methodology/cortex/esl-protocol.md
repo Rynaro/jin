@@ -29,7 +29,7 @@ ESL stays opt-in per `esl-1.0` §1.4. The mandatory mechanical right-sizing gate
   RAMZA spec (GIVEN/WHEN/THEN + acceptance_checks) + shortened lifecycle
   (states 0→2→3→4).
 - **Full** (/12 ≥ 7 OR trade-off present OR system-wide blast radius): all five
-  states with FORGE deliberation.
+  states with Ignis deliberation.
 
 **Graceful degradation:** tonberry absent OR project not ESL-enabled → fall back
 to normal Eidolon routing (spec→implement→review) WITHOUT lifecycle artifacts.
@@ -43,13 +43,13 @@ change folder lives at `.spectra/changes/<change_id>/`.
 
 | State | Owner Eidolon | Orchestrator action | Performative |
 |-------|---------------|---------------------|--------------|
-| `proposed` | RAMZA (specify) | `tonberry propose --change_id <id> --maker vivi --checker <kupo\|vigil> --has_code <bool>`; `tonberry right_size …` → tier | `PROPOSE` |
-| `[deliberated]` | FORGE (only full + real trade-off) | `tonberry transition … deliberated` after FORGE CRITIQUE/DECIDE; SKIP for lite/trivial | `CRITIQUE`→`PROPOSE`; `DECIDE` |
+| `proposed` | RAMZA (specify) | `tonberry propose --change_id <id> --maker vivi --checker <kupo\|nashu> --has_code <bool>`; `tonberry right_size …` → tier | `PROPOSE` |
+| `[deliberated]` | Ignis (only full + real trade-off) | `tonberry transition … deliberated` after Ignis CRITIQUE/DECIDE; SKIP for lite/trivial | `CRITIQUE`→`PROPOSE`; `DECIDE` |
 | (spec) | RAMZA | emits `spec.{md,yaml}` into the change folder (lite = one-page) | (artifact) |
 | `in_progress` | Vivi (MAKER, isolated worktree) | `tonberry transition … in_progress`; dispatch Vivi to implement | `DELEGATE` / `ACKNOWLEDGE` |
-| `verified` | Kupo verifier (VIGIL on failure) — **MAKER ≠ CHECKER** | dispatch the DISTINCT checker to verify acceptance_checks; compose the verify envelope (`from.eidolon` = checker); `tonberry verify --mode <lock enforcement>`; `tonberry transition … verified` | `INFORM(verify_pass)` / `ESCALATE` |
+| `verified` | Kupo verifier (Nashu on failure) — **MAKER ≠ CHECKER** | dispatch the DISTINCT checker to verify acceptance_checks; compose the verify envelope (`from.eidolon` = checker); `tonberry verify --mode <lock enforcement>`; `tonberry transition … verified` | `INFORM(verify_pass)` / `ESCALATE` |
 | (drift) | the checker | `tonberry drift_check --checker <checker>` before archive | (internal) |
-| `archived` | IDG (scriber) | `tonberry archive` (MOVES `.spectra/changes/<id>/` → `archive/<date>-<id>/`); IDG documents; route the promotion-intent envelope to `mcp__crystalium__ingest` if available | `ACKNOWLEDGE`; `INFORM(promotion)` |
+| `archived` | Orran (scriber) | `tonberry archive` (MOVES `.spectra/changes/<id>/` → `archive/<date>-<id>/`); Orran documents; route the promotion-intent envelope to `mcp__crystalium__ingest` if available | `ACKNOWLEDGE`; `INFORM(promotion)` |
 | (escalation) | nexus | `eidolons mcp assess tonberry` records enforcement (on archive / cadence) — Part 2 | (meta) |
 
 ## Lifecycle Invariants

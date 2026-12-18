@@ -20,6 +20,12 @@ model drives the cycle but does not adjudicate its own compliance.
 
 ---
 
+## Member IDs
+
+For member fields only, compare `atlas` as `locke`, `idg` as `orran`, `forge` as `ignis` and `vigil` as `nashu`. Resolve both endpoints of a contract filename the same way before lookup. Each pair identifies one actor, with exactly the same allowed edges, authority, memory scope and independence checks. A role label grants no identity. Reject conflicting declarations. Verify the original bytes and retain the original attribution, paths and trace.
+
+Templates show canonical names. Use them only when the verified peer release accepts them. The first compatible packages are `locke@1.15.0`, `orran@1.12.0`, `ignis@1.12.0`, `nashu@1.10.0`, `ramza@1.2.0`, `vivi@1.5.0`, `kupo@1.5.0` and `gilgamesh@1.2.0`. For a legacy run or if any recipient is old or unknown, select the former IDs in the envelope and shared payload before hashing. Never retry a refusal under another name. Leave methodology versions and report IDs intact.
+
 ## Pre-phases
 
 **DISCOVER** — only when the *goal itself* is latent (`IDEA`/`STRATEGIC` intent).

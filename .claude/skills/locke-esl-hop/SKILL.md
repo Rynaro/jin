@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/esl-hop/SKILL.md

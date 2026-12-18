@@ -45,9 +45,9 @@ under continuous parent context):
 |----------|--------|-------|------------|
 | [desc] | [T-x ↔ T-y] | [file] | [how resolved] |
 
-> Unresolved cross-track conflict → escalate to VIGIL via the existing
+> Unresolved cross-track conflict → escalate to Nashu via the existing
 > `repair-failed-report.envelope.json` (`performative=ESCALATE`,
-> `to.eidolon=vigil`). No new ECL kind.
+> `to.eidolon=nashu`). No new ECL kind.
 
 ---
 

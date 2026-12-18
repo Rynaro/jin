@@ -1,0 +1,1 @@
+../../../.eidolons/locke/skills/scatter/SKILL.md

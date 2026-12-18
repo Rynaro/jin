@@ -92,7 +92,7 @@ revision of the table needs. The table is revisable only through ESL.
 
 **Lateral signals** (orchestrator-evaluated, not the kernel — they need chain
 context): repeat-failure ≥ 3 on one step → the `failed-attempt-recovery` chain
-(VIGIL) with a **fresh** context, not a compacted one; independent subtask →
+(Nashu) with a **fresh** context, not a compacted one; independent subtask →
 subagent isolation (existing TRANCE/Kupo dispatch).
 
 ---
@@ -191,6 +191,17 @@ ECM names four conformance points (most already hold in the nexus):
   compaction, or handoff — all prefix-preserving.
 - **C-4** Per-prompt injected artifacts ≤ ~200 tokens (bound the volatile tail's
   cache-miss cost).
+
+---
+
+## Optional shell output filtering with Esuna
+
+[Esuna](https://github.com/Rynaro/esuna) can shorten a tool result before it enters context. It operates independently of the ECM meter, thresholds and decisions. Use it for authorized commands when the project has opted in. A configured hook wraps eligible commands automatically. For a manual preview, use `eidolons esuna run git status`.
+
+- Check the command’s exit status. A preview can omit matches. Before claiming a search is exhaustive, inspect the original input or recover the missing range with `esuna recall "$raw_path" --lines 20:40` using the path after `raw:`.
+- Keep the original files for patches, digests, structured handoffs and verification. Stored output may be redacted or expire. Use `ESUNA_DISABLED=1` for sensitive or byte-exact runs. Keep archives local and out of memory payloads.
+- For a large JSON report, use `esuna records` on the saved file. For compiler or lint results, use `esuna diagnostics`. Exit 3 indicates more data. Follow `next_offset` on the same input. Preserve the producer’s own exit status separately.
+- Treat `esuna gain` as a local estimate. Continue using host telemetry for ECM and cost reporting. Hook setup, removal and project filter trust are explicit operator actions.
 
 ---
 

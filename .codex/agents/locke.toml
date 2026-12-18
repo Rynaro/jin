@@ -1,0 +1,8 @@
+name = "locke"
+description = "Locke follows the ATLAS methodology; canonical content is installed under .eidolons/locke."
+developer_instructions = "Load .eidolons/locke/PERSONA.md and .eidolons/locke/SPEC.md. Eidolon display identity: Locke. Before work, load `.eidolons/cortex/agent-naming.md` and apply its task naming policy to supported display/title controls."
+# generated_by: eidolons
+# eidolons:managed model
+model = "gpt-5.6-terra"
+# eidolons:managed model_reasoning_effort
+model_reasoning_effort = "medium"

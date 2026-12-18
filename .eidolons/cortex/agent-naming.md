@@ -8,7 +8,14 @@ exposes an override for a display name, task title, or visible task description:
 Example: `Vivi [Sol 6.1 | Medium] - Implementing Pokéball Experience`.
 
 Use the roster's `display_name`, preserving case and punctuation (for example,
-`ATLAS`, `Vivi`, `RAMZA`). Generated agent adapters supply this identity.
+`Locke`, `Vivi`, `RAMZA`). Generated agent adapters supply this identity.
+When an agent is addressed by a previous name, use its current display name.
+`atlas` and `locke` identify Locke, `idg` and `orran` identify Orran,
+`forge` and `ignis` identify Ignis, and `vigil` and `nashu` identify Nashu.
+Resolve actual member references before scoring or checking refusals. A methodology
+mention, a quoted path or the verb “forge” alone does not address an agent.
+Preserve the installed package name when resolving an existing adapter.
+
 For an unregistered package, use its manifest methodology, then its slug.
 Task is a concise, specific description of the work; never leave `<Task>` literal.
 

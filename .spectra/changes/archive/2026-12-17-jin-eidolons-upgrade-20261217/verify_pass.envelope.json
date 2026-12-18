@@ -1,0 +1,20 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "kupo"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Accept the verified upgrade of Jin’s eight Eidolons, with diagnostic limitations recorded.",
+  "context_delta": {
+    "evidence": [
+      "The live check confirms v5.5.0 and all eight current agent releases with zero outstanding or pinned-out upgrades. Standard release integrity and harness checks passed.",
+      "Kupo confirmed working Vivi dispatch in Codex and Locke dispatch in Claude Code. Both hosts retain their model settings. Orran and Ignis use the managed, MCP-only Claude tool lists.",
+      "All five MCP health checks passed with Docker access. The separate deep Crystalium probe timed out.",
+      "Strict verification reported drift only for generated install.receipt.json files. Deep diagnostics also flagged legacy verify-incoming paths and a missing Locke schema link. The installed manifests and EIIS v3 layout passed."
+    ],
+    "verdict": "ACCEPT"
+  }
+}
