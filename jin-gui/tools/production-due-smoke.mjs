@@ -256,8 +256,8 @@ async function assertEventDetailLayout(page, viewport) {
     const rect = (element) => element.getBoundingClientRect();
     const paneRect = rect(pane);
     const boxes = { back: rect(back), edit: rect(edit), remove: rect(remove) };
-    const within = (box) => box.left >= paneRect.left - 1 && box.right <= paneRect.right + 1
-      && box.top >= paneRect.top - 1 && box.bottom <= paneRect.bottom + 1;
+    const withinHorizontal = (box) => box.left >= paneRect.left - 1 && box.right <= paneRect.right + 1;
+    const withinVertical = (box) => box.top >= paneRect.top - 1 && box.bottom <= paneRect.bottom + 1;
     const overlap = !(boxes.edit.right <= boxes.remove.left || boxes.remove.right <= boxes.edit.left
       || boxes.edit.bottom <= boxes.remove.top || boxes.remove.bottom <= boxes.edit.top);
     return {
@@ -265,7 +265,8 @@ async function assertEventDetailLayout(page, viewport) {
       paneScrollWidth: pane.scrollWidth,
       paneClientHeight: pane.clientHeight,
       paneScrollHeight: pane.scrollHeight,
-      within: { back: within(boxes.back), edit: within(boxes.edit), remove: within(boxes.remove) },
+      withinHorizontal: { back: withinHorizontal(boxes.back), edit: withinHorizontal(boxes.edit), remove: withinHorizontal(boxes.remove) },
+      withinVertical: { back: withinVertical(boxes.back), edit: withinVertical(boxes.edit), remove: withinVertical(boxes.remove) },
       actionsOverlap: overlap,
       backHeight: boxes.back.height,
       backFits: back.scrollWidth <= back.clientWidth + 1,
@@ -273,8 +274,37 @@ async function assertEventDetailLayout(page, viewport) {
       accessibilityText: document.documentElement.dataset.textScale === 'accessibility',
     };
   });
-  if (!geometry || geometry.paneScrollWidth > geometry.paneClientWidth + 1 || !geometry.within.back || !geometry.within.edit || !geometry.within.remove || geometry.actionsOverlap || geometry.backHeight <= 1 || geometry.backFits !== true || (!geometry.accessibilityText && geometry.backHeight > 48) || geometry.backWhiteSpace !== 'nowrap') {
+  if (!geometry || geometry.paneScrollWidth > geometry.paneClientWidth + 1 || !geometry.withinHorizontal.back || !geometry.withinHorizontal.edit || !geometry.withinHorizontal.remove || !geometry.withinVertical.back || (!geometry.accessibilityText && (!geometry.withinVertical.edit || !geometry.withinVertical.remove)) || geometry.actionsOverlap || geometry.backHeight <= 1 || geometry.backFits !== true || (!geometry.accessibilityText && geometry.backHeight > 48) || geometry.backWhiteSpace !== 'nowrap') {
     throw new Error(`Event detail controls escaped, overlapped, or wrapped at ${viewport.width}px: ${JSON.stringify(geometry)}`);
+  }
+  if (geometry.accessibilityText) {
+    for (const [label, action] of [['Edit', edit], ['Cancel', remove]]) {
+      await action.scrollIntoViewIfNeeded();
+      await action.click({ trial: true });
+      const actionGeometry = await action.evaluate((element) => {
+        const pane = document.querySelector('.events-detail-pane');
+        if (!pane) return null;
+        const box = element.getBoundingClientRect();
+        const paneBox = pane.getBoundingClientRect();
+        return {
+          left: box.left,
+          right: box.right,
+          top: box.top,
+          bottom: box.bottom,
+          paneLeft: paneBox.left,
+          paneRight: paneBox.right,
+          paneTop: paneBox.top,
+          paneBottom: paneBox.bottom,
+        };
+      });
+      if (!actionGeometry
+        || actionGeometry.left < actionGeometry.paneLeft - 1
+        || actionGeometry.right > actionGeometry.paneRight + 1
+        || actionGeometry.top < actionGeometry.paneTop - 1
+        || actionGeometry.bottom > actionGeometry.paneBottom + 1) {
+        throw new Error(`Event detail ${label} action was not fully reachable through its pane scroll at ${viewport.width}px: ${JSON.stringify(actionGeometry)}`);
+      }
+    }
   }
   if (geometry.paneScrollHeight <= geometry.paneClientHeight) {
     throw new Error(`Rich event detail did not retain its dedicated scroll surface at ${viewport.width}px: ${JSON.stringify(geometry)}`);
