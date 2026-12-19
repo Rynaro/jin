@@ -1,0 +1,67 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-adaptive-design-system",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-UI-01",
+      "given": "each primary route",
+      "when": "the window is 320, 390, 760 or 1440 CSS pixels wide",
+      "then": "Jin SHALL reflow without horizontal page overflow and keep route controls reachable",
+      "verify_method": "Playwright matrix and rendered assertions"
+    },
+    {
+      "id": "AC-UI-02",
+      "given": "shared UI controls",
+      "when": "a contributor changes a role, state or motion binding",
+      "then": "the design contracts SHALL resolve to defined semantic tokens and component styles",
+      "verify_method": "Vitest design contracts and stylesheet lint"
+    },
+    {
+      "id": "AC-UI-03",
+      "given": "a compact workspace",
+      "when": "the owner changes routes or dismisses a drawer or dialog",
+      "then": "Jin SHALL keep navigation keyboard accessible and restore focus after dismissal",
+      "verify_method": "controller tests and fixture keyboard checks"
+    },
+    {
+      "id": "AC-UI-04",
+      "given": "a tablet or desktop window",
+      "when": "the available content width changes",
+      "then": "Jin SHALL adapt route controls, panes and navigation while preserving selection and command semantics",
+      "verify_method": "rendered scenarios and existing GUI behavior tests"
+    },
+    {
+      "id": "AC-UI-05",
+      "given": "a motion or appearance preference",
+      "when": "the system or user reduces motion or changes appearance",
+      "then": "Jin SHALL preserve state cues and suppress nonessential movement when reduced",
+      "verify_method": "preference tests and manual Playwright checks"
+    },
+    {
+      "id": "AC-UI-06",
+      "given": "a future interface change",
+      "when": "a contributor consults the Jin skills",
+      "then": "the workflow SHALL reference one visual direction, component contracts and browser checks with native review distinct",
+      "verify_method": "independent guide and skill review"
+    },
+    {
+      "id": "AC-UI-07",
+      "given": "an integrated build",
+      "when": "the existing GUI gates run",
+      "then": "tests, CSS lint, production build and visual detector SHALL pass without updating visual references",
+      "verify_method": "pnpm test, lint:css, build, visual:selftest and git diff --check"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-17-jin-adaptive-design-system",
+  "has_code": true,
+  "memory_preflight": {
+    "ran": true,
+    "records": 3
+  }
+}

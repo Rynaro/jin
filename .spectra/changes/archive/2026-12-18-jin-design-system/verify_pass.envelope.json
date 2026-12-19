@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Check Jin’s code-backed reference, product adoption and adaptive behavior.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted catalogue and product changes, keyboard and preference handling.",
+      "GUI, CSS, guide smoke, visual self-test and Playwright responsive checks passed."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

@@ -100,18 +100,20 @@
  * Apple's published adaptive values. Hex is allowed ONLY here.
  * Dark mode overrides below. Two-background-tier depth model.
  */
-  --label: #292d35;
-  --label-secondary: #686963;
-  --label-tertiary: #6f7069;
+  --label: #25262b;
+  /* Secondary copy must still read on the warm control track and selected wash.
+   * Tertiary is reserved for supporting metadata, never the only status cue. */
+  --label-secondary: #605e58;
+  --label-tertiary: #696762;
   --label-quaternary: rgba(60, 60, 67, 0.18);
 
-  --bg-base: #fbfaf7;
-  --bg-secondary: #f1efe9;
-  --bg-tertiary: #fffefa;
+  --bg-base: #f7f4ee;
+  --bg-secondary: #f1eee7;
+  --bg-tertiary: #fcfbf8;
   /* Elevated surface tiers — used by sheets, sidebars, modals */
-  --bg-elevated: #fffefa;
-  --bg-elevated-2: #f1efe9;
-  --bg-elevated-3: #e5e5ea;
+  --bg-elevated: #fcfbf8;
+  --bg-elevated-2: #f1eee7;
+  --bg-elevated-3: #e8e2d7;
 
   --separator: rgba(91, 86, 76, 0.16);
   --separator-opaque: #c6c6c8;
@@ -122,11 +124,11 @@
   --fill-quaternary: rgba(116, 116, 128, 0.08);
 
   /* Accent + system colors */
-  --accent: #506589;
-  --accent-text: #3f557c;
+  --accent: #2d4775;
+  --accent-text: #29436f;
   /* Text on filled-accent surfaces (buttons, selected tabs) */
   --color-on-accent: #ffffff;
-  --action-primary-fill: #465b80;
+  --action-primary-fill: #2d4775;
   --action-danger-fill: #bb2220;
   --system-red: #ff3b30;
   --system-green: #34c759;
@@ -154,11 +156,11 @@
   --chroma-black: #000000;
 
   /* Continuous workspace surfaces. Glass belongs to chrome/transient UI only. */
-  --workspace-canvas: #fffefb;
-  --workspace-chrome: var(--workspace-canvas);
-  --workspace-context: var(--workspace-canvas);
+  --workspace-canvas: #f7f4ee;
+  --workspace-chrome: #fcfbf8;
+  --workspace-context: #faf8f4;
   --workspace-row-hover: rgba(81, 77, 67, 0.06);
-  --workspace-row-selected: #e1e7ef;
+  --workspace-row-selected: #e4eaf4;
   --workspace-transient: #fffefa;
   --workspace-edge-shadow: rgba(33, 31, 28, 0.08);
   --modal-scrim: rgba(0, 0, 0, 0.48);
@@ -201,9 +203,9 @@
   --agenda-indigo-tint: rgba(70, 91, 128, 0.09);
   --agenda-timeline: rgba(70, 91, 128, 0.24);
   --agenda-overlap-tint: rgba(70, 91, 128, 0.07);
-  --capture-vermilion: #dc6a55;
-  --capture-vermilion-hover: #c95643;
-  --capture-on-vermilion: #201b18;
+  --capture-vermilion: #bf4d3c;
+  --capture-vermilion-hover: #a94133;
+  --capture-on-vermilion: #ffffff;
 
   /* Tasks — paper ledger hierarchy. Components consume these roles only. */
   --tasks-selected-wash: var(--workspace-row-selected);
@@ -244,14 +246,30 @@
   --workspace-metadata-line: 1.45;
   --workspace-page-padding: clamp(1rem, 3vw, 2.5rem);
   --workspace-page-width: 68rem;
-  --navigation-today: var(--feedback-warning-text);
-  --navigation-tasks: var(--accent-text);
-  --navigation-notes: var(--feedback-success-text);
-  --navigation-calendar: var(--feedback-danger-text);
+  /* Shared adaptive rhythm. Routes own their intrinsic columns, while these
+   * values keep an adjacent route from inventing a second header system. */
+  --workspace-section-gap: var(--space-4);
+  /* System primitives describe hierarchy and state, never a route's data. */
+  --route-header-block: var(--space-3);
+  --route-header-inline: var(--workspace-page-padding);
+  --field-group-gap: var(--space-1);
+  --callout-info-wash: var(--operational-wash);
+  --callout-success-wash: color-mix(in srgb, var(--feedback-success-text) 10%, var(--workspace-canvas));
+  --callout-warning-wash: var(--state-warning-wash);
+  --callout-danger-wash: var(--state-danger-wash);
+  --popover-paper: var(--workspace-transient);
+  --popover-elevation: var(--elevation-shadow);
+  --workspace-focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 65%, transparent);
+  --workspace-transition: var(--duration-base) var(--ease-standard);
+  --workspace-enter-transition: var(--duration-base) var(--ease-decelerate);
+  --workspace-exit-transition: var(--duration-fast) var(--ease-accelerate);
+  --navigation-feedback-transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 
   /* Desktop component geometry. Coarse pointers promote hit targets to 44px. */
   --app-rail-width: 236px;
   --sidebar-width: var(--app-rail-width);
+  --navigation-mobile-bar: 68px;
+  --mobile-nav-reserve: calc(var(--navigation-mobile-bar) + env(safe-area-inset-bottom));
   --sidebar-native-top: 0px;
   --app-rail-collapsed-width: 52px;
   --sidebar-compact-width: 56px;
@@ -348,7 +366,9 @@
     --system-red: #ff453a;
     --system-green: #30d158;
     --system-orange: #ff9f0a;
-    --feedback-danger-text: var(--system-red);
+    /* Text needs more lightness than a decorative destructive accent on the
+     * dark notification wash. Filled controls retain --system-red. */
+    --feedback-danger-text: #ffaaa3;
     --feedback-success-text: var(--system-green);
     --feedback-warning-text: var(--system-orange);
     --feedback-muted-text: var(--label-secondary);
@@ -452,7 +472,7 @@
   --system-red: #ff453a;
   --system-green: #30d158;
   --system-orange: #ff9f0a;
-  --feedback-danger-text: var(--system-red);
+  --feedback-danger-text: #ffaaa3;
   --feedback-success-text: var(--system-green);
   --feedback-warning-text: var(--system-orange);
   --feedback-muted-text: var(--label-secondary);
@@ -562,6 +582,9 @@
   --duration-base: 180ms;
   --duration-slow: 260ms;
   --duration-xslow: 500ms;
+  --duration-spinner-fast: 800ms;
+  --duration-spinner: 1s;
+  --duration-spinner-slow: 1.2s;
 
   /* Spring-out easing (material motion from design.md §5.8) */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);

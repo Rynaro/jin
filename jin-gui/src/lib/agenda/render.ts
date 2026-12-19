@@ -137,9 +137,10 @@ export function renderTodayView(
   }
 
   // ── All-day bucket ──────────────────────────────────────────────────────────
+  const focusStates = focusStateByEventId(grouped);
   if (grouped.allDay.length > 0) {
     for (const event of grouped.allDay) {
-      el.allDayList.appendChild(buildEventRow(templates, event, onNavigate));
+      el.allDayList.appendChild(buildEventRow(templates, event, onNavigate, undefined, focusStates.get(event.id)));
     }
     el.allDaySection.classList.remove('hidden');
   } else {
@@ -150,7 +151,7 @@ export function renderTodayView(
   if (grouped.timed.length > 0) {
     for (const event of grouped.timed) {
       el.timedList.appendChild(
-        buildEventRow(templates, event, onNavigate, grouped.presentationById?.get(event.id)),
+        buildEventRow(templates, event, onNavigate, grouped.presentationById?.get(event.id), focusStates.get(event.id)),
       );
     }
     el.timedSection.classList.remove('hidden');
@@ -185,9 +186,13 @@ function renderFocus(el: TodayViewElements, grouped: GroupedAgenda, onNavigate: 
     ...(grouped.activeFocus ?? []).map((focus) => ({ focus, phase: 'Now' as const })),
     ...(grouped.nextFocus ? [{ focus: grouped.nextFocus, phase: 'Up next' as const }] : []),
   ];
+  const timedIds = new Set(grouped.timed.map((event) => event.id));
   for (const { focus, phase } of focusItems) {
     const event = byId.get(focus.event_id);
-    if (!event) continue;
+    // A timed focus item is already the schedule row that carries its real
+    // time, title, action, and live focus state. Render this compact fallback
+    // only for non-timed events, so Today never repeats a populated agenda.
+    if (!event || timedIds.has(event.id)) continue;
     const item = document.createElement('li');
     item.className = 'today-focus-item';
     const label = document.createElement('span');
@@ -215,6 +220,24 @@ function renderFocus(el: TodayViewElements, grouped: GroupedAgenda, onNavigate: 
     el.focusList.appendChild(item);
   }
   el.focusSection.classList.toggle('hidden', el.focusList.childElementCount === 0);
+}
+
+type FocusState = {
+  phase: 'now' | 'next';
+  minutes: number;
+};
+
+function focusStateByEventId(grouped: GroupedAgenda): ReadonlyMap<string, FocusState> {
+  const state = new Map<string, FocusState>();
+  for (const focus of grouped.activeFocus ?? []) {
+    state.set(focus.event_id, { phase: 'now', minutes: focus.minutes });
+  }
+  // Active state wins if an imperfect upstream projection names the same
+  // event in both fields. This is projection identity, never row position.
+  if (grouped.nextFocus && !state.has(grouped.nextFocus.event_id)) {
+    state.set(grouped.nextFocus.event_id, { phase: 'next', minutes: grouped.nextFocus.minutes });
+  }
+  return state;
 }
 
 function renderTaskLane(
@@ -352,12 +375,14 @@ function buildEventRow(
   event: AgendaEventDto,
   onNavigate: NavigateCallback,
   presentation?: AgendaRowPresentation,
+  focusState?: FocusState,
 ): HTMLElement {
   const frag = templates.eventRow.content.cloneNode(true) as DocumentFragment;
   // Template has a single root <li class="today-event-row">
   const row = frag.firstElementChild as HTMLElement;
 
   row.dataset.eventId = event.id;
+  if (focusState) row.dataset.focusState = focusState.phase;
   row.setAttribute('aria-label', event.title);
 
   // ── Time range ────────────────────────────────────────────────────────────
@@ -375,6 +400,16 @@ function buildEventRow(
       overlapEl.classList.remove('hidden');
       overlapEl.setAttribute('aria-label', 'Overlaps another scheduled event');
     }
+  }
+
+  const focusStatusEl = row.querySelector('.today-event-row__focus-status') as HTMLElement | null;
+  if (focusState && focusStatusEl) {
+    const label = focusState.phase === 'now'
+      ? `Now · ${focusState.minutes} min left`
+      : `Up next · Starts in ${focusState.minutes} min`;
+    focusStatusEl.textContent = label;
+    focusStatusEl.setAttribute('aria-label', label);
+    focusStatusEl.classList.remove('hidden');
   }
 
   // ── Title ─────────────────────────────────────────────────────────────────

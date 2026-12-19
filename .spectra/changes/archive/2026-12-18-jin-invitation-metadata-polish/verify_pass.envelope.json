@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify notification invitation metadata presentation.",
+  "context_delta": {
+    "evidence": [
+      "Locke reviewed responsive invitation metadata, field semantics and meeting confirmation.",
+      "GUI tests, stylelint, production visual self-test and Playwright checks of light/dark, pt-BR/en-US, mobile, tablet, desktop."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

@@ -5,6 +5,16 @@ interaction vocabulary, responsive behavior, accessibility contract, and the
 places in code that own each decision. It describes the interface that exists
 after the visual overhaul and gives future work a stable way to extend it.
 
+The responsive and motion decisions are maintained in
+[`adaptive-design.md`](adaptive-design.md). Shared component and adaptive
+contracts live in `jin-gui/src/design-system/adaptive_contracts.ts` and are
+checked by `design_system_contract.test.ts` before shared styling changes land.
+
+The [Jin design system](../design-system/README.md) is the companion handbook
+for foundations, component contracts, product patterns, governance, and the
+local interactive reference at `/design-system.html`. This dossier remains the
+authority for applying those rules to Jin's working surfaces.
+
 The logo at [`docs/assets/jin.png`](../assets/jin.png) supplies Jin's brush mark,
 indigo and vermilion color, and small red seal. The application uses a warm,
 quiet workspace with one adaptive ivory canvas, readable dark ink, and
@@ -87,7 +97,10 @@ a consistent route-title hierarchy, comfortable 32–36px
 controls, 40–48px navigation and task rows, 44px coarse-pointer targets, and
 the 760px reading width. Note rows grow to fit their content. These are
 minimums, not reasons to force fixed heights at enlarged text. Compact screens
-use the full available width and the existing navigation drawer.
+use the full available width, a fixed bottom bar for Today, Tasks, Capture,
+Notes, and Calendar, and the existing drawer for secondary destinations. The
+upper utility row keeps Jin, Find, and Notifications reachable. At 760px and
+above, the bottom bar yields to the medium rail and route context controls.
 
 Use a consistent, modest radius for buttons, fields, selected navigation rows,
 and segmented controls. Popovers and dialogs may be more rounded. Lists,
@@ -163,7 +176,7 @@ Each recipe names the visual purpose and the behavior styling must leave alone.
 
 | Surface | Recipe and invariants | Owners |
 | --- | --- | --- |
-| Shell, brand, navigation | A 236px navigation area shares the workspace canvas and keeps Today, Tasks, Notes, and Calendar directly available. Muted route-icon wells strengthen recognition; selected state remains clear. Notifications and Settings sit beside the brand as labeled icon links in the header, with the notification count carried by the bell. One continuous sidebar surface carries primary and contextual navigation without a separately painted footer or dividing band. Capture and Find remain easy to reach. At compact widths or accessibility text scale, use the existing drawer with the contextual area and utility routes, and restore focus to its reveal control on dismissal. At high text scale or short heights, navigation areas can scroll to keep controls reachable. The desktop canvas extends across navigation and content with the same opaque adaptive color. Main content fills the window height without an outer card, gutter, or edge shadow. Native macOS uses the same canvas so vibrancy cannot tint navigation separately. Real macOS Tauri uses an overlay titlebar with native traffic lights and a reserved safe region. Hiding shared navigation exposes one shallow shell titlebar with the navigation reveal and a draggable area above every route, so nested library and editor toolbars keep their full width. Browser and other platforms have no extra native top spacer. | [`sidebar.css`](../../jin-gui/src/styles/sidebar.css), [`navigation.css`](../../jin-gui/src/styles/navigation.css), [`sidebar_controller.ts`](../../jin-gui/src/controllers/sidebar_controller.ts), [`router_controller.ts`](../../jin-gui/src/controllers/router_controller.ts) |
+| Shell, brand, navigation | A 236px navigation area shares the warm workspace canvas and keeps Today, Tasks, Notes, and Calendar directly available. Jin's logo and seal anchor the shell. Clean indigo outline glyphs identify routes, while the selected surface supplies emphasis without multicolor wells. Notifications and Settings remain labeled utility links with the unread count on the bell. Capture uses the distinct vermilion action role and Find remains easy to reach. Below 760px, one fixed bottom bar carries Today, Tasks, Capture, Notes, and Calendar. The upper utility row exposes the Jin drawer, Find, and Notifications. The drawer retains secondary destinations, makes the bottom bar inert while open, and restores focus to its reveal control on dismissal. | [`sidebar.css`](../../jin-gui/src/styles/sidebar.css), [`sidebar_controller.ts`](../../jin-gui/src/controllers/sidebar_controller.ts), [`router_controller.ts`](../../jin-gui/src/controllers/router_controller.ts) |
 | Today | Use system type on the shared warm canvas, with a large localized date masthead and a small landscape vignette blended into the date area. In dark appearance, use a subdued silver silhouette. Keep Focus compact and legible, and give the continuous agenda the primary measure. Preserve task/note/event links, source identity, ordering, focus items, Capture, and truthful schedule/task states. | [`today.css`](../../jin-gui/src/styles/today.css), [`today_controller.ts`](../../jin-gui/src/controllers/today_controller.ts), [`render.ts`](../../jin-gui/src/lib/agenda/render.ts) |
 | Capture, forms, dialogs | Give one clear action path, readable fields, and transient elevation. Preserve labels, validation, focus return, submit/cancel behavior, and real destination/provider choices. Reduced transparency must leave dialogs legible. | [`forms.css`](../../jin-gui/src/styles/forms.css), [`components.css`](../../jin-gui/src/styles/components.css), [`capture_controller.ts`](../../jin-gui/src/controllers/capture_controller.ts), [`temporal_editor_controller.ts`](../../jin-gui/src/controllers/temporal_editor_controller.ts) |
 | Tasks | A List is a binary unchecked/completed workflow with continuous, comfortable rows; a Board is a real container with user-named columns typed Queue, In Progress, Done, or neutral open stage. Every Board has a chosen initial Queue/neutral column and a Done column; In Progress is optional. Existing unclassified work keeps its status semantics until the owner previews and applies setup. The contextual toolbar names the active scope and groups its title, open count, New task, filters, and Board controls in a readable hierarchy. The task list uses a bounded planning column; due dates, tags, and priority stay legible beside the relevant task. On desktop, the inspector sits beside the workspace; on narrow/large-text screens it is a focus-contained sheet. Completion uses a visible circle within a larger target and never opens the inspector. Whole-card Board dragging begins after a pointer threshold; ordinary title clicks still open detail, and Escape cancels without consuming the next click. Preserve exact column/status placement, cancelled/invalid-task repair access, keyboard and bulk actions, validation, draft guards, and error surfacing. | [`browse.css`](../../jin-gui/src/styles/browse.css), [`sidebar.css`](../../jin-gui/src/styles/sidebar.css), [`tasks_controller.ts`](../../jin-gui/src/controllers/tasks_controller.ts), [`render.ts`](../../jin-gui/src/lib/tasks/render.ts), [`a11y.css`](../../jin-gui/src/styles/a11y.css) |
@@ -175,6 +188,16 @@ Each recipe names the visual purpose and the behavior styling must leave alone.
 The same rules apply to shared empty, loading, error, and confirmation surfaces:
 they inherit the owning surface's field and type hierarchy rather than becoming
 generic gray cards.
+
+### Shell responsive contract
+
+The shell recipe above is completed by the adaptive contract. Below 760px, or
+when accessibility text forces compact behavior, the existing drawer is used;
+the compact bar keeps one-tap Capture and Find. From 760–959px, the existing
+56px direct-link rail and route-context trigger keep navigation available. At
+960px and above, the persisted preference selects the 236px sidebar or rail.
+Drawer and inspector movement preserves route, selection, drafts, and focus.
+Reduced-motion transitions use zero duration and delay, with a static state cue.
 
 ### Notes interaction contract
 
@@ -235,10 +258,11 @@ on return, listens for task/event mutation signals, cancels on disconnect, and
 ignores stale responses from older date requests.
 
 A shared route title uses a consistent inset and 32px system-type hierarchy.
-Today keeps its small route identity and toolbar above a localized date
-masthead carrying the selected date and summary,
-and the small blended landscape illustration. In dark appearance, the image
-uses a subdued silver silhouette. Event titles
+Today keeps its route toolbar above a localized serif date masthead carrying
+the selected date and summary, with a small blended landscape illustration.
+Timed focus states appear inline in their matching schedule rows as readable
+Now or Up next cues. Non-timed focus keeps its separate fallback lane. In dark
+appearance, the image uses a subdued silver silhouette. Event titles
 and task controls open preview-first modals that keep Today visible and place a
 clear `Go to event` or `Go to task` action first; prep-note controls keep their
 existing detail routes. Promoted events retain event identity and use a square

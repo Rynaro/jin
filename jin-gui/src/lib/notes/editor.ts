@@ -969,6 +969,73 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   if (opts.onCreateTask) toolbar.append(taskBtn);
   toolbar.append(toggleBtn);
 
+  // Keep the writing tools as one predictable keyboard stop. Arrow navigation
+  // is limited to the visible top-level controls. The More panel remains a
+  // normal disclosure so its commands retain their native button semantics.
+  const toolbarControls: HTMLElement[] = [boldBtn, italicBtn, bulletBtn, checklistBtn, linkFmtBtn, moreSummary];
+  if (opts.onCreateTask) toolbarControls.push(taskBtn);
+  toolbarControls.push(toggleBtn);
+  const isToolbarControlAvailable = (control: HTMLElement): boolean =>
+    !control.matches(':disabled, [aria-disabled="true"]') && !control.closest('[inert]');
+  const setToolbarActive = (active: HTMLElement): void => {
+    const target = isToolbarControlAvailable(active)
+      ? active
+      : toolbarControls.find(isToolbarControlAvailable) ?? null;
+    for (const control of toolbarControls) control.tabIndex = control === target ? 0 : -1;
+  };
+  const updateTaskAvailability = (): void => {
+    if (!opts.onCreateTask) return;
+    const selected = view.state.selection.main;
+    taskBtn.disabled = readOnly || isReadingView || !view.state.sliceDoc(selected.from, selected.to).trim();
+  };
+  const setWritingControlsAvailable = (available: boolean): void => {
+    toolbar.classList.toggle('is-reading', !available);
+    for (const control of toolbarControls) {
+      if (control === toggleBtn) continue;
+      if (control instanceof HTMLButtonElement) control.disabled = !available;
+    }
+    more.toggleAttribute('inert', !available);
+    moreSummary.setAttribute('aria-disabled', String(!available));
+    if (!available && more.open) more.open = false;
+    if (available) updateTaskAvailability();
+    setToolbarActive(available ? boldBtn : toggleBtn);
+  };
+  setToolbarActive(boldBtn);
+  toolbar.addEventListener('focusin', (event) => {
+    const control = event.target instanceof HTMLElement ? event.target : null;
+    if (control && toolbarControls.includes(control)) setToolbarActive(control);
+  });
+  toolbar.addEventListener('keydown', (event) => {
+    const current = event.target instanceof HTMLElement ? event.target : null;
+    const currentIndex = current ? toolbarControls.indexOf(current) : -1;
+    if (currentIndex < 0) return;
+    if (event.key === 'ArrowDown' && current === moreSummary && isToolbarControlAvailable(moreSummary)) {
+      event.preventDefault();
+      more.open = true;
+      morePanel.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+      return;
+    }
+    const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (offset === 0 && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const availableControls = toolbarControls.filter(isToolbarControlAvailable);
+    if (availableControls.length === 0) return;
+    let nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? availableControls.length - 1 : availableControls.indexOf(current!);
+    if (offset) {
+      nextIndex = (nextIndex + offset + availableControls.length) % availableControls.length;
+    }
+    const next = availableControls[nextIndex];
+    if (next) {
+      setToolbarActive(next);
+      next.focus();
+    }
+  });
+  // Pointer activation must not steal the editor's selection before the command
+  // reads it. Keyboard focus remains available through the roving toolbar.
+  toolbar.addEventListener('mousedown', (event) => {
+    if ((event.target as Element | null)?.closest('button')) event.preventDefault();
+  });
+
   // ── Scroll region (flex:1; overflow-y:auto) — callers prepend/append into this ─
   const scrollRegion = document.createElement('div');
   scrollRegion.className = 'cm-scroll-region';
@@ -1292,8 +1359,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
             }
           }
           if (update.docChanged || update.selectionSet) {
-            const selected = update.state.selection.main;
-            taskBtn.disabled = readOnly || !update.state.sliceDoc(selected.from, selected.to).trim();
+            updateTaskAvailability();
             openSelectedLinkBtn.disabled = !normalizeExternalUrl(linkAtPosition(update.state, update.state.selection.main.head) ?? '');
           }
           if (update.docChanged || update.selectionSet || update.viewportChanged) scheduleLiveImageHydration();
@@ -1608,6 +1674,20 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   linkForm.append(linkHeading, urlLabel, labelLabel, advanced, hint, error, actions);
   linkDialog.appendChild(linkForm); document.body.appendChild(linkDialog);
   let linkSelection: { from: number; to: number; label: string } | null = null;
+  let linkDialogTrigger: HTMLElement | null = null;
+  linkDialog.addEventListener('close', () => {
+    const trigger = linkDialogTrigger;
+    linkDialogTrigger = null;
+    // Native dialog close restores its previously active element after the
+    // `close` event. Wait for that work, then return to the trigger only when
+    // focus has not moved again in the meantime.
+    queueMicrotask(() => {
+      const nativeRestoredFocus = document.activeElement;
+      requestAnimationFrame(() => {
+        if (!destroyed && trigger?.isConnected && document.activeElement === nativeRestoredFocus) trigger.focus();
+      });
+    });
+  });
   let linkStyleChanged = false;
   const updateLinkFields = (): void => {
     labelInput.required = false;
@@ -1643,6 +1723,9 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
       inserted = `[${label}](${href})`;
     }
     view.dispatch({ changes: { from, to, insert: inserted }, selection: { anchor: from + inserted.length }, scrollIntoView: true });
+    // A successful insert deliberately returns to the editing position rather
+    // than the toolbar control that opened the composer.
+    linkDialogTrigger = null;
     linkDialog.close(); view.focus();
   });
   const openLinkComposer = (): void => {
@@ -1650,6 +1733,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
     linkSelection = { from: selection.from, to: selection.to, label: view.state.sliceDoc(selection.from, selection.to) };
     formatSelect.value = linkSelection.label ? 'inline' : 'plain'; urlInput.value = ''; labelInput.value = linkSelection.label; error.textContent = ''; updateLinkFields();
     linkStyleChanged = false;
+    linkDialogTrigger = linkFmtBtn;
     linkDialog.showModal(); urlInput.focus();
   };
 
@@ -1864,6 +1948,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         toggleBtn.textContent = 'Edit';
         toggleBtn.setAttribute('aria-label', 'Switch to edit mode');
         toggleBtn.title = 'Switch to edit mode';
+        setWritingControlsAvailable(false);
         focusBtn.hidden = true;
         typewriterBtn.hidden = true;
       } else {
@@ -1878,6 +1963,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         toggleBtn.textContent = 'Read';
         toggleBtn.setAttribute('aria-label', 'Switch to reading mode');
         toggleBtn.title = 'Switch to reading mode';
+        setWritingControlsAvailable(true);
         focusBtn.hidden = false;
         typewriterBtn.hidden = false;
         view.focus();

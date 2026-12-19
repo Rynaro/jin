@@ -131,10 +131,15 @@ async function verifyEditorWorkflow(page) {
   await linkDialog.waitFor({ state: 'visible' });
   await linkDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await linkDialog.waitFor({ state: 'hidden' });
-  const linkTrigger = page.getByRole('button', { name: 'Insert link', exact: true });
-  if (!(await linkTrigger.evaluate((element) => element === document.activeElement))) throw new Error('Link Cancel did not restore focus to its trigger');
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.notes-detail-pane [aria-label="Insert link"]'));
 
-  const historyTrigger = page.getByRole('button', { name: 'Review note history', exact: true });
+  // History and tags are intentionally grouped in the current Note actions
+  // disclosure. Open the named summary rather than looking for hidden actions.
+  const noteActions = page.locator('.notes-detail__action-menu');
+  const noteActionsSummary = noteActions.locator('summary[aria-label="Note actions"]');
+  await noteActionsSummary.click();
+  const historyTrigger = noteActions.getByRole('button', { name: 'Review note history', exact: true });
+  await historyTrigger.waitFor({ state: 'visible' });
   await historyTrigger.click();
   const history = page.getByRole('dialog', { name: 'Note history', exact: true });
   await history.getByRole('button', { name: 'Revision 1', exact: true }).click();
@@ -142,9 +147,11 @@ async function verifyEditorWorkflow(page) {
   await history.locator('.notes-history__status[data-preview-ready="true"]').waitFor({ state: 'visible' });
   await history.locator('.notes-history__footer-close').click();
   await history.waitFor({ state: 'hidden' });
-  if (!(await historyTrigger.evaluate((element) => element === document.activeElement))) throw new Error('History close did not restore focus to its trigger');
+  if (!(await noteActionsSummary.evaluate((element) => element === document.activeElement))) throw new Error('History close did not restore focus to the visible Note actions summary');
 
-  const tagsTrigger = page.getByRole('button', { name: /Manage tags/ });
+  await noteActionsSummary.click();
+  const tagsTrigger = noteActions.getByRole('button', { name: /Manage tags/ });
+  await tagsTrigger.waitFor({ state: 'visible' });
   await tagsTrigger.click();
   const tags = page.locator('.note-detail__tags.is-floating');
   // Adding a tag starts in the app-owned named text field; the adjacent

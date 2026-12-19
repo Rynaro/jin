@@ -1,0 +1,84 @@
+.jin-token-reference {
+  color: var(--label);
+  font-family: var(--font-text);
+}
+
+.jin-token-reference details {
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-lg);
+  background: var(--workspace-chrome);
+  overflow: clip;
+}
+
+.jin-token-reference summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  list-style: none;
+  min-block-size: var(--coarse-hit-target);
+  padding: var(--space-2) var(--space-3);
+}
+
+.jin-token-reference summary::-webkit-details-marker { display: none; }
+.jin-token-reference summary:focus-visible,
+.jin-token-reference button:focus-visible,
+.jin-token-reference input:focus-visible { outline: none; box-shadow: var(--workspace-focus-ring); }
+
+.jin-token-reference__eyebrow,
+.jin-token-reference__group {
+  color: var(--label-secondary);
+  display: block;
+  font-size: var(--text-caption1-size);
+  font-weight: var(--text-headline-weight);
+  letter-spacing: .08em;
+  line-height: var(--text-caption1-line);
+  text-transform: uppercase;
+}
+
+.jin-token-reference strong { display: block; font-size: var(--text-headline-size); line-height: var(--text-headline-line); }
+.jin-token-reference small { color: var(--label-secondary); display: block; font-size: var(--text-footnote-size); line-height: var(--text-footnote-line); }
+.jin-token-reference__summary-action { align-items: center; color: var(--accent-text); display: inline-flex; flex: 0 0 auto; font-size: var(--text-footnote-size); gap: var(--space-half); }
+.jin-token-reference details[open] .jin-token-reference__summary-action span { transform: rotate(180deg); }
+
+.jin-token-reference__body { border-top: 1px solid var(--separator); padding: var(--space-3); }
+.jin-token-reference__tools { align-items: end; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
+.jin-token-reference__search { color: var(--label-secondary); display: grid; font-size: var(--text-footnote-size); gap: var(--space-half); min-inline-size: min(100%, 16rem); }
+.jin-token-reference__search input { background: var(--control-surface); border: 1px solid var(--control-edge); border-radius: var(--radius-sm); color: var(--label); font: inherit; min-block-size: var(--control-height); padding-inline: var(--space-1); }
+.jin-token-reference__filters { display: flex; flex-wrap: wrap; gap: var(--space-half); }
+.jin-token-reference__filters button,
+.jin-token-reference__value button { background: var(--control-surface); border: 1px solid var(--control-edge); border-radius: var(--radius-capsule); color: var(--label); font: inherit; min-block-size: var(--desktop-hit-target); padding-inline: var(--space-1); }
+.jin-token-reference__filters button[aria-pressed="true"] { background: var(--action-primary-fill); border-color: var(--action-primary-fill); color: var(--color-on-accent); }
+.jin-token-reference__count { color: var(--label-secondary); font-size: var(--text-footnote-size); line-height: var(--text-footnote-line); margin: var(--space-2) 0 var(--space-1); }
+.jin-token-reference__list { display: grid; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+.jin-token-reference__item { align-items: start; background: var(--bg-elevated); border: 1px solid var(--separator); border-radius: var(--radius-md); display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr) minmax(12rem, 40%); padding: var(--space-2); }
+.jin-token-reference__token code,
+.jin-token-reference__value output { overflow-wrap: anywhere; }
+.jin-token-reference__token code { color: var(--accent-text); font-family: var(--font-mono); font-size: var(--text-footnote-size); line-height: var(--text-footnote-line); }
+.jin-token-reference__token p { color: var(--label-secondary); font-size: var(--text-footnote-size); line-height: var(--text-footnote-line); margin: var(--space-half) 0 0; }
+.jin-token-reference__value { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: end; min-inline-size: 0; }
+.jin-token-reference__value output { color: var(--label); font-family: var(--font-mono); font-size: var(--text-caption1-size); line-height: var(--text-caption1-line); max-inline-size: 100%; }
+.jin-token-reference__swatch { background: var(--control-track); border: 1px solid var(--separator); border-radius: var(--radius-sm); flex: 0 0 var(--space-3); inline-size: var(--space-3); min-block-size: var(--space-3); }
+.jin-token-reference__value button { color: var(--accent-text); flex: 0 0 auto; font-size: var(--text-caption1-size); }
+.jin-token-reference__empty { color: var(--label-secondary); margin: var(--space-2) 0 0; }
+.jin-token-reference__status { min-block-size: var(--text-footnote-line); color: var(--feedback-success-text); font-size: var(--text-footnote-size); margin: var(--space-1) 0 0; }
+
+@media (max-width: 44rem) {
+  .jin-token-reference summary,
+  .jin-token-reference__body { padding: var(--space-2); }
+  .jin-token-reference__tools { align-items: stretch; }
+  .jin-token-reference__search { inline-size: 100%; }
+  .jin-token-reference__item { grid-template-columns: minmax(0, 1fr); }
+  .jin-token-reference__value { justify-content: start; }
+}
+
+@media (forced-colors: active) {
+  .jin-token-reference details,
+  .jin-token-reference__item,
+  .jin-token-reference__search input,
+  .jin-token-reference__filters button,
+  .jin-token-reference__value button { background: Canvas; border-color: CanvasText; color: CanvasText; }
+  .jin-token-reference__filters button[aria-pressed="true"] { background: Highlight; border-color: Highlight; color: HighlightText; }
+  .jin-token-reference__swatch { border-color: CanvasText; forced-color-adjust: none; }
+}

@@ -10,7 +10,8 @@ responds, or communicates state. Start with the canonical guide at
 [`docs/visual-language/README.md`](../../../docs/visual-language/README.md).
 It is the source of truth; `design.md` is historical research.
 
-Before editing, identify the affected route, state, renderer/controller, and
+Before editing, read `jin-gui/src/design-system/adaptive_contracts.ts` and its
+`design_system_contract.test.ts`, then identify the affected route, state, renderer/controller, and
 closest owning stylesheet. Inspect the existing DOM and behavior. Choose an
 existing semantic token and primitive first. Add a narrow adaptive token in
 `jin-gui/src/styles/tokens.css` only when a real distinction is missing, and
@@ -22,12 +23,14 @@ depends on a state, action, or dataset that does not exist, first locate the
 real renderer/controller contract or define that contract deliberately before
 styling; never invent a retry, deadline, loading, or success state in CSS.
 
-Use the canonical calm-native direction: neutral adaptive working surfaces,
-system type, blue actions, and restrained semantic color. Earlier paper/ink,
-display-type, seal, or glass language is historical context only; do not extend
-it into a feature. Keep continuous lists, calendars, settings, and documents
-out of generic rounded gray cards. Keep Capture, primary actions, current date,
-brand, and danger roles distinct using the semantic tokens in `tokens.css`.
+Use Jin's canonical calm-native direction: the warm adaptive canvas, system type,
+muted indigo actions and selection, restrained vermilion brand roles, and quiet
+semantic color. The landscape vignette and Jin seal are intentional product
+identity. Earlier paper/ink, display-type, or glass prescriptions are historical
+context only. Keep continuous lists, calendars, settings, and documents out of
+generic rounded gray cards. Keep Capture, primary actions, current date, brand,
+and danger roles distinct using the semantic tokens in `tokens.css`. Use the
+responsive and motion decisions in [`adaptive-design.md`](../../../docs/visual-language/adaptive-design.md).
 
 For Today, treat `TodayProjectionDto` as the presentation contract. Keep the
 legacy `AgendaDto`/`today_agenda` path compatible, let core's display timezone
@@ -40,8 +43,9 @@ ids. Hide that rail when the projection has no relationships. Event titles and
 task links open an in-place, preview-first modal with an explicit path to the
 full detail route; note links keep their existing navigation. The timed agenda
 uses one continuous, undivided rail with each marker aligned to its event
-content. Capture and every preview control must remain real controls with their
-existing handlers.
+content. Timed focus status appears inside its matching event row, while a
+separate focus fallback is reserved for non-timed items. Capture and every
+preview control must remain real controls with their existing handlers.
 
 For verification, run focused behavior tests when interaction changes, the
 relevant style/token checks, and a proportional visual review. Exercise the
@@ -52,5 +56,6 @@ console output and document/page overflow. Use
 its browser results do not constitute native Tauri owner sign-off.
 
 Finish by checking the owning cascade, neighboring accepted surfaces, and
-`git diff --check`. Update the dossier only when the visual rule is implemented
+`git diff --check`. For shared changes, run the named contract test, CSS lint,
+routed GUI behavior tests, and `visual:selftest`. Update the dossier only when the visual rule is implemented
 and accepted, and link to the new rule rather than duplicating it elsewhere.

@@ -1,0 +1,14 @@
+change: jin-notification-design-actions
+title: Notification center design and actions
+status: in_progress
+requirements:
+  - id: notification-inbox
+    statement: The inbox presents notification source, localized time, unread state, and selection clearly across compact and desktop layouts.
+  - id: invitation-detail
+    statement: Invitation detail prioritizes the viewer-local time and preserves actual organizer, account, calendar, location, conference, response, and source navigation metadata when supplied.
+  - id: notification-actions
+    statement: Existing notification actions are grouped as an accessible, capability-aware toolset without changing their controller behavior.
+  - id: notification-localization
+    statement: Affected notification UI follows the event locale in English and pt-BR.
+  - id: notification-resilience
+    statement: All notification kinds, read/unread state, sync errors, permission gates, focus restoration, and responsive accessibility behavior remain intact.

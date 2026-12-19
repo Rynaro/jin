@@ -3,7 +3,24 @@
  * event_composer.test.ts — S6 recurrence composer rules (AC-CALX-030–033).
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const composerInvokes = vi.hoisted(() => ({
+  appConfig: vi.fn(),
+  eventTemporalPreview: vi.fn(),
+}));
+
+vi.mock('../invoke', async importOriginal => ({
+  ...await importOriginal<typeof import('../invoke')>(),
+  appConfig: composerInvokes.appConfig,
+  eventTemporalPreview: composerInvokes.eventTemporalPreview,
+}));
+
+afterEach(() => {
+  composerInvokes.appConfig.mockReset();
+  composerInvokes.eventTemporalPreview.mockReset();
+});
+
 import { draftFromEvent, draftFromSlot, setAttendees, setConferenceIntent, setRecurrence } from '../lib/events/draft';
 import { renderEventComposer } from '../lib/events/composer';
 import { recurrenceFromRepeatValue } from '../lib/events/recurrence';
@@ -114,6 +131,35 @@ describe('event_composer recurrence (S6)', () => {
     const values = [...fieldset.querySelectorAll('input')].map(i => i.value);
     expect(values).toEqual(['this_occurrence', 'entire_series']);
     expect(values).not.toContain('this_and_following');
+  });
+});
+
+describe('event_composer time-zone comparison order', () => {
+  it('places a populated comparison after End and before the time-zone disclosure', async () => {
+    composerInvokes.appConfig.mockResolvedValue({
+      display_tz: 'America/Sao_Paulo',
+      comparison_tzs: ['America/Toronto'],
+    });
+    composerInvokes.eventTemporalPreview.mockResolvedValue({
+      status: 'valid', schedulable: true, errors: [],
+      start_resolution: null, end_resolution: null,
+      start_utc: '2026-12-18T12:00:00Z', end_utc: '2026-12-18T13:00:00Z',
+      start_display: '2026-12-18T09:00:00', end_display: '2026-12-18T10:00:00',
+      start_tzid: 'America/Sao_Paulo', end_tzid: 'America/Sao_Paulo',
+      is_all_day: false, floating: false, elapsed_minutes: 60,
+      start_note: null, end_note: null,
+    });
+
+    const view = renderEventComposer({ draft: draftFromSlot({ date: '2026-12-18', timezone: 'America/Sao_Paulo' }), locale: 'pt-BR' });
+    document.body.appendChild(view.root);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const endRow = view.root.querySelector('#event-composer-end-time')?.closest('.event-composer__time-row')!;
+    const comparison = view.root.querySelector<HTMLElement>('[data-event-time-comparison-region]')!;
+    const zone = view.root.querySelector<HTMLElement>('.event-composer__zone')!;
+    expect(comparison.textContent).toContain('Seu horário');
+    expect(endRow.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(comparison.compareDocumentPosition(zone) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 });
 

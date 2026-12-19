@@ -11,7 +11,7 @@
  *
  * Headless gates verified here (spec §7.1 + GUI-S3 AC):
  *   ✓ Agenda grouping: all-day bucket vs timed schedule
- *   ✓ Time sort: timed events in UTC start ascending order
+ *   ✓ Time order: the core's timezone-aware agenda order is preserved
  *   ✓ Promoted event: originating_task rendered with id + title (reachable)
  *   ✓ Prep notes: each note rendered with id + title (reachable)
  *   ✓ Source badge: carries non-color text label (color-independence)
@@ -29,7 +29,6 @@ import type { AgendaDto, AgendaEventDto, AgendaTaskDto, EventDetailDto, TaskDto,
 import {
   groupAgenda,
   groupTodayProjection,
-  sortTimedEvents,
   sourceBadgeLabel,
   sourceBadgeIcon,
   isRecurring,
@@ -178,6 +177,7 @@ function makeTodayTemplates(): TodayTemplates {
           <span class="today-event-row__overlap hidden" role="status" aria-label="">
             <span>Overlaps schedule</span>
           </span>
+          <span class="today-event-row__focus-status hidden" aria-label=""></span>
           <span class="today-event-row__source-badge" role="img" aria-label="">
             <span class="today-event-row__calendar-swatch" aria-hidden="true"></span>
             <i class="today-event-row__source-icon" aria-hidden="true"></i>
@@ -287,52 +287,54 @@ describe('groupAgenda', () => {
     grouped.timed.push(makeAgendaEvent({ id: 'injected' }));
     expect(dto.timed_events).toHaveLength(1);
   });
-});
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 2. sortTimedEvents — time sort
-// ─────────────────────────────────────────────────────────────────────────────
+  it('retains the core agenda order for source wall times in different zones', () => {
+    const engineeringDaily = makeAgendaEvent({
+      id: 'engineering-daily',
+      start: '2026-01-15T13:15:00',
+      end: '2026-01-15T13:30:00',
+      start_tzid: 'America/Sao_Paulo',
+      start_utc: Date.parse('2026-01-15T16:15:00Z') / 1000,
+      end_utc: Date.parse('2026-01-15T16:30:00Z') / 1000,
+    });
+    const focusPrep = makeAgendaEvent({
+      id: 'focus-prep',
+      start: '2026-01-15T14:00:00',
+      end: '2026-01-15T14:15:00',
+      start_tzid: 'America/Sao_Paulo',
+      start_utc: Date.parse('2026-01-15T17:00:00Z') / 1000,
+      end_utc: Date.parse('2026-01-15T17:15:00Z') / 1000,
+    });
+    const teamMeeting = makeAgendaEvent({
+      id: 'team-meeting',
+      start: '2026-01-15T12:00:00',
+      end: '2026-01-15T13:00:00',
+      start_tzid: 'America/Edmonton',
+      start_utc: Date.parse('2026-01-15T19:00:00Z') / 1000,
+      end_utc: Date.parse('2026-01-15T20:00:00Z') / 1000,
+    });
 
-describe('sortTimedEvents', () => {
-  it('returns an empty array unchanged', () => {
-    expect(sortTimedEvents([])).toEqual([]);
+    expect(groupAgenda(makeAgendaDto({ timed_events: [engineeringDaily, focusPrep, teamMeeting] }))
+      .timed
+      .map((event) => event.id))
+      .toEqual(['engineering-daily', 'focus-prep', 'team-meeting']);
   });
 
-  it('returns a single-item array unchanged', () => {
-    const events = [makeAgendaEvent({ start: '2026-06-27T09:00:00Z' })];
-    expect(sortTimedEvents(events)).toHaveLength(1);
-  });
-
-  it('sorts events by start ascending', () => {
-    const e1 = makeAgendaEvent({ id: 'e1', start: '2026-06-27T14:00:00Z' });
-    const e2 = makeAgendaEvent({ id: 'e2', start: '2026-06-27T09:00:00Z' });
-    const e3 = makeAgendaEvent({ id: 'e3', start: '2026-06-27T11:30:00Z' });
-    const sorted = sortTimedEvents([e1, e2, e3]);
-    expect(sorted.map((e) => e.id)).toEqual(['e2', 'e3', 'e1']);
-  });
-
-  it('preserves already-sorted order', () => {
-    const e1 = makeAgendaEvent({ id: 'e1', start: '2026-06-27T08:00:00Z' });
-    const e2 = makeAgendaEvent({ id: 'e2', start: '2026-06-27T12:00:00Z' });
-    const sorted = sortTimedEvents([e1, e2]);
-    expect(sorted.map((e) => e.id)).toEqual(['e1', 'e2']);
-  });
-
-  it('does not mutate the input array', () => {
-    const original = [
-      makeAgendaEvent({ id: 'e1', start: '2026-06-27T14:00:00Z' }),
-      makeAgendaEvent({ id: 'e2', start: '2026-06-27T09:00:00Z' }),
-    ];
-    const originalIds = original.map((e) => e.id);
-    sortTimedEvents(original);
-    expect(original.map((e) => e.id)).toEqual(originalIds);
-  });
-
-  it('handles events on different dates (multi-day range sort)', () => {
-    const e1 = makeAgendaEvent({ id: 'e1', start: '2026-06-28T09:00:00Z' });
-    const e2 = makeAgendaEvent({ id: 'e2', start: '2026-06-27T22:00:00Z' });
-    const sorted = sortTimedEvents([e1, e2]);
-    expect(sorted.map((e) => e.id)).toEqual(['e2', 'e1']);
+  it('retains the floating and tied-start order chosen by the core', () => {
+    const floating = makeAgendaEvent({
+      id: 'floating',
+      floating: true,
+      start: '2026-06-27T08:00:00',
+      start_utc: null,
+    });
+    const tied = makeAgendaEvent({
+      id: 'tied',
+      start: '2026-06-27T08:00:00Z',
+      start_utc: Date.parse('2026-06-27T08:00:00Z') / 1000,
+    });
+    expect(groupAgenda(makeAgendaDto({ timed_events: [floating, tied] }))
+      .timed.map((event) => event.id))
+      .toEqual(['floating', 'tied']);
   });
 });
 
@@ -1213,7 +1215,7 @@ describe('renderTodayView — connected projection regions', () => {
     generated_at_utc: '2026-06-27T10:00:00Z', ...overrides,
   });
 
-  it('keeps every concurrent active focus event directly reachable', () => {
+  it('embeds every timed focus item in its matching schedule row without duplication', () => {
     const connected = makeConnectedTodayViewElements();
     const first = makeAgendaEvent({ id: 'active-one', title: 'First active event' });
     const second = makeAgendaEvent({ id: 'active-two', title: 'Second active event' });
@@ -1225,9 +1227,30 @@ describe('renderTodayView — connected projection regions', () => {
       ],
     }));
     renderTodayView(connected, templates, grouped, noopNavigate);
-    expect(Array.from(connected.focusList!.querySelectorAll('.today-focus-item__event')).map(item => item.textContent))
-      .toEqual(['First active event', 'Second active event']);
-    expect(connected.focusSection?.classList.contains('hidden')).toBe(false);
+    expect(connected.focusList?.childElementCount).toBe(0);
+    expect(connected.focusSection?.classList.contains('hidden')).toBe(true);
+    expect(Array.from(connected.timedList.querySelectorAll<HTMLElement>('.today-event-row'))
+      .map((row) => [row.querySelector('.today-event-row__title')?.textContent, row.dataset.focusState]))
+      .toEqual([['First active event', 'now'], ['Second active event', 'now']]);
+    expect(Array.from(connected.timedList.querySelectorAll('.today-event-row__focus-status'))
+      .map((status) => status.textContent))
+      .toEqual(['Now · 20 min left', 'Now · 35 min left']);
+  });
+
+  it('marks the next timed row from the projection id instead of its row position', () => {
+    const connected = makeConnectedTodayViewElements();
+    const first = makeAgendaEvent({ id: 'ordinary', title: 'Ordinary first event' });
+    const next = makeAgendaEvent({ id: 'up-next', title: 'Real next event' });
+    const grouped = groupTodayProjection(projection({
+      agenda: makeAgendaDto({ timed_events: [first, next] }),
+      next_event: { event_id: next.id, start_utc: 3, end_utc: 4, minutes: 15 },
+    }));
+    renderTodayView(connected, templates, grouped, noopNavigate);
+    const rows = Array.from(connected.timedList.querySelectorAll<HTMLElement>('.today-event-row'));
+    expect(rows.map((row) => row.dataset.focusState ?? null)).toEqual([null, 'next']);
+    expect(rows[1].querySelector('.today-event-row__focus-status')?.textContent)
+      .toBe('Up next · Starts in 15 min');
+    expect(connected.focusSection?.classList.contains('hidden')).toBe(true);
   });
 
   it('keeps a valid all-day focus reference reachable without inventing a timed row', () => {
@@ -1697,8 +1720,9 @@ describe('TodayController — task and event previews', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(document.querySelector('.event-preview__time')?.textContent).toContain('04:00');
-    expect(document.body.textContent).toContain('Your time: America/Sao_Paulo');
-    expect(document.body.textContent).toContain('Event time: America/Edmonton');
+    const zones = document.querySelectorAll<HTMLElement>('.event-preview__zone');
+    expect(zones[0].getAttribute('aria-label')).toBe('Your time: America/Sao_Paulo');
+    expect(zones[1].getAttribute('aria-label')).toBe('Event time: America/Edmonton');
   });
 
   it('completes an inline task once, refreshes through the shared signal, and reports failure on its own row', async () => {

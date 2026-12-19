@@ -50,6 +50,36 @@ describe('event time comparison', () => {
     expect(rendered.querySelector('dd')?.getAttribute('aria-label')).toContain('Seu horário');
   });
 
+  it('keeps Portuguese shared-zone roles and their compact range separately readable', () => {
+    const rows = eventTimeComparisonRows({
+      ...input,
+      startUtc: '2026-12-18T12:15:00Z', endUtc: '2026-12-18T13:15:00Z',
+      displayTz: 'America/Sao_Paulo', sourceTzid: 'America/Sao_Paulo', comparisonTzs: [], locale: 'pt-BR',
+    });
+    const rendered = renderEventTimeComparison(rows, { compact: true })!;
+    expect(rendered.classList.contains('event-time-comparison--compact')).toBe(true);
+    expect(rendered.querySelector('dt')?.textContent).toContain('Seu horário · Horário do evento');
+    expect(rendered.querySelector('dd')?.textContent).not.toMatch(/dez\.|2026/i);
+    expect(rendered.querySelector('dd')?.getAttribute('aria-label')).toMatch(/dez\.|2026/i);
+  });
+
+  it('uses compact preview ranges without losing cross-day context', () => {
+    const sameDay = eventTimeComparisonRows({
+      ...input, startUtc: '2026-12-18T12:15:00Z', endUtc: '2026-12-18T12:30:00Z',
+      displayTz: 'America/Sao_Paulo', sourceTzid: 'America/Denver', comparisonTzs: [],
+    });
+    const sameDayPreview = renderEventTimeComparison(sameDay, { compact: true })!;
+    expect(sameDayPreview.querySelectorAll('dd')[1]?.textContent).not.toMatch(/Dec/);
+    expect(sameDayPreview.querySelectorAll('dd')[1]?.getAttribute('aria-label')).toMatch(/Dec/);
+
+    const crossDay = eventTimeComparisonRows({
+      ...input, startUtc: '2026-12-18T12:15:00Z', endUtc: '2026-12-18T12:30:00Z',
+      displayTz: 'America/Sao_Paulo', sourceTzid: 'Pacific/Kiritimati', comparisonTzs: [],
+    });
+    const crossDayPreview = renderEventTimeComparison(crossDay, { compact: true })!;
+    expect(crossDayPreview.querySelectorAll('dd')[1]?.textContent).toMatch(/Dec/);
+  });
+
   it('keeps Denver and São Paulo comparisons correct in both winter and summer', () => {
     const winter = eventTimeComparisonRows({
       ...input, startUtc: '2026-01-15T15:00:00Z', endUtc: '2026-01-15T16:00:00Z',

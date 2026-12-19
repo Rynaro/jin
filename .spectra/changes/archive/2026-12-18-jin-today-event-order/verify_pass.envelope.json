@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "nashu"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify chronological Today scheduling and correct focus labels across time zones.",
+  "context_delta": {
+    "evidence": [
+      "Nashu independently reproduced, reviewed and accepted the patch conditional on passing test/build gates, now confirmed.",
+      "All 2560 GUI tests, 12 Today projection unit tests and 48 targeted calendar projection, temporal and multi-account tests passed. cargo fmt --all -- --check and git diff --check passed.",
+      "Isolated Playwright projection before and after at .artifacts/playwright-mcp/today-order-{before,after}.png. Correct order and focus verified at 390/760/1440.",
+      "Guarded native Tauri build passed, strict signature verified, reopened the new workspace arm64 bundle and verified process path."
+    ],
+    "limitations": [
+      "Final native content review by owner. No live calendar data inspected."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

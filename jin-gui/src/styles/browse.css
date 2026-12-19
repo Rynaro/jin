@@ -479,6 +479,14 @@
 .cm-toolbar__btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: var(--workspace-focus-ring);
+}
+
+@media (pointer: coarse) {
+  .cm-toolbar__btn {
+    min-inline-size: var(--coarse-hit-target);
+    min-block-size: var(--coarse-hit-target);
+  }
 }
 
 .cm-toolbar__btn svg {
@@ -2695,6 +2703,14 @@ figure.code-block {
     margin var(--duration-base) var(--ease-standard);
 }
 
+/* A first child still uses the ordinary two-column Board card. Keep its
+ * composer on a full card row instead of letting grid auto-placement put it
+ * beneath the checkbox in the 28px leading track. */
+.task-item--card > .task-board-family {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+
 .task-board-family--visible-children {
   margin-block-start: calc((var(--space-1) + var(--space-half)) * -1);
   padding-block: 0;
@@ -3306,6 +3322,15 @@ figure.code-block {
   background-color: var(--tasks-board-paper);
 }
 
+/* A collapsed inspector must leave no right-edge seam or elevation behind.
+ * The controller still owns opening it; this only removes its inactive paint. */
+.tasks-main:not(.tasks-main--detail-open) .tasks-detail-pane {
+  visibility: hidden;
+  border-inline-start-color: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+
 /* ── Pane header: Delete + Close (S3) ─────────────────────────────────────── */
 .tasks-detail-pane__header {
   display: flex;
@@ -3462,12 +3487,16 @@ figure.code-block {
     width: min(420px, 100vw);
     z-index: 100;
     box-shadow: var(--elevation-shadow);
+    opacity: 0;
     transform: translateX(100%);
-    transition: transform var(--duration-base) var(--ease-standard);
+    transition: transform var(--workspace-exit-transition), opacity var(--workspace-exit-transition), visibility 0s var(--ease-linear) var(--duration-fast);
   }
 
   .tasks-main--detail-open .tasks-detail-pane {
+    opacity: 1;
     transform: translateX(0);
+    visibility: visible;
+    transition: transform var(--workspace-enter-transition), opacity var(--workspace-enter-transition), visibility 0s var(--ease-linear);
   }
 }
 
@@ -4462,9 +4491,9 @@ figure.code-block {
 .notes-explorer__toolbar {
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-block-size: 104px;
-  padding-block: var(--space-2);
+  gap: var(--space-2);
+  min-block-size: 64px;
+  padding-block: var(--space-1);
 }
 
 .notes-explorer__identity,
@@ -4508,14 +4537,14 @@ figure.code-block {
 .notes-explorer__view-button { gap: 5px; padding-inline: 10px; border-radius: var(--radius-md); }
 .notes-explorer__view-button > svg { inline-size: 15px; block-size: 15px; }
 .notes-list-pane__header .notes-new-note-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.notes-list-pane__header .notes-new-note-btn { color: var(--color-on-accent); background: var(--action-primary-fill); border-color: transparent; display: inline-flex; align-items: center; gap: 7px; inline-size: auto; min-inline-size: 0; block-size: 34px; min-block-size: 34px; padding-inline: 12px; border-radius: var(--radius-lg); white-space: nowrap; font-size: var(--text-footnote-size); }
+.notes-list-pane__header .notes-new-note-btn { color: var(--color-on-accent); background: var(--action-primary-fill); border-color: transparent; display: inline-flex; align-items: center; gap: 7px; inline-size: auto; min-inline-size: 0; block-size: var(--control-height-prominent); min-block-size: var(--control-height-prominent); padding-inline: 12px; border-radius: var(--radius-lg); white-space: nowrap; font-size: var(--text-footnote-size); }
 .notes-list-pane__header .notes-new-note-btn > svg { inline-size: 16px; block-size: 16px; }
 
 @container notes-explorer (max-width: 800px) {
-  .notes-explorer__toolbar { flex-wrap: wrap; padding-block: 9px; }
+  .notes-explorer__toolbar { flex-wrap: nowrap; min-block-size: 56px; padding-block: var(--space-1); }
   .notes-explorer__identity { flex: 1 1 auto; }
-  .notes-explorer__controls { flex: 1 1 100%; justify-content: space-between; margin-inline-start: 0; }
-  .notes-list-pane__header .notes-search { inline-size: min(280px, 45%); }
+  .notes-explorer__controls { flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; }
+  .notes-list-pane__header .notes-search { inline-size: clamp(150px, 28vw, 260px); }
 }
 
 @container notes-explorer (max-width: 560px) {
@@ -4533,10 +4562,25 @@ figure.code-block {
 @media (max-width: 760px) {
   .notes-explorer__toolbar,
   .notes-explorer__controls { flex-wrap: wrap; }
-  .notes-explorer__controls { flex: 1 1 100%; margin-inline-start: 0; }
-  .notes-list-pane__header .notes-search { order: 2; flex: 1 1 100%; inline-size: 100%; box-sizing: border-box; }
+  .notes-explorer__controls { flex: 0 1 auto; margin-inline-start: auto; }
+  .notes-list-pane__header .notes-search { order: 2; flex: 1 1 12rem; inline-size: clamp(12rem, 35vw, 16rem); box-sizing: border-box; }
   .notes-explorer__view-switch { order: 0; }
   .notes-list-pane__header .notes-new-note-btn { order: 1; margin-inline-start: auto; }
+}
+
+/* The task inspector is a supporting pane only when it can preserve a useful
+ * list measure. At smaller widths it is the route's focus-contained sheet. */
+.tasks-detail-pane__close-btn:focus-visible,
+.tasks-detail-pane__delete-btn:focus-visible { box-shadow: var(--workspace-focus-ring); }
+.tasks-detail-pane__close-btn,
+.tasks-detail-pane__delete-btn { box-shadow: none; }
+
+@media (pointer: coarse) {
+  .tasks-detail-pane__close-btn,
+  .tasks-detail-pane__delete-btn {
+    min-inline-size: var(--coarse-hit-target);
+    min-block-size: var(--coarse-hit-target);
+  }
 }
 
 .note-row .browse-row__inner.jin-list-row {
@@ -5743,11 +5787,11 @@ figure.code-block {
   /* The title owns a stable top rail while filter actions wrap beneath it. */
   align-items: flex-start;
   gap: var(--space-2);
-  min-block-size: 116px;
+  min-block-size: 80px;
   max-inline-size: 58rem;
   margin-inline: auto;
-  margin-block-end: var(--space-4);
-  padding-block: var(--space-3);
+  margin-block-end: var(--space-2);
+  padding-block: var(--space-2);
   padding-inline: 0;
   border-block-end: 0.5px solid var(--separator);
   position: sticky;
@@ -7370,7 +7414,7 @@ figure.code-block {
 
 /* The first route into an empty or populated section is deliberately part of
    the same canvas; focus promotes it to a real entry field. */
-[data-tasks-list-presentation='list'] .task-add-row,
+[data-tasks-list-presentation='list'] .task-add-row:not(.task-add-row--flat),
 [data-tasks-list-presentation='list'] .tasks-section-group__list .task-add-row {
   min-block-size: 40px;
   margin-block-start: var(--space-half);
@@ -7380,13 +7424,13 @@ figure.code-block {
   color: var(--label-secondary);
 }
 
-[data-tasks-list-presentation='list'] .task-add-row:hover {
+[data-tasks-list-presentation='list'] .task-add-row:not(.task-add-row--flat):hover {
   border-color: transparent;
   background: var(--workspace-row-hover);
   color: var(--label);
 }
 
-[data-tasks-list-presentation='list'] .task-add-row:focus-within {
+[data-tasks-list-presentation='list'] .task-add-row:not(.task-add-row--flat):focus-within {
   border-color: var(--control-edge);
   background: var(--workspace-canvas);
 }
@@ -7427,6 +7471,30 @@ figure.code-block {
 }
 .task-add-row__input::placeholder,
 .task-add-input::placeholder { color: var(--label-tertiary); }
+
+/* The root composer for an ordinary flat list is its first action, not a
+ * footer. It preserves the shared input/calendar contract while reading as a
+ * warm inset row above the actual work. Section and board composers remain
+ * where their existing scope semantics require them. */
+[data-tasks-list-presentation='list'] .task-add-row--flat {
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  min-block-size: 56px;
+  margin-block: 0 var(--space-3);
+  padding-inline: var(--space-1);
+  border-color: var(--separator);
+  border-radius: var(--radius-lg);
+  background: var(--fill-secondary);
+}
+[data-tasks-list-presentation='list'] .task-add-row--flat:hover,
+[data-tasks-list-presentation='list'] .task-add-row--flat:focus-within {
+  border-color: var(--control-edge);
+  background: var(--workspace-canvas);
+}
+[data-tasks-list-presentation='list'] .task-add-row--flat .task-add-row__plus,
+[data-tasks-list-presentation='list'] .task-add-row--flat .task-add-row__cal-btn {
+  inline-size: var(--hit-target);
+  block-size: var(--hit-target);
+}
 
 /* Lists use a single identity mark. Smart routes retain their semantic icon;
  * user lists use the colour dot and progressive controls without clutter. */
@@ -7746,4 +7814,555 @@ figure.code-block {
 .note-row__restore {
   align-self: center;
   margin-inline-end: var(--space-3);
+}
+
+/* Approved cozy workspace — Notes keeps the real list/detail model, while
+ * letting the document own a calmer, editorial reading measure. */
+.notes-paned {
+  background: var(--workspace-canvas);
+}
+
+.notes-folder-rail {
+  background: var(--workspace-chrome);
+}
+
+.notes-list-pane__header {
+  background: var(--workspace-canvas);
+}
+
+.notes-explorer__toolbar {
+  min-block-size: 72px;
+  border-block-end: 1px solid var(--separator);
+}
+
+.notes-explorer__body {
+  padding-block-start: var(--space-3);
+}
+
+.note-row .browse-row__inner.jin-list-row {
+  min-block-size: 92px;
+  padding-block: var(--space-2);
+}
+
+.note-row .browse-row__title {
+  font-size: var(--text-callout-size);
+  font-weight: 650;
+}
+
+.notes-detail-pane {
+  background: var(--workspace-canvas);
+}
+
+.notes-detail-pane__header {
+  background: var(--workspace-canvas);
+  border-block-end: 1px solid var(--separator);
+}
+
+.notes-detail-pane .browse-detail__title--input.jin-title-field {
+  font-family: var(--notes-prose-font);
+  font-size: clamp(2rem, 3.2vw, 3.25rem);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+
+.notes-detail-pane .cm-content,
+.notes-detail-pane .cm-reading-wrapper {
+  max-inline-size: var(--reading-width);
+  margin-inline: auto;
+}
+
+@media (max-width: 760px) {
+  .notes-paned {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notes-folder-rail { display: none; }
+
+  .notes-list-pane__header { padding-inline: var(--space-2); }
+
+  .notes-explorer__body { padding-inline: var(--space-2); }
+
+  .note-row .browse-row__inner.jin-list-row { min-block-size: 82px; }
+}
+
+/* ── Approved cozy Tasks workspace ────────────────────────────────────────
+ * Tasks retains its list, board, filters, sections, and inspector behavior.
+ * This is a route-local presentation layer over those established controls. */
+[data-section-name='tasks'] [data-tasks-target='listPanel'] {
+  padding-block-end: var(--space-8);
+  background: var(--workspace-canvas);
+}
+
+[data-section-name='tasks'] [data-tasks-target='listPanel'] .jin-workspace-header--paired {
+  min-block-size: 96px;
+  max-inline-size: 66rem;
+  margin-block-end: var(--space-3);
+  padding-block: var(--space-3) var(--space-2);
+}
+
+[data-section-name='tasks'] .tasks-workspace-title {
+  font-size: var(--workspace-route-title-size);
+  font-weight: var(--workspace-route-title-weight);
+  letter-spacing: var(--workspace-title-tracking);
+}
+
+[data-section-name='tasks'] .tasks-workspace-count {
+  align-self: end;
+  padding-block-end: var(--space-half);
+  font-weight: 650;
+}
+
+[data-section-name='tasks'] .tasks-workspace-new {
+  min-block-size: var(--control-height-prominent);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+[data-section-name='tasks'] [data-tasks-target='listPanel'] > :is(.browse-list, .browse-loading, .browse-empty),
+[data-section-name='tasks'] [data-tasks-target='listPanel'] > [data-tasks-list-presentation='list'] {
+  max-inline-size: 66rem;
+}
+
+[data-section-name='tasks'] .tasks-section-group,
+[data-section-name='tasks'] .tasks-closed-group {
+  margin-block-end: var(--space-4);
+}
+
+[data-section-name='tasks'] .tasks-section-group__heading,
+[data-section-name='tasks'] .tasks-closed-group__heading {
+  padding-inline: 0;
+  color: var(--label);
+  font-size: var(--text-title3-size);
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+
+[data-section-name='tasks'] .task-item--row.jin-list-row,
+[data-section-name='tasks'] .tasks-main--detail-open .task-item--row.jin-list-row {
+  min-block-size: 64px;
+  padding-block: var(--space-2);
+}
+
+[data-section-name='tasks'] .task-item--row.jin-list-row::after {
+  inset-inline-start: calc(var(--check-hit-size) + var(--space-2));
+}
+
+[data-section-name='tasks'] .task-item--row .task-item__title {
+  font-size: var(--text-subheadline-size);
+  font-weight: 650;
+}
+
+[data-section-name='tasks'] .task-item--row .task-item__meta {
+  color: var(--label-secondary);
+}
+
+[data-section-name='tasks'] .task-completion.jin-check::before {
+  border-radius: var(--radius-sm);
+  border-color: var(--accent);
+}
+
+/* Open work remains an empty square. Hover and keyboard focus reveal the
+ * possible completion action without making an open task look completed. */
+[data-section-name='tasks'] .task-completion.jin-check[aria-checked='false']::after {
+  opacity: 0;
+}
+
+[data-section-name='tasks'] .task-completion.jin-check[aria-checked='false']:is(:hover, :focus-visible)::after {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+[data-section-name='tasks'] .tasks-filter-bar,
+[data-section-name='tasks'] .tasks-view-segment {
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 760px) {
+  [data-section-name='tasks'] [data-tasks-target='listPanel'] {
+    padding-inline: var(--space-2);
+    padding-block-end: var(--space-6);
+  }
+  [data-section-name='tasks'] [data-tasks-target='listPanel'] .jin-workspace-header--paired {
+    min-block-size: 0;
+    margin-block-end: var(--space-2);
+    padding-block: var(--space-2);
+  }
+  [data-section-name='tasks'] .tasks-workspace-title { font-size: var(--text-title1-size); }
+  [data-section-name='tasks'] .task-item--row.jin-list-row,
+  [data-section-name='tasks'] .tasks-main--detail-open .task-item--row.jin-list-row {
+    min-block-size: var(--coarse-hit-target);
+  }
+}
+
+/* ── Notes writing chrome: a document context row, then one tool band ──────
+ * The header intentionally reserves one full row for formatting.  That keeps
+ * a collapsed Folders control beside Back (rather than marooning Back in the
+ * middle of the pane) and prevents note actions from becoming an accidental
+ * second toolbar row. */
+.notes-detail-pane__header {
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "context back breadcrumb library actions"
+    "format format format format format";
+  column-gap: var(--space-1);
+  row-gap: 0;
+  align-items: center;
+  padding-block-end: 0;
+}
+
+.notes-detail-context-trigger-host { grid-area: context; min-inline-size: 0; }
+.notes-detail-pane__header .browse-back-btn { grid-area: back; }
+.notes-detail-pane__breadcrumb { grid-area: breadcrumb; }
+.notes-library-toggle { grid-area: library; }
+.notes-detail-pane__actions { grid-area: actions; justify-self: end; }
+
+.notes-detail-pane__formatting {
+  grid-area: format;
+  min-inline-size: 0;
+  margin-block-start: var(--space-half);
+  padding-block: var(--space-half);
+  border-block-start: 0.5px solid var(--notes-toolbar-rule);
+}
+
+.notes-detail-pane__formatting .cm-toolbar {
+  min-block-size: 32px;
+  gap: var(--space-half);
+  align-items: center;
+}
+
+/* The common writing controls are visually one family; Formatting owns the
+ * long tail, while task creation remains a contextual secondary action. */
+.notes-detail-pane .cm-toolbar__primary {
+  flex-wrap: nowrap;
+  padding-inline-end: var(--space-half);
+  border-inline-end: 0.5px solid var(--notes-toolbar-rule);
+}
+
+.notes-detail-pane .cm-toolbar__more-trigger,
+.notes-detail-pane .cm-toolbar__toggle,
+.notes-detail-pane .cm-toolbar > .cm-toolbar__btn {
+  min-block-size: 32px;
+}
+
+.notes-detail-pane .cm-toolbar > .cm-toolbar__btn:not(.cm-toolbar__btn--labelled) {
+  margin-inline-start: var(--space-half);
+}
+
+.notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled {
+  display: inline-flex;
+  grid-column: auto;
+  inline-size: auto;
+  min-inline-size: 0;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-md);
+}
+
+.notes-detail-pane .cm-toolbar__toggle {
+  /* Read is part of the writer's immediate tool family, not a distant
+   * inspector action. Keeping it beside Formatting prevents an empty gulf
+   * across a wide document strip. */
+  margin-inline-start: 0;
+  padding-inline: var(--space-1);
+  border: 0.5px solid transparent;
+}
+
+.notes-detail-pane .cm-toolbar__toggle:hover,
+.notes-detail-pane .cm-toolbar__toggle:focus-visible {
+  border-color: var(--control-edge);
+}
+
+/* Reading is a quiet mode: preserve the immediate Edit affordance without
+ * leaving an inert line of writing commands in the document chrome. */
+.notes-detail-pane .cm-toolbar.is-reading > :is(.cm-toolbar__primary, .cm-toolbar__more, .cm-toolbar__btn) {
+  display: none;
+}
+.notes-detail-pane .cm-toolbar.is-reading { justify-content: flex-start; }
+
+.notes-detail-pane .cm-toolbar__more-panel {
+  /* At writing widths the trigger has generous space to its right. Anchoring
+   * there avoids the pane's overflow boundary cutting off the first commands. */
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  inline-size: min(17rem, calc(100vw - var(--space-4)));
+}
+
+.notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-half);
+  padding-block: var(--space-1);
+}
+.notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__group::before { flex: 1 0 100%; }
+.notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__btn--labelled {
+  inline-size: 100%;
+  justify-content: flex-start;
+}
+
+/* One discoverable Note actions menu replaces a loose row of unrelated icons.
+ * It is a compact disclosure at the document edge and a calm grouped list when
+ * opened, matching Formatting's information hierarchy. */
+.notes-detail__action-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.notes-detail__action-menu-trigger {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--label-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.notes-detail__action-menu-trigger::-webkit-details-marker { display: none; }
+.notes-detail__action-menu-trigger > span { display: none; }
+.notes-detail__action-menu-trigger:hover,
+.notes-detail__action-menu[open] .notes-detail__action-menu-trigger {
+  border-color: var(--control-edge);
+  background: var(--notes-selection-tint);
+  color: var(--accent-text);
+}
+.notes-detail__action-menu-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.notes-detail__action-menu-trigger > svg { inline-size: 16px; block-size: 16px; }
+
+.notes-detail__action-menu-panel {
+  position: absolute;
+  z-index: 110;
+  inset-block-start: calc(100% + var(--space-half));
+  inset-inline-end: 0;
+  display: grid;
+  inline-size: min(18rem, calc(100vw - var(--space-4)));
+  max-block-size: min(30rem, calc(100dvh - var(--space-6)));
+  overflow-y: auto;
+  padding: var(--space-half);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-shadow);
+}
+
+.notes-detail__action-menu-group {
+  display: grid;
+  gap: 2px;
+  padding-block: var(--space-half);
+}
+.notes-detail__action-menu-group::before {
+  content: attr(aria-label);
+  padding-inline: var(--space-1);
+  color: var(--label-tertiary);
+  font-size: var(--text-caption2-size);
+  font-weight: 650;
+  line-height: var(--text-caption2-line);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.notes-detail__action-menu-group + .notes-detail__action-menu-group {
+  border-block-start: 0.5px solid var(--separator);
+}
+.notes-detail__action-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-block-size: 34px;
+  padding: var(--space-half) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--label);
+  font: 500 var(--text-footnote-size)/var(--text-footnote-line) var(--font-text);
+  text-align: start;
+  cursor: pointer;
+}
+.notes-detail__action-menu-item:hover { background: var(--workspace-row-hover); }
+.notes-detail__action-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.notes-detail__action-menu-item > svg { flex: 0 0 auto; inline-size: 16px; block-size: 16px; color: var(--label-secondary); }
+.notes-detail__action-menu-item--danger { color: var(--system-red); }
+.notes-detail__action-menu-item--danger > svg { color: currentColor; }
+
+@container notes-detail (max-width: 680px) {
+  .notes-detail-pane__header {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "context back breadcrumb actions"
+      "format format format format";
+  }
+  .notes-library-toggle { display: none; }
+}
+
+@container notes-detail (max-width: 520px) {
+  .notes-detail-pane__header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "context actions"
+      "back breadcrumb"
+      "format format";
+    row-gap: var(--space-half);
+  }
+  .notes-detail-pane__formatting { margin-block-start: 0; }
+  .notes-detail-pane__formatting .cm-toolbar { gap: var(--space-half); }
+  .notes-detail-pane .cm-toolbar__primary { padding-inline-end: 0; border-inline-end: 0; }
+  .notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled {
+    flex-basis: 100%;
+    order: 5;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+    padding-inline: var(--space-half);
+  }
+  .notes-detail-pane .cm-toolbar__toggle { margin-inline-start: 0; }
+  .notes-detail-pane .cm-toolbar__more-panel,
+  .notes-detail__action-menu-panel { inline-size: min(18rem, calc(100vw - var(--space-4))); }
+  .notes-detail-pane .cm-toolbar__more-panel {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .notes-detail__action-menu-trigger,
+  .notes-detail__action-menu-item { min-block-size: var(--coarse-hit-target); }
+  .notes-detail__action-menu-trigger { min-inline-size: var(--coarse-hit-target); }
+}
+
+:root[data-text-scale='accessibility'] .notes-detail-pane__header {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "context breadcrumb actions"
+    "back back back"
+    "format format format";
+}
+:root[data-text-scale='accessibility'] .notes-detail-pane__formatting .cm-toolbar { align-items: flex-start; }
+:root[data-text-scale='accessibility'] .notes-detail-pane .cm-toolbar__primary { flex-wrap: wrap; }
+:root[data-text-scale='accessibility'] .notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled {
+  flex-basis: 100%;
+  order: 5;
+  margin-inline-start: 0;
+}
+
+@container notes-detail (max-width: 680px) {
+  .notes-detail-pane__header { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "context back breadcrumb actions" "format format format format"; row-gap: 0; }
+  .notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled { flex: 0 0 32px; order: initial; inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; margin-inline-start: 0; }
+  .notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled .cm-toolbar__btn-label { display: none; }
+}
+
+@container notes-detail (max-width: 520px) {
+  .notes-detail-pane__formatting .cm-toolbar { position: relative; }
+  .notes-detail-pane__formatting .cm-toolbar__more { position: static; }
+  .notes-detail-pane__formatting .cm-toolbar__more-panel {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    inline-size: min(18rem, calc(100cqi - var(--space-4)));
+  }
+}
+
+/* In Read mode the remaining Edit control shares the context row. */
+.notes-detail-pane__header:has(.cm-toolbar.is-reading) {
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "context back breadcrumb library actions format";
+  padding-block-end: var(--space-1);
+}
+.notes-detail-pane__formatting:has(.cm-toolbar.is-reading) {
+  justify-self: end;
+  margin-block-start: 0;
+  padding-block: 0;
+  border-block-start: 0;
+}
+@container notes-detail (max-width: 680px) {
+  .notes-detail-pane__header:has(.cm-toolbar.is-reading) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "context back breadcrumb actions format";
+  }
+}
+
+:root[data-text-scale='accessibility'] .notes-detail-pane__header {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "context back breadcrumb actions" "format format format format";
+  row-gap: 0;
+}
+:root[data-text-scale='accessibility'] .notes-detail-pane .cm-toolbar__primary { flex-wrap: nowrap; }
+:root[data-text-scale='accessibility'] .notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled {
+  flex: 0 0 32px;
+  order: initial;
+  inline-size: 32px;
+  min-inline-size: 32px;
+  padding: 0;
+  justify-content: center;
+}
+:root[data-text-scale='accessibility'] .notes-detail-pane .cm-toolbar > .cm-toolbar__btn--labelled .cm-toolbar__btn-label { display: none; }
+.notes-detail-pane__formatting { border-block-start-color: var(--separator); }
+
+/* Final compact refinements: the metadata host remains available to the Tags
+ * picker without reserving a phantom flex line beside the action menu. */
+.notes-detail-pane__actions {
+  flex-wrap: nowrap;
+  align-self: center;
+}
+.notes-detail-pane__actions > .browse-detail__meta {
+  inline-size: 0;
+  min-inline-size: 0;
+  block-size: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+@container notes-detail (max-width: 420px) {
+  .notes-detail-pane .cm-toolbar__more-trigger {
+    inline-size: 32px;
+    padding-inline: 0;
+    font-size: 0;
+    justify-content: center;
+  }
+  .notes-detail-pane .cm-toolbar__more-trigger::before {
+    content: '…';
+    font-size: var(--text-title3-size);
+    line-height: 1;
+  }
+  .notes-detail-pane .cm-toolbar__more-trigger::after { display: none; }
+  :root[data-text-scale='accessibility'] .notes-detail-pane .cm-toolbar__toggle {
+    inline-size: auto;
+    min-inline-size: 0;
+    padding-inline: var(--space-half);
+    font-size: var(--text-caption2-size);
+  }
+}
+
+/* 320–348px keeps the complete primary writing set on one compact tool band. */
+@container notes-detail (max-width: 355px) {
+  .notes-detail-pane__formatting .cm-toolbar {
+    inline-size: 100%;
+    width: 100%;
+    margin-inline: 0;
+    box-sizing: border-box;
+    gap: var(--space-half);
+  }
+  .notes-detail-pane .cm-toolbar__primary { gap: 0; }
+  .notes-detail-pane .cm-toolbar__primary .cm-toolbar__btn {
+    inline-size: 28px;
+    min-inline-size: 28px;
+    block-size: 28px;
+    min-block-size: 28px;
+  }
+  .notes-detail-pane .cm-toolbar > .cm-toolbar__btn:not(.cm-toolbar__btn--labelled) { margin-inline-start: 0; }
+}
+
+@media (max-width: 700px) {
+  .notes-workspace-title { font-size: var(--text-title1-size); }
 }

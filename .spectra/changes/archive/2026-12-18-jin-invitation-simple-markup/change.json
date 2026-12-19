@@ -1,0 +1,35 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-invitation-simple-markup",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "An HTML invitation",
+      "when": "Reading in preview and full details",
+      "then": "Jin SHALL use basic text formatting only.",
+      "verify_method": "GUI tests and screenshots"
+    },
+    {
+      "id": "AC-2",
+      "given": "Unsafe markup",
+      "when": "Rendering",
+      "then": "Jin SHALL construct only inert allowlisted output without external requests.",
+      "verify_method": "DOM tests and browser fixture"
+    },
+    {
+      "id": "AC-3",
+      "given": "Plain text",
+      "when": "Displaying events",
+      "then": "Jin SHALL preserve ordinary text and stored source.",
+      "verify_method": "Unit tests"
+    }
+  ],
+  "spec_ref": "spec.yaml",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-invitation-simple-markup",
+  "has_code": true
+}

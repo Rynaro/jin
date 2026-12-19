@@ -1,7 +1,16 @@
 import { defineConfig } from 'vite';
+import { resolve } from 'node:path';
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        app: resolve(import.meta.dirname, 'index.html'),
+        'design-system': resolve(import.meta.dirname, 'design-system.html'),
+      },
+    },
+  },
   plugins: [{
     name: 'jin-deterministic-fixture-cache-bust',
     transformIndexHtml(html) {

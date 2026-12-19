@@ -599,22 +599,22 @@ fn event_sort_key_utc(row: &EventRow, display_tz_str: &str) -> i64 {
         None => return 0,
     };
 
-    if row.floating {
-        // Floating: no UTC anchor — sort by wall-time (treated as UTC for relative ordering).
-        return naive.and_utc().timestamp();
-    }
-
-    if let Some(ref tzid) = row.start_tzid {
-        if let Ok(res) = crate::time::resolve_to_utc(naive, tzid) {
-            return res.utc().timestamp();
+    if !row.floating {
+        if let Some(ref tzid) = row.start_tzid {
+            if let Ok(res) = crate::time::resolve_to_utc(naive, tzid) {
+                return res.utc().timestamp();
+            }
         }
     }
 
-    // Fallback: try to resolve using display_tz.
+    // Floating values intentionally use the display zone. This also ignores a
+    // stale imported tzid, matching focus projection and agenda visibility.
     if let Ok(res) = crate::time::resolve_to_utc(naive, display_tz_str) {
         return res.utc().timestamp();
     }
 
+    // Preserve the existing deterministic fallback when the display zone is
+    // invalid or the value cannot be resolved.
     naive.and_utc().timestamp()
 }
 
@@ -1166,6 +1166,59 @@ mod today_projection_tests {
 
         imported.floating = true;
         assert_eq!(agenda_interval_utc(&imported, "America/Sao_Paulo"), None);
+    }
+
+    #[test]
+    fn agenda_order_resolves_floating_rows_in_the_display_zone() {
+        let mut anchored_1315 = event(
+            "anchored-1315",
+            "2026-01-15T13:15:00",
+            "2026-01-15T13:30:00",
+        );
+        anchored_1315.start_tzid = Some("America/Sao_Paulo".to_string());
+        anchored_1315.end_tzid = Some("America/Sao_Paulo".to_string());
+
+        let mut floating_1400 = event(
+            "floating-1400",
+            "2026-01-15T14:00:00",
+            "2026-01-15T14:15:00",
+        );
+        floating_1400.floating = true;
+        floating_1400.start_tzid = Some("America/Edmonton".to_string());
+        floating_1400.end_tzid = Some("America/Edmonton".to_string());
+
+        let mut edmonton_1200 = event(
+            "edmonton-1200",
+            "2026-01-15T12:00:00",
+            "2026-01-15T13:00:00",
+        );
+        edmonton_1200.start_tzid = Some("America/Edmonton".to_string());
+        edmonton_1200.end_tzid = Some("America/Edmonton".to_string());
+
+        let display_tz = "America/Sao_Paulo";
+        assert_eq!(
+            event_sort_key_utc(&anchored_1315, display_tz),
+            utc("2026-01-15T16:15:00Z").timestamp(),
+        );
+        assert_eq!(
+            event_sort_key_utc(&floating_1400, display_tz),
+            utc("2026-01-15T17:00:00Z").timestamp(),
+        );
+        assert_eq!(
+            event_sort_key_utc(&edmonton_1200, display_tz),
+            utc("2026-01-15T19:00:00Z").timestamp(),
+        );
+
+        let mut ordered = [&edmonton_1200, &floating_1400, &anchored_1315];
+        ordered.sort_by_key(|event| event_sort_key_utc(event, display_tz));
+        assert_eq!(
+            ordered
+                .iter()
+                .map(|event| event.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["anchored-1315", "floating-1400", "edmonton-1200"],
+        );
+        assert_eq!(agenda_interval_utc(&floating_1400, display_tz), None);
     }
 
     #[test]

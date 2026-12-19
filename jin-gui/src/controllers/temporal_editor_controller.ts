@@ -7,7 +7,7 @@ import {
   parseNaturalDateTime,
   type NaturalDateResult,
 } from '../lib/calendar/natural_language';
-import { eventMessage, resolveEventLocale } from '../lib/events/locale';
+import { eventMessage, eventMessageFormat, resolveEventLocale } from '../lib/events/locale';
 import type CalendarController from './calendar_controller';
 
 export type TemporalEditorCommit =
@@ -73,6 +73,26 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
     this.applyPresentation(session.presentation ?? 'task');
     this.localizeNaturalInput();
     const calendar = this.calendarController();
+    const notificationPresentation = session.presentation === 'notification';
+    const locale = resolveEventLocale();
+    calendar?.setPresentation(
+      notificationPresentation ? locale : navigator.language || 'en',
+      notificationPresentation
+        ? {
+            today: eventMessage('today', locale),
+            clear: eventMessage('clear', locale),
+            chooseDate: eventMessage('chooseDate', locale),
+            previousMonth: eventMessage('previousMonth', locale),
+            nextMonth: eventMessage('nextMonth', locale),
+            previousYear: eventMessage('previousYear', locale),
+            nextYear: eventMessage('nextYear', locale),
+          }
+        : {
+            today: 'Today', clear: 'Clear', chooseDate: 'Choose a date',
+            previousMonth: 'Previous month', nextMonth: 'Next month',
+            previousYear: 'Previous year', nextYear: 'Next year',
+          },
+    );
     calendar?.setDateContext({ min: reviewToday || null, today: reviewToday || null });
     calendar?.setInitial(initialDate || null);
     this.clearValidation();
@@ -169,13 +189,15 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
       return;
     }
     if (time && !this.draftDate) {
-      this.showValidation('Choose a date before adding a time.');
+      this.showValidation(this.session.presentation === 'notification'
+        ? eventMessage('notificationChooseDateToDefer')
+        : 'Choose a date before adding a time.');
       this.timeTarget.focus();
       return;
     }
     if (this.session.requireDate && !this.draftDate) {
       this.showValidation(this.session.presentation === 'notification'
-        ? 'Choose a date to defer this notification.'
+        ? eventMessage('notificationChooseDateToDefer')
         : this.session.presentation === 'review'
           ? 'Choose a check-back date.'
           : 'Choose a date for this event.');
@@ -183,7 +205,9 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
       return;
     }
     if (this.session.requireTime && !time) {
-      this.showValidation('Choose a time to defer this notification.');
+      this.showValidation(this.session.presentation === 'notification'
+        ? eventMessage('notificationChooseTimeToDefer')
+        : 'Choose a time.');
       this.timeTarget.focus();
       return;
     }
@@ -241,13 +265,15 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
     this.confirmTarget.disabled = reviewPresentation && !this.draftDate;
     if (!this.draftDate) {
       this.summaryTarget.textContent = notificationPresentation
-        ? 'Choose a date and time'
+        ? eventMessage('notificationChooseDateTime')
         : eventPresentation || recurrencePresentation || reviewPresentation ? 'Choose a date' : 'No due date selected';
       return;
     }
     const time = this.timeTarget.value.trim();
     this.summaryTarget.textContent = notificationPresentation
-      ? (time ? `Defer until ${this.draftDate} at ${time}` : `Defer on ${this.draftDate}; choose a time`)
+      ? (time
+        ? eventMessageFormat('notificationDeferUntil', { date: this.draftDate, time })
+        : eventMessageFormat('notificationDeferOn', { date: this.draftDate }))
       : eventPresentation
       ? (time ? `${this.draftDate} at ${time}` : `${this.draftDate} · All day`)
       : recurrencePresentation ? `Ends on ${this.draftDate}`
@@ -261,15 +287,15 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
     const recurrencePresentation = presentation === 'recurrence';
     const reviewPresentation = presentation === 'review';
     this.element.dataset.temporalEditorPresentation = presentation;
-    this.titleTarget.textContent = notificationPresentation ? 'Custom defer time' : eventPresentation ? 'When' : recurrencePresentation ? 'Repeat until' : reviewPresentation ? 'Check back' : 'Set Due Date';
+    this.titleTarget.textContent = notificationPresentation ? eventMessage('notificationCustomDeferTime') : eventPresentation ? 'When' : recurrencePresentation ? 'Repeat until' : reviewPresentation ? 'Check back' : 'Set Due Date';
     this.element.setAttribute('aria-label', notificationPresentation
-      ? 'Choose custom defer date and time'
+      ? eventMessage('notificationCustomDeferDialog')
       : eventPresentation ? 'Set event date and time' : recurrencePresentation ? 'Choose repeat end date' : reviewPresentation ? 'Choose check-back date' : 'Set due date');
     this.timeLabelTarget.textContent = notificationPresentation
-      ? 'Time'
+      ? eventMessage('notificationTime')
       : eventPresentation ? 'Time (leave blank for all day)' : 'Time (optional)';
     this.timeTarget.setAttribute('aria-label', notificationPresentation
-      ? 'Defer time'
+      ? eventMessage('notificationDeferTime')
       : eventPresentation ? 'Event time (optional)' : 'Due time (optional)');
     const timeRow = this.timeTarget.closest('.calendar-dialog__time-row, label') as HTMLElement | null;
     if (recurrencePresentation || reviewPresentation) {
@@ -280,7 +306,11 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
       this.timeTarget.disabled = false;
       timeRow?.removeAttribute('hidden');
     }
-    this.confirmTarget.textContent = notificationPresentation ? 'Defer notification' : eventPresentation ? 'Set When' : recurrencePresentation ? 'Set date' : reviewPresentation ? 'Apply' : 'Set Date';
+    this.confirmTarget.textContent = notificationPresentation ? eventMessage('notificationDeferConfirm') : eventPresentation ? 'Set When' : recurrencePresentation ? 'Set date' : reviewPresentation ? 'Apply' : 'Set Date';
+    const close = this.element.querySelector<HTMLButtonElement>('#jin-due-date-close');
+    if (close) close.setAttribute('aria-label', notificationPresentation ? eventMessage('close') : 'Close');
+    const cancel = this.element.querySelector<HTMLButtonElement>('#jin-due-date-cancel');
+    if (cancel) cancel.textContent = notificationPresentation ? eventMessage('cancel') : 'Cancel';
   }
 
   private showValidation(message: string): void {

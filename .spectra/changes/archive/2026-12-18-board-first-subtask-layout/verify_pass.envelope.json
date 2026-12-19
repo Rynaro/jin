@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Check the first subtask layout within a Board card and preserve the existing child layout.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted the scoped card selector and zero-child regression test.",
+      "Playwright measured first-subtask panel 28px to 188px on a 222px card, created two children with button and Enter, and verified controls from 320px to 1440px. 2605 GUI tests and production self-test passed."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

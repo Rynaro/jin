@@ -16,6 +16,8 @@ export interface TimeComparisonRow {
   end: string;
   /** Complete localized range for assistive technology. */
   ariaLabel: string;
+  /** Compact visual range that avoids repeating the date and offset. */
+  compactRange: string;
 }
 
 export interface EventTimeComparisonInput {
@@ -65,6 +67,29 @@ function format(value: Date, zone: string, locale: EventLocaleKey, includeDate: 
   ).format(value);
 }
 
+function compactRange(start: Date, end: Date, zone: string, locale: EventLocaleKey, includeStartDate: boolean): string {
+  const startParts = parts(start, zone, locale);
+  const endParts = parts(end, zone, locale);
+  if (includeStartDate || !sameLocalDate(startParts, endParts)) {
+    return `${format(start, zone, locale, true)} – ${format(end, zone, locale, true)}`;
+  }
+  const formatter = new Intl.DateTimeFormat(locale, {
+    timeZone: zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
+  const split = (value: Date): { time: string; zoneName: string } => {
+    const partsValue = formatter.formatToParts(value);
+    return {
+      time: partsValue.filter(part => part.type !== 'timeZoneName').map(part => part.value).join('').trim(),
+      zoneName: partsValue.find(part => part.type === 'timeZoneName')?.value ?? '',
+    };
+  };
+  const startValue = split(start);
+  const endValue = split(end);
+  return startValue.zoneName === endValue.zoneName
+    ? `${startValue.time} – ${endValue.time} ${startValue.zoneName}`.trim()
+    : `${startValue.time} ${startValue.zoneName} – ${endValue.time} ${endValue.zoneName}`.trim();
+}
+
 /**
  * Builds rows in stable viewer-first order: display timezone, event source
  * timezone, then the user's comparison zones. Invalid zones are omitted
@@ -92,6 +117,7 @@ export function eventTimeComparisonRows(input: EventTimeComparisonInput): TimeCo
     try {
       const startParts = parts(start, zone, input.locale);
       const endParts = parts(end, zone, input.locale);
+      const displayParts = parts(start, display, input.locale);
       const startText = format(start, zone, input.locale, true);
       const endText = format(end, zone, input.locale, !sameLocalDate(startParts, endParts));
       const fullEnd = format(end, zone, input.locale, true);
@@ -101,6 +127,7 @@ export function eventTimeComparisonRows(input: EventTimeComparisonInput): TimeCo
         start: startText,
         end: endText,
         ariaLabel: `${label}, ${zone}: ${labels.from} ${startText} ${labels.to} ${fullEnd}`,
+        compactRange: compactRange(start, end, zone, input.locale, !sameLocalDate(startParts, displayParts)),
       }];
     } catch {
       return [];
@@ -109,10 +136,15 @@ export function eventTimeComparisonRows(input: EventTimeComparisonInput): TimeCo
 }
 
 /** Rendered in a replaceable region so async updates do not disturb focus. */
-export function renderEventTimeComparison(rows: readonly TimeComparisonRow[]): HTMLElement | null {
+export function renderEventTimeComparison(
+  rows: readonly TimeComparisonRow[],
+  options: { compact?: boolean } = {},
+): HTMLElement | null {
   if (rows.length === 0) return null;
   const list = document.createElement('dl');
-  list.className = 'event-time-comparison';
+  list.className = options.compact
+    ? 'event-time-comparison event-time-comparison--compact'
+    : 'event-time-comparison';
   list.dataset.eventTimeComparison = 'true';
   for (const row of rows) {
     const label = document.createElement('dt');
@@ -122,7 +154,7 @@ export function renderEventTimeComparison(rows: readonly TimeComparisonRow[]): H
     label.textContent = row.label === row.timeZone ? city : `${row.label} (${city})`;
     label.title = row.timeZone;
     const value = document.createElement('dd');
-    value.textContent = `${row.start} – ${row.end}`;
+    value.textContent = options.compact ? row.compactRange : `${row.start} – ${row.end}`;
     value.setAttribute('aria-label', row.ariaLabel);
     value.title = row.timeZone;
     list.append(label, value);

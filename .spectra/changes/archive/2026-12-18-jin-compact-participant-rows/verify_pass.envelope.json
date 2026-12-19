@@ -1,0 +1,23 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify participant density, icon rendering, accessibility and overflow.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted the registered Lucide icons and regression test for rendered SVGs.",
+      "All 2568 GUI tests across 90 files, 12 calendar projection tests, visual self-test, stylesheet lint and whitespace checks passed.",
+      "At http://127.0.0.1:1420/#events, the 1280×800 synthetic pt-BR Agenda meeting shows 36px ordinary rows in a 360px floating preview. 27 known roles and replies rendered 27 SVGs with no placeholders. Same focus restored after dismissal.",
+      "At http://127.0.0.1:1420/#today, expanded synthetic participant list at widths 320, 390, 760, 1280 and 1440 preserved one scroll owner, full identity and status text in the accessibility tree. No browser warnings or errors. Screenshots under .artifacts/playwright-mcp/participants-{before,compact,desktop,phone,large-text}.png."
+    ],
+    "limitations": [
+      "The 140% type check showed a 3px extra scrollWidth on the existing disclosure heading, with no visible clipping or page overflow. Physical touch and native rendering remain owner checks."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

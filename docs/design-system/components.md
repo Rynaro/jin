@@ -1,0 +1,82 @@
+# Components
+
+The full data contract lives in
+[`catalogue.ts`](../../jin-gui/src/design-system/catalogue.ts). The interactive
+reference renders it directly. This guide adds the decisions that help a person
+choose the right component.
+
+## Route identity and actions
+
+Use a route header for a top-level working area. Its title tells a person where
+they are. Its subtitle adds current context. Its actions are few, direct, and
+ordered by likely use. The header is not a generic hero or a place to repeat
+every filter.
+
+Use an action group for related controls. One primary action can lead. Secondary
+actions remain quiet. Destructive operations remain distinct and usually live
+in a confirmation or appropriately labelled menu.
+
+Toolbars hold repeated contextual commands. Keep frequent controls visible.
+Place secondary commands in a labelled More disclosure. Do not allow a toolbar
+to form arbitrary wrapped rows that separate commands from the object they
+affect.
+
+## Input and choice
+
+Fields have a label, a helpful hint when needed, and a specific error message.
+Hints explain format or consequence. Errors explain what is wrong and how to
+recover. A field group communicates a genuine relationship, such as event time
+and timezone or an appearance preference. It is not a visual wrapper.
+
+Use a checkbox for independent selection or completion. Use a switch for an
+immediate binary preference. Use a select for one known choice from a compact
+set. Use a segmented control for a small immediate in-place view choice. Use a
+range for continuous adjustment with a visible value. Each choice must preserve
+native keyboard behavior and a non-color state cue.
+
+## Collections and status
+
+Lists are Jin's default collection surface. Rows prioritize identity, then the
+metadata that makes comparison easier, then quiet local actions. Selection must
+be visible apart from focus. A badge is compact metadata, never the only proof
+of a critical state.
+
+Status messages describe a real pending, saved, success, paused, or error
+condition. A callout adds longer contextual guidance or recovery. An empty state
+names what is absent and gives one useful next action. Do not use an empty state
+while a real load is pending.
+
+## Transient surfaces
+
+Use a disclosure menu for infrequent actions on the current object. Group the
+menu by intent. Escape closes it and returns focus. A popover holds short,
+anchored contextual content. If the content becomes a workflow, use a dialog or
+full route. A dialog contains a decision, confirmation, creation step, or
+preview that needs to hold focus. It has an accessible title, constrained visual
+viewport, and clear exit.
+
+## Navigation and composition
+
+Use a navigation row for a stable destination. It is a link, has an accessible
+current state, and becomes a rail, drawer, or bottom item as the shell changes.
+A list-detail workspace keeps one collection and its current detail connected
+only while both panes are readable. On compact space, detail replaces the list
+and supplies a Back action that restores focus.
+
+## Component catalogue
+
+| Component | Use for | Avoid for |
+| --- | --- | --- |
+| Route header | route place and page actions | document title or item detail |
+| Toolbar | repeated local editing commands | unrelated page navigation |
+| Button | immediate operation | navigation destination |
+| Icon button | compact familiar control | ambiguous or consequential action |
+| Segmented control | 2–5 immediate exclusive choices | long labels or page navigation |
+| Field and group | value entry and meaningful field relationship | decorative layout wrapper |
+| Checkbox and switch | independent choice or immediate preference | a mutually exclusive choice |
+| Select and range | known choice or continuous adjustment | long searchable data set |
+| List and row | continuous work and scan order | unrelated dashboard tiles |
+| Badge and status | compact metadata and truthful result | critical state without text |
+| Callout and empty state | recovery, guidance, empty content | invented progress or a generic card |
+| Disclosure, popover, dialog | secondary action, short context, contained workflow | a workflow too complex for the surface |
+| Navigation and list-detail | durable route and current detail | an operation or temporary state |

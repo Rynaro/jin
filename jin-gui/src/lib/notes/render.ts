@@ -11,6 +11,7 @@
 import type { NoteDto, BacklinkDto, FolderDto, LinkDto, OutgoingLinkDto } from '../../types/dto';
 import { noteStatusLabel, noteStatusGlyph, noteStatusTooltip, formatNoteDate, noteDisplayTitle } from './transform';
 import { guardNativeDrag } from '../ui/movement';
+import { initIcons } from '../icons';
 
 let statusInfoSequence = 0;
 const LINK_LABELS: Record<string, string> = { note: 'Note', task: 'Task', event: 'Calendar event' };
@@ -815,7 +816,11 @@ export function renderNoteDetail(
     tagsEl.classList.remove('is-floating');
     metaEl.append(tagsEl);
     tagTrigger?.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) tagTrigger?.focus({ preventScroll: true });
+    if (restoreFocus) {
+      const menu = tagTrigger?.closest<HTMLDetailsElement>('.notes-detail__action-menu');
+      if (menu) menu.open = true;
+      tagTrigger?.focus({ preventScroll: true });
+    }
   };
   const onTagOutside = (event: PointerEvent): void => {
     if (metaEl.classList.contains('is-open') && !tagsEl.contains(event.target as Node) && !tagTrigger?.contains(event.target as Node)) closeTags();
@@ -903,102 +908,81 @@ export function renderNoteDetail(
     scrollRegion.appendChild(backlinksSection);
   }
 
-  // ── Attach / Link actions — icon-only cluster in the detail header (item 1) ─
+  // ── Note actions — one labelled, calm header menu ─────────────────────────
   // When el.detailActions is present (Notes view), populate it with icon-only
   // ghost buttons (`.cm-toolbar__btn`) with hover/focus tooltip balloons.
   // The old full-width pill buttons appended to the scroll region are replaced.
   // Callbacks are unchanged: onAttach dispatches open-attach, onLink open-link.
-  if ((onAttach || onLink || onAddAttachment || onHistory || onDelete || onArchiveToggle) && el.detailActions) {
+  if ((onAttach || onLink || onAddAttachment || onHistory || onTagsChange || onDelete || onArchiveToggle) && el.detailActions) {
     el.detailActions.innerHTML = '';
     el.detailActions.appendChild(statusEl);
 
-    if (onAttach) {
-      const attachBtn = document.createElement('button');
-      attachBtn.type = 'button';
-      attachBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
-      attachBtn.setAttribute('aria-label', `Attach "${note.title}" to an event`);
-      attachBtn.setAttribute('data-tooltip', 'Attach to Event');
-      attachBtn.dataset.noteId = note.id;
-
-      const attachIcon = document.createElement('i');
-      attachIcon.setAttribute('data-lucide', 'link');
-      attachIcon.setAttribute('aria-hidden', 'true');
-
-      attachBtn.appendChild(attachIcon);
-      attachBtn.addEventListener('click', () => onAttach(note.id, ''));
-      el.detailActions.appendChild(attachBtn);
-    }
-
-    if (onLink) {
-      const linkBtn = document.createElement('button');
-      linkBtn.type = 'button';
-      linkBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
-      linkBtn.setAttribute('aria-label', 'Connect this note');
-      linkBtn.setAttribute('data-tooltip', 'Connect');
-      linkBtn.dataset.sourceId = note.id;
-
-      const linkIcon = document.createElement('i');
-      linkIcon.setAttribute('data-lucide', 'git-branch');
-      linkIcon.setAttribute('aria-hidden', 'true');
-
-      linkBtn.appendChild(linkIcon);
-      linkBtn.addEventListener('click', () => onLink(note.id, ''));
-      el.detailActions.appendChild(linkBtn);
-    }
-
-    if (onHistory) {
-      const historyBtn = document.createElement('button');
-      historyBtn.type = 'button';
-      historyBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
-      historyBtn.setAttribute('aria-label', 'Review note history');
-      historyBtn.setAttribute('data-tooltip', 'History');
-
-      const icon = document.createElement('i');
-      icon.setAttribute('data-lucide', 'history');
-      icon.setAttribute('aria-hidden', 'true');
-      historyBtn.appendChild(icon);
-      historyBtn.addEventListener('click', () => onHistory(note.id));
-      el.detailActions.appendChild(historyBtn);
-    }
-    if (onDelete) {
-      const deleteBtn = document.createElement('button');
-      deleteBtn.type = 'button';
-      deleteBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
-      deleteBtn.setAttribute('aria-label', `Delete “${noteDisplayTitle(note.title)}”`);
-      deleteBtn.setAttribute('data-tooltip', 'Delete note');
-      const icon = document.createElement('i');
-      icon.setAttribute('data-lucide', 'trash-2');
-      icon.setAttribute('aria-hidden', 'true');
-      deleteBtn.appendChild(icon);
-      deleteBtn.addEventListener('click', () => onDelete(note.id));
-      el.detailActions.appendChild(deleteBtn);
-    }
-    if (onArchiveToggle) {
-      const archiveBtn = document.createElement('button');
-      const archived = note.status === 'archived';
-      archiveBtn.type = 'button';
-      archiveBtn.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
-      archiveBtn.setAttribute('aria-label', archived ? 'Restore note from archive' : 'Archive note');
-      archiveBtn.setAttribute('data-tooltip', archived ? 'Restore from archive' : 'Archive note');
-      const icon = document.createElement('i');
-      icon.setAttribute('data-lucide', 'archive');
-      icon.setAttribute('aria-hidden', 'true');
-      archiveBtn.appendChild(icon);
-      archiveBtn.addEventListener('click', () => onArchiveToggle(note.id, archived));
-      el.detailActions.appendChild(archiveBtn);
-    }
-    // Tags belong to compact document chrome rather than the title/body flow.
+    const actionMenu = document.createElement('details');
+    actionMenu.className = 'notes-detail__action-menu';
+    const actionTrigger = document.createElement('summary');
+    actionTrigger.className = 'notes-detail__action-menu-trigger';
+    actionTrigger.setAttribute('aria-label', 'Note actions');
+    actionTrigger.title = 'Note actions';
+    const actionMenuIcon = document.createElement('i');
+    actionMenuIcon.setAttribute('data-lucide', 'ellipsis-vertical');
+    actionMenuIcon.setAttribute('aria-hidden', 'true');
+    const actionMenuLabel = document.createElement('span');
+    actionMenuLabel.textContent = 'Actions';
+    actionTrigger.append(actionMenuIcon, actionMenuLabel);
+    const actionPanel = document.createElement('div');
+    actionPanel.className = 'notes-detail__action-menu-panel';
+    actionPanel.setAttribute('role', 'group');
+    actionPanel.setAttribute('aria-label', 'Note actions');
+    const makeGroup = (label: string): HTMLDivElement => {
+      const group = document.createElement('div');
+      group.className = 'notes-detail__action-menu-group';
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', label);
+      actionPanel.append(group);
+      return group;
+    };
+    const makeAction = (group: HTMLElement, icon: string, label: string, run: () => void, dangerous = false, accessibleLabel = label): HTMLButtonElement => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `notes-detail__action-menu-item${dangerous ? ' notes-detail__action-menu-item--danger' : ''}`;
+      button.setAttribute('aria-label', accessibleLabel);
+      const actionIcon = document.createElement('i');
+      actionIcon.setAttribute('data-lucide', icon);
+      actionIcon.setAttribute('aria-hidden', 'true');
+      const actionLabel = document.createElement('span');
+      actionLabel.textContent = label;
+      button.append(actionIcon, actionLabel);
+      button.addEventListener('click', () => {
+        actionMenu.open = false;
+        // Returning to the named trigger avoids a keyboard user being dropped
+        // on document.body when an action closes this disclosure.
+        actionTrigger.focus({ preventScroll: true });
+        run();
+      });
+      group.append(button);
+      return button;
+    };
+    const organize = makeGroup('Organize');
+    const connect = makeGroup('Connect');
+    const lifecycle = makeGroup('Manage');
+    // Tags retain their custom picker but live with the other organizational
+    // commands instead of competing with the writing tools.
     const tagsButton = document.createElement('button');
     tagsButton.type = 'button';
-    tagsButton.className = 'cm-toolbar__btn jin-control jin-control--icon has-tooltip';
+    tagsButton.className = 'notes-detail__action-menu-item';
     tagsButton.setAttribute('aria-label', `Manage tags${note.tags.length ? ` (${note.tags.length})` : ''}`);
     tagsButton.setAttribute('data-tooltip', 'Manage tags');
     tagsButton.setAttribute('aria-expanded', 'false');
     const tagsIcon = document.createElement('i');
     tagsIcon.setAttribute('data-lucide', 'tag');
     tagsIcon.setAttribute('aria-hidden', 'true');
-    tagsButton.appendChild(tagsIcon);
+    const tagsLabel = document.createElement('span');
+    tagsLabel.textContent = 'Tags';
+    tagsButton.append(tagsIcon, tagsLabel);
     tagsButton.addEventListener('click', () => {
+      // The tag picker is its own floating workspace. Close the action menu so
+      // keyboard focus does not remain in a hidden, competing disclosure.
+      actionMenu.open = false;
       tagTrigger = tagsButton;
       const open = metaEl.classList.toggle('is-open');
       tagsButton.setAttribute('aria-expanded', String(open));
@@ -1009,8 +993,38 @@ export function renderNoteDetail(
         input.focus();
       } else closeTags();
     });
-    el.detailActions.appendChild(tagsButton);
-    el.detailActions.appendChild(metaEl);
+    organize.appendChild(tagsButton);
+    if (onAttach) makeAction(connect, 'link', 'Attach to event', () => onAttach(note.id, ''), false, `Attach “${noteDisplayTitle(note.title)}” to an event`);
+    if (onLink) makeAction(connect, 'git-branch', 'Connect note', () => onLink(note.id, ''));
+    if (onHistory) {
+      const historyAction = makeAction(lifecycle, 'history', 'History', () => onHistory(note.id), false, 'Review note history');
+      // Kept for existing controller integrations that locate the history entry
+      // by its compact tooltip label.
+      historyAction.dataset.tooltip = 'History';
+    }
+    if (onArchiveToggle) {
+      const archived = note.status === 'archived';
+      makeAction(lifecycle, 'archive', archived ? 'Restore' : 'Archive', () => onArchiveToggle(note.id, archived), false, archived ? 'Restore note from archive' : 'Archive note');
+    }
+    if (onDelete) makeAction(lifecycle, 'trash-2', 'Delete', () => onDelete(note.id), true, `Delete “${noteDisplayTitle(note.title)}”`);
+    actionMenu.append(actionTrigger, actionPanel);
+    actionMenu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      actionMenu.open = false;
+      actionTrigger.focus();
+    });
+    const closeActionMenuOnOutsidePointer = (event: PointerEvent): void => {
+      if (!actionMenu.contains(event.target as Node)) actionMenu.open = false;
+    };
+    document.addEventListener('pointerdown', closeActionMenuOnOutsidePointer);
+    const previousDestroy = editorHandle.destroy.bind(editorHandle);
+    editorHandle.destroy = (): void => {
+      document.removeEventListener('pointerdown', closeActionMenuOnOutsidePointer);
+      previousDestroy();
+    };
+    el.detailActions.append(actionMenu, metaEl);
+    initIcons(el.detailActions);
     disposeTooltips = installNotesTooltips(el.detailPanel);
   } else {
     // Rendering helpers are also used outside the full Notes shell in tests and

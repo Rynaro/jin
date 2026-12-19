@@ -1,0 +1,26 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "ramza"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "DELEGATE",
+  "objective": "Publish code-backed foundations, components, patterns and source decisions, then adopt in Jin with responsive and accessibility checks.",
+  "context_delta": {
+    "agent_scope": [
+      "catalogue and handbook",
+      "standalone interactive guide",
+      "shared primitives and product integration"
+    ],
+    "surfaces": [
+      "Today",
+      "Tasks",
+      "Notes",
+      "Calendar",
+      "Notifications",
+      "Settings"
+    ]
+  }
+}

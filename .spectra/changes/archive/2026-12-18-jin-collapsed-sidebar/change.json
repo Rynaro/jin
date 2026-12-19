@@ -1,0 +1,35 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-collapsed-sidebar",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "Desktop or tablet",
+      "when": "Collapsed",
+      "then": "Jin SHALL center icons and contain badges without overflow.",
+      "verify_method": "Layout tests"
+    },
+    {
+      "id": "AC-2",
+      "given": "Short window",
+      "when": "Using rail",
+      "then": "Jin SHALL retain reachable, named controls.",
+      "verify_method": "Keyboard tests"
+    },
+    {
+      "id": "AC-3",
+      "given": "Expanded or mobile",
+      "when": "Opening sidebar",
+      "then": "Jin SHALL show labels.",
+      "verify_method": "Browser checks"
+    }
+  ],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-collapsed-sidebar",
+  "has_code": true
+}

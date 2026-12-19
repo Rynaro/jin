@@ -1,0 +1,13 @@
+change: jin-compact-participant-rows
+decision: compact, accessible event-preview participant rows
+scope:
+  - jin-gui/src/lib/events/preview.ts
+  - jin-gui/src/styles/events.css
+  - jin-gui/src/__tests__/event_preview.test.ts
+acceptance:
+  - Email-only attendees use compact rows at narrow preview widths.
+  - RSVP status remains localized and accessible when visually represented by a glyph.
+  - Participant disclosure retains a single scroll owner and wraps long identities safely.
+verification:
+  - focused event preview tests
+  - CSS lint

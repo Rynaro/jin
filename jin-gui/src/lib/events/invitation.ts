@@ -1,6 +1,7 @@
 /** Shared RSVP control contract for Event detail and Notification Center. */
 
 import type { NotificationItemDto } from '../../types/dto';
+import { eventMessage, eventMessageFormat } from './locale';
 
 export type InvitationResponseChoice = 'allow' | 'maybe' | 'refuse';
 
@@ -63,17 +64,24 @@ export function invitationResponseFeedback(
     && item.action_state === 'succeeded'
     && item.provider_response_status === expected
   ) {
-    const label = expected === 'accepted' ? 'Accepted' : expected === 'tentative' ? 'Maybe' : 'Declined';
+    const label = expected === 'accepted' ? eventMessage('notificationResponseAccepted')
+      : expected === 'tentative' ? eventMessage('notificationResponseMaybe') : eventMessage('notificationResponseDeclined');
     return {
-      message: `Google confirmed: ${label}${includeTitle ? ` for ${item.title}` : ''}.`,
+      message: includeTitle
+        ? eventMessageFormat('notificationGoogleConfirmed', { response: label, title: item.title })
+        : eventMessageFormat('notificationGoogleConfirmedShort', { response: label }),
       tone: 'success',
       animate: true,
     };
   }
   if (item.kind === 'calendar_invitation' && (item.status === 'action_pending' || item.action_state === 'queued' || item.action_state === 'sending')) {
-    return { message: 'Response is pending Google confirmation.', tone: 'pending', animate: false };
+    return { message: eventMessage('notificationResponsePending'), tone: 'pending', animate: false };
   }
-  return { message: 'Google has not confirmed your response yet.', tone: 'error', animate: false };
+  return {
+    message: eventMessage('notificationNoConfirmation'),
+    tone: 'error',
+    animate: false,
+  };
 }
 
 /**

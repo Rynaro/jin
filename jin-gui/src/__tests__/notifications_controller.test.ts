@@ -121,6 +121,7 @@ describe('NotificationsController', () => {
 
   afterEach(() => {
     app.stop();
+    localStorage.removeItem('jin:event-locale');
     vi.restoreAllMocks();
   });
 
@@ -374,6 +375,36 @@ describe('NotificationsController', () => {
     await settle();
     expect(mockInvoke.mock.calls.filter(([command]) => command === 'respond_calendar_invitation')).toHaveLength(1);
     expect(document.querySelector('[data-notifications-target="scopeDialog"]')?.hasAttribute('open')).toBe(false);
+  });
+
+  it('localizes the recurring invitation chooser and notification shell in pt-BR', async () => {
+    const recurring = invitationFixture({
+      recurrence: { type: 'instance', recurring_event_id: 'series-1', original_start: '2026-09-03T13:00:00Z' },
+      capabilities: { ...invite.capabilities, recurrence_scopes: ['this_occurrence', 'entire_series'] },
+    });
+    mockInvoke.mockImplementation(async (command) => {
+      if (command === 'list_notification_items') return page([recurring]);
+      if (command === 'notification_center_summary') return { visible_unread: 1, visible_total: 1, pending: 0, errors: 0, partial_error_count: 0 };
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    await settle();
+    localStorage.setItem('jin:event-locale', 'pt-BR');
+    window.dispatchEvent(new CustomEvent('jin:event-locale-changed'));
+    activateNotifications(app);
+    await settle();
+
+    expect(document.querySelector('[data-controller="notifications"]')?.getAttribute('aria-label')).toBe('Notificações');
+    expect(document.querySelector('[data-notification-filter="unread"]')?.textContent).toBe('Não lidas');
+
+    document.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')!.click();
+    await settle();
+
+    expect(document.querySelector('[data-notifications-target="scopeTitle"]')?.textContent).toBe('Escolha onde aceitar');
+    expect(document.querySelector('.notification-scope-dialog__choices legend')?.textContent).toBe('Escopo do convite recorrente');
+    expect(document.querySelector('button[data-action*="cancelScope"]')?.textContent).toBe('Cancelar');
+    expect(document.querySelector('[data-notifications-target="scopeConfirm"]')?.textContent).toBe('Confirmar');
+    expect(document.querySelector('[data-notifications-target="live"]')?.textContent)
+      .toBe('Escolha se quer aceitar apenas esta ocorrência ou toda a série.');
   });
 
   it('does not steal a newer selection when an earlier RSVP completes', async () => {

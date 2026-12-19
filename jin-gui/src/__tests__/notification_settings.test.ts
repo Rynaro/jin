@@ -300,7 +300,9 @@ describe('notification settings bridge and UI', () => {
   it('keeps the section after Sync and before Export with accessible result regions', () => {
     const html = readFileSync(`${root}/index.html`, 'utf8');
     const sync = html.indexOf('aria-label="Sync"');
-    const notifications = html.indexOf('aria-label="Notifications"');
+    // The persistent shell also has a Notifications destination. Scope this
+    // ordering assertion to the settings form it documents.
+    const notifications = html.indexOf('aria-label="Notifications"', sync);
     const exportSection = html.indexOf('aria-label="Export"');
     expect(sync).toBeLessThan(notifications);
     expect(notifications).toBeLessThan(exportSection);

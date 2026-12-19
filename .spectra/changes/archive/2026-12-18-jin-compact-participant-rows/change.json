@@ -1,0 +1,35 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-compact-participant-rows",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-ROW-01",
+      "given": "A narrow event preview with email-only participants",
+      "when": "The participant disclosure is expanded",
+      "then": "Jin SHALL display ordinary addresses in rows of approximately 36–40 pixels and keep one preview scroll owner.",
+      "verify_method": "Browser fixture with a 29-person meeting at 360 pixels and phone sizes"
+    },
+    {
+      "id": "AC-ROW-02",
+      "given": "An organizer or attendee with a known response",
+      "when": "The participant list is shown at any supported width",
+      "then": "Jin SHALL preserve the localized accessible status, showing a distinct icon at compact widths and a readable label at wider widths.",
+      "verify_method": "Preview tests, Portuguese accessibility snapshot and visual review"
+    },
+    {
+      "id": "AC-ROW-03",
+      "given": "A meeting containing display names and long email addresses",
+      "when": "Content is shown at compact or expanded widths",
+      "then": "Jin SHALL retain names and addresses and permit wrapping without horizontal overflow.",
+      "verify_method": "Inspect narrow and wide browser fixtures, including enlarged type"
+    }
+  ],
+  "spec_ref": "spec.yaml",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-compact-participant-rows",
+  "has_code": true
+}

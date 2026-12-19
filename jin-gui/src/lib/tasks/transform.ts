@@ -417,13 +417,13 @@ export function computeSubtaskDisplayInfo(tasks: TaskDto[]): Map<string, Subtask
  * formatTaskDue — formats an ISO due date for display.
  * Returns "No due date" when due is null.
  */
-export function formatTaskDue(due: string | null): string {
+export function formatTaskDue(due: string | null, locale?: string): string {
   if (due == null) return 'No due date';
   const parts = decomposeDueString(due);
   if (!parts.date) return due;
   const [year, month, day] = parts.date.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
-  const label = new Intl.DateTimeFormat(undefined, {
+  const label = new Intl.DateTimeFormat(locale, {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
   }).format(date);
   return parts.time ? `${label}, ${parts.time}` : label;

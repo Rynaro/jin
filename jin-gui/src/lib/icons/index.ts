@@ -61,6 +61,11 @@ import {
   CheckCircle,    // Done task status
   XCircle,        // Cancelled task status
   CircleDot,      // Doing (in progress) task status
+  CircleCheck,    // Compact participant RSVP: accepted
+  CircleHelp,     // Compact participant RSVP: tentative
+  CircleX,        // Compact participant RSVP: declined
+  Clock3,         // Compact participant RSVP: awaiting response
+  Star,           // Compact participant role: organizer
   Archive,        // Archived note status
   File,           // Default / unknown note status
   // Note editor formatting toolbar (Apple-Notes-style)
@@ -172,6 +177,11 @@ export {
   CheckCircle,
   XCircle,
   CircleDot,
+  CircleCheck,
+  CircleHelp,
+  CircleX,
+  Clock3,
+  Star,
   Archive,
   File,
   // Note editor formatting toolbar
@@ -282,6 +292,11 @@ const REGISTERED_ICONS = {
   CheckCircle,
   XCircle,
   CircleDot,
+  CircleCheck,
+  CircleHelp,
+  CircleX,
+  Clock3,
+  Star,
   Archive,
   File,
   // Note editor formatting toolbar

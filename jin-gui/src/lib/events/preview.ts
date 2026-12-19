@@ -3,7 +3,7 @@
  * Never fetches or mutates; callers own data and actions.
  */
 
-import type { EventDetailDto, EventDto } from '../../types/dto';
+import type { EventAttendeeDto, EventDetailDto, EventDto, EventOrganizerDto } from '../../types/dto';
 import {
   applyCalendarColor,
   calendarMembershipIdentity,
@@ -19,6 +19,7 @@ import { formatEventDate, formatEventTime, isGoogleWorkingLocation } from './tra
 import type { EventOperationState } from './operation_state';
 import { eventRemovalLabels } from './removal';
 import { syncContextStatusCopy } from './status_copy';
+import { hasSimpleEventDescriptionMarkup, renderSafeEventDescription } from './rich_description';
 
 export interface EventPreviewCallbacks {
   onEdit?: () => void;
@@ -89,6 +90,110 @@ function provenanceCopy(event: EventDto, locale: EventLocaleKey): string {
 
 function normalizedIdentity(value: string | null | undefined): string {
   return value?.trim().toLocaleLowerCase() ?? '';
+}
+
+function usesProviderDescriptionMarkup(event: EventDto): boolean {
+  const source = event.source.trim().toLocaleLowerCase();
+  const authority = event.authority.trim().toLocaleLowerCase();
+  return source !== 'jin' || (authority !== 'jin' && authority !== 'local');
+}
+
+function attendeeResponseLabel(status: string | undefined, locale: EventLocaleKey): string {
+  switch (status) {
+    case 'accepted': return eventMessage('responseAccepted', locale);
+    case 'tentative': return eventMessage('responseTentative', locale);
+    case 'declined': return eventMessage('responseDeclined', locale);
+    case 'needsAction': return eventMessage('responseNeedsAction', locale);
+    default: return status?.trim() ?? '';
+  }
+}
+
+function attendeeIdentity(identity: EventOrganizerDto, locale: EventLocaleKey): {
+  primary: string;
+  secondary: string | null;
+  initial: string;
+} {
+  const displayName = identity.displayName?.trim();
+  const email = identity.email?.trim();
+  const primary = displayName || email || eventMessage('guest', locale);
+  const secondary = displayName && email && displayName !== email ? email : null;
+  const nameParts = displayName?.split(/\s+/).filter(Boolean) ?? [];
+  const initial = nameParts.length > 1
+    ? `${nameParts[0].charAt(0)}${nameParts.at(-1)?.charAt(0) ?? ''}`
+    : primary.charAt(0);
+  return { primary, secondary, initial: initial.toLocaleUpperCase() || '?' };
+}
+
+function appendEmailWithNaturalBreak(node: HTMLElement, value: string): void {
+  const at = value.indexOf('@');
+  if (at < 0) {
+    node.textContent = value;
+    return;
+  }
+  node.append(value.slice(0, at + 1), document.createElement('wbr'), value.slice(at + 1));
+}
+
+/** Shared participant row for event surfaces. */
+export function buildEventParticipantRow(
+  attendee: EventAttendeeDto | EventOrganizerDto,
+  locale: EventLocaleKey,
+  organizer = false,
+): HTMLLIElement {
+  const item = document.createElement('li');
+  item.className = 'event-preview__guest';
+  if (organizer) item.classList.add('event-preview__guest--organizer');
+
+  const identity = attendeeIdentity(attendee, locale);
+  item.dataset.identity = identity.secondary ? 'name-email' : 'email';
+  const avatar = document.createElement('span');
+  avatar.className = 'event-preview__guest-avatar';
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.textContent = identity.initial;
+
+  const copy = document.createElement('span');
+  copy.className = 'event-preview__guest-copy';
+  const primary = document.createElement('span');
+  primary.className = 'event-preview__guest-name';
+  if (identity.secondary) primary.textContent = identity.primary;
+  else appendEmailWithNaturalBreak(primary, identity.primary);
+  copy.appendChild(primary);
+  if (identity.secondary) {
+    const secondary = document.createElement('span');
+    secondary.className = 'event-preview__guest-email';
+    appendEmailWithNaturalBreak(secondary, identity.secondary);
+    copy.appendChild(secondary);
+  }
+  item.append(avatar, copy);
+
+  const response = organizer
+    ? 'organizer'
+    : ('responseStatus' in attendee && typeof attendee.responseStatus === 'string' && attendee.responseStatus.trim()
+      ? attendee.responseStatus
+      : null);
+  if (response) {
+    const label = organizer ? eventMessage('organizer', locale) : attendeeResponseLabel(response, locale);
+    const status = document.createElement('span');
+    status.className = organizer ? 'event-preview__guest-role' : 'event-preview__guest-status';
+    status.dataset.response = response;
+    status.title = label;
+    const glyph = document.createElement('i');
+    glyph.className = 'event-preview__guest-status-icon';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.dataset.lucide = response === 'accepted' ? 'circle-check'
+      : response === 'tentative' ? 'circle-help'
+        : response === 'declined' ? 'circle-x'
+          : response === 'needsAction' ? 'clock-3' : 'star';
+    const statusLabel = document.createElement('span');
+    statusLabel.className = 'event-preview__guest-status-label';
+    statusLabel.textContent = label;
+    status.append(glyph, statusLabel);
+    item.appendChild(status);
+  }
+  return item;
+}
+
+function compactZoneName(timeZone: string): string {
+  return timeZone.split('/').at(-1)?.replaceAll('_', ' ') || timeZone;
 }
 
 /** Render shared Preview DOM. */
@@ -183,26 +288,34 @@ export function renderEventPreview(
     const viewerZone = document.createElement('span');
     viewerZone.className = 'event-preview__zone';
     const sameZone = event.start_tzid === display.timeZone;
-    viewerZone.textContent = `${sameZone
+    const label = locale === 'pt-BR' ? 'Seu horário' : 'Your time';
+    const accessibleLabel = sameZone
       ? (locale === 'pt-BR' ? 'Seu horário · Horário do evento' : 'Your time · Event time')
-      : (locale === 'pt-BR' ? 'Seu horário' : 'Your time')}: ${display.timeZone}`;
+      : label;
+    viewerZone.textContent = `${label} · ${compactZoneName(display.timeZone)}`;
+    viewerZone.title = display.timeZone;
+    viewerZone.setAttribute('aria-label', `${accessibleLabel}: ${display.timeZone}`);
     when.append(viewerZone);
   }
   if (!event.is_all_day && !event.floating && event.start_tzid && event.start_tzid !== display?.timeZone) {
     const zone = document.createElement('span');
     zone.className = 'event-preview__zone';
-    zone.textContent = display
-      ? `${locale === 'pt-BR' ? 'Horário do evento' : 'Event time'}: ${event.start_tzid}`
-      : event.start_tzid;
+    const label = display
+      ? (locale === 'pt-BR' ? 'Horário do evento' : 'Event time')
+      : '';
+    zone.textContent = label ? `${label} · ${compactZoneName(event.start_tzid)}` : compactZoneName(event.start_tzid);
+    zone.title = event.start_tzid;
+    zone.setAttribute('aria-label', label ? `${label}: ${event.start_tzid}` : event.start_tzid);
     when.append(zone);
   }
-  // Filled by the companion after core resolves canonical instants. Keeping a
-  // stable slot means the preview title and action focus are never replaced.
+  // Filled by the companion after core resolves canonical instants. It sits
+  // below the primary action so local time remains the first time shown.
   const comparison = document.createElement('div');
   comparison.className = 'event-preview__time-comparison';
   comparison.dataset.eventTimeComparisonRegion = 'true';
-  when.appendChild(comparison);
-  header.append(when, identity);
+  // Identity follows the human-readable title and time, but remains close
+  // enough to establish where the event came from without becoming a panel.
+  header.append(identity, title, when);
   root.appendChild(header);
 
   if (context.temporalDisabledReason) {
@@ -255,6 +368,7 @@ export function renderEventPreview(
     actions.appendChild(edit);
   }
 
+  let removeAction: HTMLButtonElement | null = null;
   if (detail.capabilities.can_delete && callbacks.onRemove) {
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -262,10 +376,29 @@ export function renderEventPreview(
     remove.textContent = eventRemovalLabels(detail, locale).confirmLabel;
     remove.dataset.companionFocus = 'preview-remove';
     remove.addEventListener('click', () => callbacks.onRemove?.(remove));
-    actions.appendChild(remove);
+    removeAction = remove;
   }
 
   if (actions.childNodes.length) root.appendChild(actions);
+  root.appendChild(comparison);
+
+  // Meeting notes belong beside the one primary action, where they are useful
+  // before participants and related context. The callback remains unchanged.
+  let createPrep: HTMLButtonElement | null = null;
+  if (callbacks.onCreatePrepNote) {
+    createPrep = document.createElement('button');
+    createPrep.type = 'button';
+    createPrep.className = 'btn-secondary tap-target event-preview__new-prep';
+    const icon = document.createElement('i');
+    icon.setAttribute('data-lucide', 'file-text');
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = eventMessage('newPrepNote', locale);
+    createPrep.append(icon, label);
+    createPrep.addEventListener('click', callbacks.onCreatePrepNote);
+    if (actions.childNodes.length) actions.appendChild(createPrep);
+    else root.appendChild(createPrep);
+  }
 
   // 4. Location and description
   if (event.location) {
@@ -275,9 +408,14 @@ export function renderEventPreview(
     root.appendChild(location);
   }
   if (event.description) {
-    const description = document.createElement('p');
+    const description = document.createElement('div');
     description.className = 'event-preview__description';
-    description.textContent = event.description;
+    if (usesProviderDescriptionMarkup(event) && hasSimpleEventDescriptionMarkup(event.description)) {
+      description.classList.add('event-preview__description--rich');
+      description.appendChild(renderSafeEventDescription(event.description));
+    } else {
+      description.textContent = event.description;
+    }
     root.appendChild(description);
   }
 
@@ -288,31 +426,39 @@ export function renderEventPreview(
   const organizerName = event.organizer?.displayName ?? event.organizer?.email;
   const organizerMatchesCalendar = normalizedIdentity(organizerName) === normalizedIdentity(calendarName);
   const meaningfulOrganizer = Boolean(organizerName && !organizerMatchesCalendar);
-  if (attendees.length > 0 || meaningfulOrganizer) {
-    const guests = document.createElement('section');
+  if (attendees.length > 0 || meaningfulOrganizer || event.attendees_omitted) {
+    const guests = document.createElement('details');
     guests.className = 'event-preview__guests';
-    const heading = document.createElement('h3');
+    const heading = document.createElement('summary');
     heading.className = 'event-preview__section-title';
-    heading.textContent = eventMessage('attendees', locale);
+    const attendeeCount = attendees.length > 0 ? ` · ${attendees.length}${event.attendees_omitted ? '+' : ''}` : '';
+    heading.textContent = `${eventMessage('attendees', locale)}${attendeeCount}`;
     guests.appendChild(heading);
+    const guestBody = document.createElement('div');
+    guestBody.className = 'event-preview__guests-body';
     if (meaningfulOrganizer) {
-      const org = document.createElement('p');
-      org.className = 'text-footnote';
-      org.textContent = `${eventMessage('organizer', locale)}: ${
-        organizerName ?? ''
-      }`;
-      guests.appendChild(org);
+      const organizerList = document.createElement('ul');
+      organizerList.className = 'event-preview__guest-list event-preview__guest-list--organizer';
+      organizerList.setAttribute('role', 'list');
+      organizerList.appendChild(buildEventParticipantRow(event.organizer!, locale, true));
+      guestBody.appendChild(organizerList);
     }
     if (attendees.length > 0) {
       const list = document.createElement('ul');
       list.className = 'event-preview__guest-list';
+      list.setAttribute('role', 'list');
       for (const guest of attendees) {
-        const item = document.createElement('li');
-        item.textContent = guest.displayName ?? guest.email ?? eventMessage('guest', locale);
-        list.appendChild(item);
+        list.appendChild(buildEventParticipantRow(guest, locale));
       }
-      guests.appendChild(list);
+      guestBody.appendChild(list);
     }
+    if (event.attendees_omitted) {
+      const limited = document.createElement('p');
+      limited.className = 'event-preview__attendees-limited text-footnote';
+      limited.textContent = eventMessage('attendeeListLimited', locale);
+      guestBody.appendChild(limited);
+    }
+    guests.appendChild(guestBody);
     root.appendChild(guests);
   }
 
@@ -368,19 +514,28 @@ export function renderEventPreview(
     secondaryActions.appendChild(action);
   };
 
-  if (callbacks.onCreatePrepNote) {
-    const create = document.createElement('button');
-    create.type = 'button';
-    create.className = 'btn-secondary event-preview__new-prep';
-    const icon = document.createElement('i');
-    icon.setAttribute('data-lucide', 'file-text');
-    icon.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.textContent = eventMessage('newPrepNote', locale);
-    create.append(icon, label);
-    create.addEventListener('click', callbacks.onCreatePrepNote);
-    appendSecondaryAction(create);
-  }
+  if (removeAction) appendSecondaryAction(removeAction);
+
+  let moreActions: HTMLDetailsElement | null = null;
+  const appendMoreAction = (action: HTMLButtonElement): void => {
+    if (!moreActions) {
+      moreActions = document.createElement('details');
+      moreActions.className = 'event-preview__more-actions';
+      const summary = document.createElement('summary');
+      summary.className = 'event-preview__more-summary';
+      summary.title = eventMessage('moreActions', locale);
+      summary.setAttribute('aria-label', eventMessage('moreActions', locale));
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', 'ellipsis-vertical');
+      icon.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.className = 'sr-only';
+      label.textContent = eventMessage('moreActions', locale);
+      summary.append(icon, label);
+      moreActions.appendChild(summary);
+    }
+    moreActions.appendChild(action);
+  };
 
   if (callbacks.onHideEvent) {
     const hideEvent = document.createElement('button');
@@ -389,7 +544,7 @@ export function renderEventPreview(
     hideEvent.textContent = eventMessage('hideThisEvent', locale);
     hideEvent.dataset.companionFocus = 'preview-hide-event';
     hideEvent.addEventListener('click', () => callbacks.onHideEvent?.(event));
-    appendSecondaryAction(hideEvent);
+    appendMoreAction(hideEvent);
   }
 
   // Unscoped legacy Google mirrors have no calendar identity. Hiding that
@@ -402,7 +557,7 @@ export function renderEventPreview(
     hideCalendar.textContent = eventMessageFormat('hideCalendar', { calendar: calendarName }, locale);
     hideCalendar.dataset.companionFocus = 'preview-hide-calendar';
     hideCalendar.addEventListener('click', () => callbacks.onHideCalendar?.(event));
-    appendSecondaryAction(hideCalendar);
+    appendMoreAction(hideCalendar);
   }
 
   // 8. Concise sync status
@@ -437,7 +592,13 @@ export function renderEventPreview(
     appendSecondaryAction(openFull);
   }
 
-  if (secondaryActions) root.appendChild(secondaryActions);
+  if (secondaryActions || moreActions) {
+    const footer = document.createElement('div');
+    footer.className = 'event-preview__footer-actions';
+    if (secondaryActions) footer.appendChild(secondaryActions);
+    if (moreActions) footer.appendChild(moreActions);
+    root.appendChild(footer);
+  }
 
   return root;
 }

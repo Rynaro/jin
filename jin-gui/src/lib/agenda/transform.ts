@@ -25,8 +25,8 @@ export interface GroupedAgenda {
    */
   allDay: AgendaEventDto[];
   /**
-   * Timed and floating events sorted by UTC start ascending.
-   * Core delivers them pre-sorted; we re-verify defensively.
+   * Timed and floating events in the core's timezone-aware agenda order.
+   * Core delivers the authoritative order, including floating-time policy.
    */
   timed: AgendaEventDto[];
   /** Presentation derived from real event fields. Keys are stable event ids. */
@@ -54,11 +54,11 @@ export interface AgendaRowPresentation {
  * groupAgenda — produce the view-ready GroupedAgenda from the core AgendaDto.
  *
  * The core already delivers `all_day_events` and `timed_events` as separate
- * sorted arrays. We wrap them and defensively re-verify the timed sort so
- * this function is self-contained (safe if core order ever changes).
+ * sorted arrays. We copy the timed array so callers can safely mutate their
+ * view model while retaining the core's timezone-aware chronology.
  */
 export function groupAgenda(dto: AgendaDto): GroupedAgenda {
-  const timed = sortTimedEvents(dto.timed_events);
+  const timed = [...dto.timed_events];
   return {
     date: dto.date,
     displayTz: dto.display_tz,
@@ -233,16 +233,6 @@ function markOverlappingIntervals(
     maxEnd = Math.max(maxEnd, interval.end);
   }
   flush();
-}
-
-/**
- * sortTimedEvents — sort by ISO start string ascending.
- *
- * ISO strings in UTC ("2026-06-27T14:00:00Z") sort correctly lexicographically.
- * Returns a new array; does NOT mutate the input.
- */
-export function sortTimedEvents(events: AgendaEventDto[]): AgendaEventDto[] {
-  return [...events].sort((a, b) => a.start.localeCompare(b.start));
 }
 
 // ── Source badge helpers ──────────────────────────────────────────────────────

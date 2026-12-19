@@ -103,6 +103,8 @@ export default class EventsController extends Controller {
   private companion: EventCompanion | null = null;
   private guestUpdateDialog: ConfirmDialog | null = null;
   private detailTimeComparisonGeneration = 0;
+  private detailRestoreFocusSelector: string | null = null;
+  private detailRestoreLinkedResourceId: string | null = null;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -172,10 +174,21 @@ export default class EventsController extends Controller {
   }
 
   contextAttached(event: Event): void {
-    const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+    const { id, linkedId } = (event as CustomEvent<{ id?: string; linkedId?: string }>).detail ?? {};
     if (!id || id !== this.currentDetail?.event.id) return;
+    this.detailRestoreLinkedResourceId = linkedId ?? null;
+    if (!linkedId) this.detailRestoreFocusSelector = '.event-tools-menu__trigger';
     if (this.currentDetail.event.source.toLowerCase() === 'google') this.pendingContextSuccessId = id;
     void this.loadDetail(id);
+  }
+
+  contextDismissed(event: Event): void {
+    const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+    if (!id || id !== this.currentDetail?.event.id) return;
+    this.detailRestoreLinkedResourceId = null;
+    this.detailRestoreFocusSelector = '.event-tools-menu__trigger';
+    this.detailContentTarget.querySelector<HTMLElement>(this.detailRestoreFocusSelector)?.focus();
+    this.detailRestoreFocusSelector = null;
   }
 
   // ── Internals ─────────────────────────────────────────────────────────────
@@ -235,8 +248,8 @@ export default class EventsController extends Controller {
       this.viewTemplates,
       detail,
       (kind, targetId) => { this.navigateTo(kind, targetId); },
-      (noteId, targetId) => { this.openAttachDialog(noteId, targetId); },
-      (sourceId, targetId) => { this.openLinkDialog(sourceId, targetId); },
+      (noteId, targetId) => { this.rememberDetailToolsFocus(); this.openAttachDialog(noteId, targetId); },
+      (sourceId, targetId) => { this.rememberDetailToolsFocus(); this.openLinkDialog(sourceId, targetId); },
       {
         locale: resolveEventLocale(),
         onEdit: (current) => this.beginEdit(current),
@@ -254,6 +267,30 @@ export default class EventsController extends Controller {
     );
     this.refreshDetailTimeComparison(detail);
     initIcons();
+    if (this.detailRestoreLinkedResourceId) {
+      const linkedId = this.detailRestoreLinkedResourceId;
+      this.detailRestoreLinkedResourceId = null;
+      const linkedResource = [...this.detailContentTarget.querySelectorAll<HTMLElement>('[data-link-id]')]
+        .find(element => element.dataset.linkId === linkedId);
+      if (linkedResource) {
+        linkedResource.focus();
+        this.detailRestoreFocusSelector = null;
+        return;
+      }
+    }
+    if (this.detailRestoreFocusSelector) {
+      const selector = this.detailRestoreFocusSelector;
+      this.detailRestoreFocusSelector = null;
+      this.detailContentTarget.querySelector<HTMLElement>(selector)?.focus();
+    }
+  }
+
+  private rememberDetailToolsFocus(): void {
+    const active = document.activeElement as HTMLElement | null;
+    const tool = active?.closest<HTMLElement>('.event-tools-menu__item[data-tool]')?.dataset.tool;
+    this.detailRestoreFocusSelector = tool
+      ? `.event-tools-menu__item[data-tool="${tool}"]`
+      : '.event-tools-menu__trigger';
   }
 
   private refreshDetailTimeComparison(detail: EventDetailDto): void {
@@ -273,10 +310,50 @@ export default class EventsController extends Controller {
         startUtc: temporal.start_utc, endUtc: temporal.end_utc, sourceTzid: temporal.start_tzid,
         displayTz: config.display_tz, comparisonTzs: config.comparison_tzs, locale: resolveEventLocale(),
       });
-      region.replaceChildren(renderEventTimeComparison(rows) ?? '');
+      const primary = rows[0];
+      if (primary) {
+        this.renderPrimaryDetailTime(temporal.start_utc, temporal.end_utc, primary, resolveEventLocale());
+      }
+      region.replaceChildren(renderEventTimeComparison(rows.slice(1), { compact: true }) ?? '');
     }).catch(() => {
       if (generation === this.detailTimeComparisonGeneration && region.isConnected) region.replaceChildren();
     });
+  }
+
+  private renderPrimaryDetailTime(
+    startUtc: string | null | undefined,
+    endUtc: string | null | undefined,
+    primary: { label: string; timeZone: string; ariaLabel: string },
+    locale: ReturnType<typeof resolveEventLocale>,
+  ): void {
+    if (!startUtc || !endUtc || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(startUtc) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(endUtc)) return;
+    const start = new Date(startUtc);
+    const end = new Date(endUtc);
+    if (Number.isNaN(start.valueOf()) || Number.isNaN(end.valueOf())) return;
+    try {
+      const date = new Intl.DateTimeFormat(locale, {
+        timeZone: primary.timeZone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+      }).format(start);
+      const timeFormat = new Intl.DateTimeFormat(locale, {
+        timeZone: primary.timeZone, hour: 'numeric', minute: '2-digit',
+      });
+      const dateEl = this.detailContentTarget.querySelector<HTMLElement>('.event-detail__date');
+      const timeEl = this.detailContentTarget.querySelector<HTMLElement>('.event-detail__time');
+      const tzEl = this.detailContentTarget.querySelector<HTMLElement>('.event-detail__tz');
+      if (dateEl) dateEl.textContent = date;
+      if (timeEl) {
+        timeEl.textContent = `${timeFormat.format(start)} – ${timeFormat.format(end)}`;
+        timeEl.setAttribute('aria-label', primary.ariaLabel);
+      }
+      if (tzEl) {
+        const city = primary.timeZone.split('/').at(-1)?.replaceAll('_', ' ') || primary.timeZone;
+        tzEl.textContent = `${primary.label} · ${city}`;
+        tzEl.title = primary.timeZone;
+      }
+    } catch {
+      // The canonical temporal table remains available when a platform locale
+      // cannot format a valid provider timezone.
+    }
   }
 
   private async respondToInvitation(

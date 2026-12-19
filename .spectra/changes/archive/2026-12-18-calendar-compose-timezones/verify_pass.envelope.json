@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify readable localized time-zone comparisons in Calendar’s new-event composer.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted compact presentation, full accessible context, and cross-day comparisons.",
+      "32 GUI tests and 12 projection tests passed. Visual self-test, CSS, TypeScript, pt-BR and 160% browser checks pass."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

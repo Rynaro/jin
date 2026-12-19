@@ -861,6 +861,31 @@ describe('VG-P1 — S1.3 delete: onDeleteRequest callback', () => {
 });
 
 describe('VG-P1 — S1.4 create-in-place: onCreateTask callback', () => {
+  it('places a named flat-list composer before task rows without changing its create contract', () => {
+    const onCreateTask = vi.fn();
+    renderTasksList(
+      el,
+      templates,
+      [makeTask({ id: 'existing-task', title: 'Existing task' })],
+      noopNavigate,
+      { onCreateTask },
+      null,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      { sectionId: null },
+    );
+
+    const children = Array.from(el.list.children);
+    expect(children[0].classList.contains('task-add-row--flat')).toBe(true);
+    expect(children[1].getAttribute('data-task-id')).toBe('existing-task');
+    const input = children[0].querySelector<HTMLInputElement>('.task-add-input')!;
+    input.value = 'Created first';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(onCreateTask).toHaveBeenCalledWith('Created first');
+  });
+
   it('pressing Enter in the add-task input fires onCreateTask with the title', () => {
     const onCreateTask = vi.fn();
     renderTasksList(el, templates, [], noopNavigate, { onCreateTask });
@@ -5172,6 +5197,28 @@ describe('AC-S6-10 — a subtask surfaces standalone with a parent breadcrumb ch
 });
 
 describe('board subtask families', () => {
+  it('keeps the first subtask composer on a full card row', () => {
+    const parent = makeTask({ id: 'first-subtask', title: 'Plan the first step', board_column_id: 'queue' });
+    const columns = [{ id: 'queue', name: 'Queue', position: 'A', type: 'queue' as const }];
+
+    renderBoardView(
+      el.list, templates, [parent], 'manual', noopNavigate,
+      { onAddBoardSubtask: vi.fn().mockResolvedValue(true) },
+      null, undefined, undefined, columns, 'queue', [parent],
+    );
+
+    const card = el.list.querySelector<HTMLElement>('.task-item--card[data-task-id="first-subtask"]')!;
+    const disclosure = card.querySelector<HTMLButtonElement>('[data-board-subtask-disclosure="first-subtask"]')!;
+    disclosure.click();
+
+    const panel = card.querySelector<HTMLElement>('.task-board-family')!;
+    expect(panel.parentElement).toBe(card);
+    expect(panel.querySelector<HTMLInputElement>('[data-board-subtask-add-input="first-subtask"]')?.hidden).toBe(false);
+
+    const browseCss = readFileSync(resolve(process.cwd(), 'src/styles/browse.css'), 'utf8');
+    expect(browseCss).toMatch(/\.task-item--card\s*>\s*\.task-board-family\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*min-inline-size:\s*0;/s);
+  });
+
   it('renders a visible child inside its parent card with an independent stage chooser', () => {
     const parent = makeTask({ id: 'kyoto-plan', title: 'Plan the Kyoto weekend', status: 'todo', board_column_id: 'queue' });
     const child = makeTask({

@@ -1,0 +1,28 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-invitation-metadata-polish",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "An invitation",
+      "when": "Viewing its details",
+      "then": "Jin SHALL present aligned responsive metadata and accurate comparison times.",
+      "verify_method": "Responsive fixture QA"
+    },
+    {
+      "id": "AC-2",
+      "given": "A meeting link",
+      "when": "Activating it",
+      "then": "Jin SHALL display the destination and preserve safe confirmation and accessible names.",
+      "verify_method": "GUI tests"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-invitation-metadata-polish",
+  "has_code": true
+}

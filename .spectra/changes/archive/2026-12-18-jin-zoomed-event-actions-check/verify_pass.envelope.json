@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Check reachability of vertically scrolled event actions at accessibility text sizes.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted retaining normal geometry and verifying each enlarged action inside its scrolling pane.",
+      "The production workspace browser smoke passed with trial pointer checks for Edit and Cancel."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

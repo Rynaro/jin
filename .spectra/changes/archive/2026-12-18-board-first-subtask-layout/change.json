@@ -1,0 +1,13 @@
+{
+  "esl_version": "1.1",
+  "change_id": "board-first-subtask-layout",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-board-first-subtask-layout",
+  "has_code": true
+}

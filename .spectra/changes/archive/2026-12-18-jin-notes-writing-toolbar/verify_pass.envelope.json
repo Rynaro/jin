@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify Notes toolbar navigation and writing actions.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted Notes toolbar selection, keyboard and menu handling.",
+      "GUI tests, stylelint, production visual self-test, Playwright checks of both sidebar and library states, compact and desktop."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

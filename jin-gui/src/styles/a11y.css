@@ -257,7 +257,8 @@
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 
@@ -283,7 +284,8 @@
 [data-reduce-motion="1"] *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
   scroll-behavior: auto !important;
 }
 
@@ -716,6 +718,37 @@
   text-overflow: clip;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* The Notes card switches to a one-column reading flow at enlarged text. A
+ * concrete span prevents legacy two-column placement from resolving its first
+ * track to zero, which used to turn tags and metadata into vertical letters. */
+@media (max-width: 640px) {
+  :root[data-text-scale="accessibility"] .note-row .browse-row__inner.jin-list-row {
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+  }
+
+  :root[data-text-scale="accessibility"] .note-row__main,
+  :root[data-text-scale="accessibility"] .note-row__aside.browse-row__meta {
+    grid-column: 1 / -1;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  :root[data-text-scale="accessibility"] .note-row__aside.browse-row__meta {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: flex-start;
+  }
+
+  :root[data-text-scale="accessibility"] .note-row__tags {
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* The collapsed desktop grid track is already zero; remove the rail itself so

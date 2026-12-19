@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "orchestrator"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify local release bundle for owner validation of the current approved Jin GUI.",
+  "context_delta": {
+    "evidence": [
+      "Guarded npm run tauri -- build --bundles app exit 0. .artifacts/storage/macos-release-app.json",
+      "Independently verified changed arm64 executable hash and timestamp, valid codesign --deep --strict and Info.plist. macOS launched the workspace bundle as a foreground app, confirmed path via lsappinfo and ps."
+    ],
+    "limitations": [
+      "Ad hoc signature for local validation. Owner UI review pending."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

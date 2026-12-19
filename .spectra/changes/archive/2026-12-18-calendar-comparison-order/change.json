@@ -1,0 +1,17 @@
+{
+  "esl_version": "1.1",
+  "change_id": "calendar-comparison-order",
+  "status": "archived",
+  "tier": "trivial",
+  "maker": "kupo",
+  "checker": "locke",
+  "acceptance_checks": [],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-calendar-comparison-order",
+  "has_code": true,
+  "memory_preflight": {
+    "ran": true,
+    "records": 2
+  }
+}

@@ -43,7 +43,8 @@ export interface TimeGridRenderOptions {
   onDate: (date: string) => void;
   onNightToggle: (band: NightBand) => void;
   onEmptySlot?: (date: string, minute: number) => void;
-  onAgendaSelect?: (eventId: string) => void;
+  /** Receives the exact Agenda control and occurrence that invoked the preview. */
+  onAgendaSelect?: (eventId: string, control: HTMLButtonElement, segment: TimedSegment) => void;
 }
 
 export interface RenderedTimeGrid {
@@ -93,6 +94,14 @@ function eventRangeLabel(segment: TimedSegment, locale: EventLocaleKey): string 
   if (segment.continuesBefore) parts.unshift(eventMessage('continuedFromBefore', locale));
   if (segment.continuesAfter) parts.push(eventMessage('continuesAfter', locale));
   return parts.join(' · ');
+}
+
+function agendaDateLabel(date: string, locale: EventLocaleKey): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day));
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC',
+  }).format(value);
 }
 
 function eventAccessibleName(event: EventDto, time: string, locale: EventLocaleKey): string {
@@ -164,6 +173,8 @@ function buildEventButton(
   button.className = 'calendar-timegrid__event';
   if (isGoogleWorkingLocation(event)) button.classList.add('calendar-timegrid__event--working-location');
   button.dataset.eventId = event.id;
+  button.dataset.occurrenceDate = segment.date;
+  button.dataset.occurrenceStartMinute = String(segment.semanticStartMinute);
   const membership = calendarMembershipIdentity(event, eventMessage('jinCalendarName', locale));
   button.dataset.source = membership.provider;
   applyCalendarColor(button, membership.color);
@@ -441,38 +452,69 @@ export function renderTimeGrid(options: TimeGridRenderOptions): RenderedTimeGrid
   chronological.sort((a, b) => a.date.localeCompare(b.date)
     || a.semanticStartMinute - b.semanticStartMinute
     || a.event.id.localeCompare(b.event.id));
+  let agendaDate: string | null = null;
+  let agendaGroup: HTMLElement | null = null;
   chronological.forEach(segment => {
+    if (segment.date !== agendaDate) {
+      agendaDate = segment.date;
+      agendaGroup = document.createElement('section');
+      agendaGroup.className = 'calendar-timegrid__agenda-group';
+      agendaGroup.setAttribute('role', 'group');
+      const heading = document.createElement('h3');
+      heading.className = 'calendar-timegrid__agenda-date';
+      heading.id = `calendar-agenda-${segment.date}`;
+      heading.textContent = agendaDateLabel(segment.date, options.locale);
+      agendaGroup.setAttribute('aria-labelledby', heading.id);
+      agendaGroup.appendChild(heading);
+      agenda.appendChild(agendaGroup);
+    }
+    const row = document.createElement('div');
+    row.className = 'calendar-timegrid__agenda-row';
+    row.setAttribute('role', 'listitem');
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'calendar-timegrid__agenda-item tap-target';
-    item.setAttribute('role', 'listitem');
     item.dataset.eventId = segment.event.id;
-    const when = `${segment.date} ${minuteLabel(segment.semanticStartMinute, options.locale)}`;
+    const range = eventRangeLabel(segment, options.locale);
+    const membership = calendarMembershipIdentity(segment.event, eventMessage('jinCalendarName', options.locale));
+    applyCalendarColor(item, membership.color);
+    item.dataset.source = membership.provider;
+    item.setAttribute('aria-label', isGoogleWorkingLocation(segment.event)
+      ? `${eventMessage('workingLocation', options.locale)}, ${eventAccessibleName(segment.event, range, options.locale)}`
+      : eventAccessibleName(segment.event, range, options.locale));
+    const marker = document.createElement('span');
+    marker.className = 'calendar-timegrid__agenda-marker';
+    marker.setAttribute('aria-hidden', 'true');
+    const whenEl = document.createElement('span');
+    whenEl.className = 'calendar-timegrid__agenda-when';
+    whenEl.textContent = range;
+    const title = document.createElement('span');
+    title.className = 'calendar-timegrid__agenda-title';
+    addWorkingLocationIcon(title, segment.event);
+    const titleText = document.createElement('span');
+    titleText.className = 'calendar-timegrid__agenda-title-text';
+    titleText.textContent = segment.event.title;
+    title.appendChild(titleText);
+    const identity = document.createElement('span');
+    identity.className = 'calendar-timegrid__agenda-identity';
+    identity.textContent = sourceShort(segment.event, options.locale);
     if (isGoogleWorkingLocation(segment.event)) {
       item.classList.add('calendar-timegrid__agenda-item--working-location');
-      item.setAttribute('aria-label', `${when} · ${eventMessage('workingLocation', options.locale)}, ${segment.event.title}`);
-
-      const whenEl = document.createElement('span');
-      whenEl.className = 'calendar-timegrid__agenda-when';
-      whenEl.textContent = when;
-      const title = document.createElement('span');
-      title.className = 'calendar-timegrid__agenda-title';
-      addWorkingLocationIcon(title, segment.event);
-      const titleText = document.createElement('span');
-      titleText.className = 'calendar-timegrid__agenda-title-text';
-      titleText.textContent = segment.event.title;
-      title.appendChild(titleText);
       const kind = document.createElement('span');
       kind.className = 'calendar-timegrid__agenda-kind jin-badge';
       kind.textContent = eventMessage('workingLocation', options.locale);
-      item.append(whenEl, title, kind);
-    } else {
-      item.textContent = `${when} · ${segment.event.title}`;
+      identity.append(' · ', kind);
     }
+    item.append(marker, whenEl, title, identity);
     item.addEventListener('click', () => {
-      (options.onAgendaSelect ?? ((id: string) => options.onEvent(id, item)))(segment.event.id);
+      // Programmatic activation does not focus a button in every engine. The
+      // companion uses this invoker to restore focus after it closes.
+      item.focus({ preventScroll: true });
+      if (options.onAgendaSelect) options.onAgendaSelect(segment.event.id, item, segment);
+      else options.onEvent(segment.event.id, item);
     });
-    agenda.appendChild(item);
+    row.appendChild(item);
+    agendaGroup?.appendChild(row);
   });
 
   layout.appendChild(scroller);

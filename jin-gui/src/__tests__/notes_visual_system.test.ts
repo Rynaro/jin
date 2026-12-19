@@ -163,6 +163,10 @@ describe('Continuous Ink Workspace', () => {
     expect(taskRenderer).toContain("item.classList.add('jin-list-row')");
   });
 
+  it('keeps the selected Notes library beside its document from the tablet breakpoint', () => {
+    expect(notesController).toContain("matchMedia?.('(min-width: 760px)')");
+  });
+
   it('keeps ledger anatomy stable while allowing Tasks rows to grow with meaning', () => {
     expect(navigation).toContain('grid-template-columns: 14px var(--icon-size-standard) minmax(0, 1fr) auto var(--control-height)');
     expect(browse).toContain("grid-template-columns: 32px minmax(0, 1fr) 64px");

@@ -529,7 +529,7 @@
   border-block-start-color: var(--agenda-indigo);
   border-radius: 50%;
   content: '';
-  animation: invitation-response-spin .8s var(--ease-linear) infinite;
+  animation: invitation-response-spin var(--duration-spinner-fast) var(--ease-linear) infinite;
 }
 
 @keyframes invitation-response-spin { to { transform: rotate(360deg); } }
@@ -1768,7 +1768,8 @@ button.task-due-chip {
 
 .calendar-timegrid__now {
   position: absolute;
-  z-index: 3;
+  /* Sit above event cards, including their hover layer, without taking input. */
+  z-index: 5;
   inset-block-start: calc(var(--calendar-now, 0) * var(--calendar-px-per-minute, 0.9px));
   inset-inline: 0;
   border-block-start: 2px solid var(--system-red);
@@ -1778,7 +1779,8 @@ button.task-due-chip {
 .calendar-timegrid__now::before {
   position: absolute;
   inset-block-start: -0.3rem;
-  inset-inline-start: -0.2rem;
+  /* The day column clips overflow, so keep the entire marker inside it. */
+  inset-inline-start: 0.15rem;
   inline-size: 0.55rem;
   block-size: 0.55rem;
   border-radius: 50%;
@@ -1870,7 +1872,7 @@ button.task-due-chip {
   inline-size: 0.85rem;
   block-size: 0.85rem;
   color: var(--accent);
-  animation: jin-calendar-sync-spin 1.2s linear infinite;
+  animation: jin-calendar-sync-spin var(--duration-spinner-slow) var(--ease-linear) infinite;
 }
 
 @keyframes jin-calendar-sync-spin {
@@ -2103,7 +2105,7 @@ button.task-due-chip {
   .calendar-month-controls--day .calendar-view-controls { grid-column: 1; grid-row: 2; justify-self: start; }
   .calendar-month-controls--day .calendar-month-nav { grid-column: 1; grid-row: 3; justify-self: end; }
   .calendar-month-identity { padding: 0; }
-  .calendar-month-label { font-size: var(--text-title2-size); line-height: var(--text-title2-line); }
+  .calendar-month-label { font-size: var(--text-title1-size); line-height: var(--text-title1-line); }
   .calendar-day-cell { min-block-size: 4.5rem; align-items: center; padding: var(--space-half) 0; }
   .calendar-day-button { inline-size: 1.5rem; block-size: 1.5rem; margin-inline-end: 2px; }
   .calendar-day-events { display: flex; flex-direction: row; gap: 1px; justify-content: center; inline-size: 100%; }
@@ -2214,7 +2216,18 @@ button.task-due-chip {
     white-space: nowrap;
   }
 
-  :root[data-text-scale="accessibility"] .calendar-global-add { font-size: 24px; }
+  :root[data-text-scale="accessibility"] .calendar-global-add {
+    font-size: var(--text-title3-size);
+    line-height: 1;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-global-add__icon {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1em;
+    block-size: 1em;
+    line-height: 1;
+  }
 
   :root[data-text-scale="accessibility"] .calendar-month-nav .calendar-today-btn {
     grid-column: 1 / -1;
@@ -2240,6 +2253,70 @@ button.task-due-chip {
     min-block-size: var(--control-height);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  /* Keep the creation affordance attached to the date identity at enlarged
+   * text. The date navigator and view selector retain their own full-width
+   * rows below instead of marooning creation at the end of the header. */
+  :root[data-text-scale="accessibility"] .calendar-month-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-1);
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-month-leading {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-global-add {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-month-nav,
+  :root[data-text-scale="accessibility"] .calendar-view-controls {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Enlarged text preserves its scale, but calendar actions remain compact
+ * action groups: the date controls and view choices only wrap as whole,
+ * readable controls when a localized label genuinely needs another line. */
+@media (max-width: 700px) {
+  :root[data-text-scale="accessibility"] .calendar-month-nav {
+    display: flex;
+    grid-template-columns: none;
+    inline-size: auto;
+    justify-self: start;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-month-nav .calendar-today-btn {
+    inline-size: auto;
+    min-block-size: var(--coarse-hit-target);
+    padding-inline: var(--space-2);
+    white-space: nowrap;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-view-controls {
+    inline-size: 100%;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-view-switch {
+    flex-direction: row;
+    align-items: stretch;
+    inline-size: 100%;
+    flex-wrap: wrap;
+  }
+
+  :root[data-text-scale="accessibility"] .calendar-view-switch__button {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: var(--coarse-hit-target);
+    white-space: nowrap;
   }
 }
 
@@ -2445,7 +2522,6 @@ button.task-due-chip {
 .calendar-timegrid__agenda {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   min-inline-size: 0;
   max-block-size: 12rem;
   overflow: auto;
@@ -2453,38 +2529,77 @@ button.task-due-chip {
 .calendar-timegrid__agenda-disclosure:not([open]) > .calendar-timegrid__agenda { display: none; }
 .calendar-timegrid__agenda:empty { display: none; }
 
+.calendar-timegrid__agenda-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-block: var(--space-half);
+}
+
+.calendar-timegrid__agenda-group + .calendar-timegrid__agenda-group {
+  border-block-start: 1px solid var(--calendar-rule);
+}
+
+.calendar-timegrid__agenda-date {
+  margin: 0;
+  padding: var(--space-half) var(--space-1);
+  color: var(--label-secondary);
+  font-size: var(--text-caption2-size);
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+
+.calendar-timegrid__agenda-row { min-inline-size: 0; }
+
 .calendar-timegrid__agenda-item {
-  display: block;
+  display: grid;
+  grid-template-columns: .22rem 9rem minmax(0, 1fr) minmax(0, .9fr);
+  align-items: center;
+  column-gap: var(--space-1);
   inline-size: 100%;
-  min-block-size: var(--toolbar-height);
-  padding: var(--space-1) 0;
+  min-block-size: 2.5rem;
+  padding: var(--space-half) var(--space-1);
   border: 0;
-  border-block-end: 1px solid var(--calendar-rule);
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-primary);
   text-align: start;
   font: inherit;
   cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.calendar-timegrid__agenda-item:hover {
+  background: color-mix(in srgb, var(--calendar-color-value, var(--accent)) 10%, var(--calendar-canvas));
+}
+
+.calendar-timegrid__agenda-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--calendar-color-value, var(--accent)) 12%, var(--calendar-canvas));
+}
+
+.calendar-timegrid__agenda-marker {
+  align-self: stretch;
+  margin-block: .45rem;
+  border-radius: 999px;
+  background: var(--calendar-color-value, var(--accent));
 }
 
 .calendar-timegrid__agenda-item--working-location {
-  display: flex;
-  align-items: center;
-  gap: var(--space-half);
   background: color-mix(in srgb, var(--fill-secondary) 76%, var(--calendar-canvas));
   color: var(--label-secondary);
 }
 
 .calendar-timegrid__agenda-when {
-  flex: 0 0 auto;
+  min-inline-size: 0;
   color: var(--label-secondary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .calendar-timegrid__agenda-title {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   gap: var(--space-half);
   min-inline-size: 0;
@@ -2496,14 +2611,32 @@ button.task-due-chip {
   white-space: nowrap;
 }
 
-.calendar-timegrid__agenda-kind {
-  flex: 0 1 auto;
-  min-inline-size: 0;
+.calendar-timegrid__agenda-identity {
   overflow: hidden;
+  min-inline-size: 0;
+  color: var(--label-secondary);
+  font-size: var(--text-caption2-size);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-timegrid__agenda-kind {
+  display: inline;
   background: var(--fill-secondary);
   color: var(--label-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .calendar-timegrid__agenda-item {
+    grid-template-columns: .2rem 8.25rem minmax(0, 1fr);
+  }
+  .calendar-timegrid__agenda-identity {
+    grid-column: 3;
+    text-align: start;
+  }
 }
 
 .calendar-timegrid__cursor {
@@ -2625,6 +2758,70 @@ button.task-due-chip {
 }
 
 
+/* At the accessibility scale a localized Day identity can be taller than the
+ * compact add control. Keep each header responsibility in its own in-flow row
+ * instead of letting an auto grid track cover the date or time-zone clock. */
+@media (max-width: 700px) {
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-month-leading {
+    grid-column: 1;
+    grid-row: 1;
+    inline-size: 100%;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-global-add {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-view-controls {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: stretch;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-month-nav {
+    grid-column: 1;
+    grid-row: 4;
+    justify-self: start;
+  }
+  :root[data-text-scale='accessibility'] .calendar-timezones__entry {
+    min-inline-size: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  /* At extreme text sizes the header may legitimately be taller than the
+   * viewport. Make Events the one vertical document scroller so the header
+   * can travel away and the chronological field remains reachable. */
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-day-view--timeline:not(.hidden)) {
+    overflow-y: auto;
+  }
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-day-view--timeline:not(.hidden)) .calendar-workspace,
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-day-view--timeline:not(.hidden)) .calendar-field,
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline,
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-day-panel,
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline [data-calendar-view-target='dayViewContent'],
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-timegrid {
+    flex: 0 0 auto;
+    block-size: auto;
+    min-block-size: 0;
+  }
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-timegrid__scroller {
+    display: block;
+    block-size: auto;
+    max-block-size: none;
+    overflow: visible;
+  }
+}
+
+/* The Day field has two sticky bands. Large text increases their intrinsic
+ * height, so give a scrolled event enough leading space to remain tappable
+ * below both bands rather than under the sticky header. */
+:root[data-text-scale='accessibility'] .calendar-timegrid--day .calendar-timegrid__event {
+  scroll-margin-block-start: 12rem;
+}
+
 /* S6 — capability-gated move body + end-resize handle + reshape ghost */
 .calendar-timegrid__event--temporal {
   cursor: grab;
@@ -2663,4 +2860,85 @@ button.task-due-chip {
   .calendar-timegrid__resize-handle {
     display: none;
   }
+}
+
+.calendar-month-nav button:focus-visible { box-shadow: var(--workspace-focus-ring); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion='1']) .calendar-month-nav button:not(:disabled):not([aria-disabled='true']):active { transform: translateY(1px); }
+}
+
+@media (pointer: coarse) {
+  .calendar-month-nav button {
+    min-inline-size: var(--coarse-hit-target);
+    min-block-size: var(--coarse-hit-target);
+  }
+}
+
+/* Approved cozy calendar composition. Event facts and temporal geometry stay
+ * controller-owned. These rules only establish the quiet ruled workspace. */
+.calendar-workspace {
+  background: var(--workspace-canvas);
+}
+
+.calendar-month-controls,
+.calendar-timegrid__header,
+.calendar-timegrid__all-day {
+  background: var(--workspace-canvas);
+}
+
+.calendar-timegrid {
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.calendar-timegrid__date {
+  min-block-size: 3.5rem;
+  background: var(--workspace-canvas);
+}
+
+.calendar-timegrid__date[aria-current='date'] {
+  color: var(--calendar-today);
+}
+
+.calendar-timegrid__event,
+.calendar-timegrid__all-day-event,
+.calendar-event-chip {
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+.calendar-timegrid__event {
+  z-index: 2;
+}
+
+.calendar-timegrid__now {
+  z-index: 5;
+  border-block-start-width: 1px;
+}
+
+.calendar-timegrid__now::before {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+}
+
+.calendar-timegrid__event-title { font-weight: 650; }
+
+@media (max-width: 760px) {
+  .calendar-workspace { padding-block-end: calc(var(--space-5) + env(safe-area-inset-bottom)); }
+  .calendar-timegrid { border-inline: 0; border-radius: 0; }
+  .calendar-timegrid__event { min-block-size: 2.75rem; }
+}
+
+.calendar-month-view,
+.calendar-month-grid-scroller {
+  background: var(--workspace-canvas);
+}
+
+.calendar-month-view .calendar-day-cell {
+  background: var(--workspace-canvas);
+}
+
+.calendar-month-view .calendar-day-cell[aria-current='date'] {
+  box-shadow: inset 0 2px 0 var(--calendar-today);
 }

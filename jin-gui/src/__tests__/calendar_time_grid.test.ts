@@ -179,6 +179,17 @@ describe('shared calendar wall-time geometry', () => {
     const css = readFileSync(fileURLToPath(new URL('../styles/calendar.css', import.meta.url)), 'utf8');
     expect(css).toContain('.calendar-timegrid__agenda-disclosure:not([open]) > .calendar-timegrid__agenda { display: none; }');
   });
+
+  it('keeps the current-time marker above adjacent timed events without intercepting input', () => {
+    const css = readFileSync(fileURLToPath(new URL('../styles/calendar.css', import.meta.url)), 'utf8');
+    const markerRule = css.match(/\.calendar-timegrid__now\s*\{([^}]*)\}/s)?.[1] ?? '';
+    const markerDotRule = css.match(/\.calendar-timegrid__now::before\s*\{([^}]*)\}/s)?.[1] ?? '';
+    const eventRules = [...css.matchAll(/\.calendar-timegrid__event\s*\{([^}]*)\}/gs)];
+    expect(markerRule).toContain('z-index: 5');
+    expect(markerRule).toContain('pointer-events: none');
+    expect(markerDotRule).toContain('inset-inline-start: 0.15rem');
+    expect(eventRules.some(rule => rule[1].includes('z-index: 2'))).toBe(true);
+  });
 });
 
 describe('display-time DST slots (AC-CALX-022/023)', () => {

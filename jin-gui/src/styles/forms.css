@@ -1011,8 +1011,8 @@ dialog::backdrop {
   .capture-modal__header,
   .capture-modal__tabs,
   .capture-modal__form { padding-inline: var(--space-2); }
-  .capture-modal__tabs { gap: var(--space-half); }
-  .capture-modal__tab { min-inline-size: var(--hit-target); padding-inline: var(--space-1); }
+  .capture-modal__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-half); }
+  .capture-modal__tab { min-inline-size: 0; padding-inline: var(--space-1); overflow-wrap: anywhere; }
 }
 
 :root[data-text-scale="accessibility"] .capture-modal__tabs {

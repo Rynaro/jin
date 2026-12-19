@@ -27,9 +27,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-half);
-  min-block-size: 68px;
+  min-block-size: 72px;
   block-size: auto;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
 }
 .jin-shell > .jin-sidebar .jin-sidebar-toggle {
   position: static;
@@ -56,16 +56,18 @@
   align-items: center;
   gap: var(--space-1);
   inline-size: 100%;
-  min-block-size: 38px;
+  min-block-size: var(--coarse-hit-target);
   padding: var(--space-1) var(--space-2);
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--separator));
-  border-radius: var(--radius-md);
-  background: var(--workspace-canvas);
-  color: var(--accent-text);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--capture-vermilion);
+  box-shadow: var(--seal-shadow);
+  color: var(--capture-on-vermilion);
   font: 600 var(--text-subheadline-size)/var(--text-subheadline-line) var(--font-text);
   cursor: pointer;
+  transition: var(--navigation-feedback-transition);
 }
-.jin-capture-btn:hover { background: var(--workspace-row-selected); }
+.jin-capture-btn:hover { background: var(--capture-vermilion-hover); color: var(--capture-on-vermilion); }
 .jin-capture-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .jin-capture-btn svg { inline-size: 18px; block-size: 18px; flex: none; }
 .jin-review-captures-btn { display:flex; align-items:center; gap:var(--space-1); inline-size:100%; min-block-size:38px; margin-block-start:var(--space-half); padding:var(--space-1) var(--space-2); border:0; border-radius:var(--radius-md); background:transparent; color:var(--label-secondary); font:500 var(--text-subheadline-size)/var(--text-subheadline-line) var(--font-text); cursor:pointer; }
@@ -74,10 +76,11 @@
 .jin-review-captures-btn .jin-nav-badge { margin-inline-start:auto; }
 .jin-review-captures-btn .jin-nav-badge { position:static; min-inline-size:0; padding:0; background:transparent; color:var(--label-secondary); font:500 var(--text-footnote-size)/var(--text-footnote-line) var(--font-text); }
 .jin-review-count { margin-inline-start:auto; color:var(--label-secondary); font:500 var(--text-footnote-size)/var(--text-footnote-line) var(--font-text); }
-.jin-sidebar.is-collapsed .jin-review-count:not([hidden]) { inline-size:.5rem; block-size:.5rem; border-radius:50%; background:var(--accent); color:transparent; overflow:hidden; }
-.jin-app-name { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-primary); font: 650 var(--text-title2-size)/var(--text-title2-line) var(--font-text); letter-spacing: -.04em; }
-.jin-brand-mark { inline-size: 28px; block-size: 22px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
-.jin-app-name__seal { inline-size: 7px; block-size: 7px; border-radius: 2px; background: var(--seal); }
+.jin-shell:is([data-nav-presentation='desktop'][data-nav-visible='false'], [data-adaptive-nav='medium'][data-nav-visible='false']) .jin-review-captures-btn { position: relative; }
+.jin-shell:is([data-nav-presentation='desktop'][data-nav-visible='false'], [data-adaptive-nav='medium'][data-nav-visible='false']) .jin-review-count:not([hidden]) { position:absolute; inset-block-start:4px; inset-inline-end:4px; inline-size:.5rem; block-size:.5rem; margin:0; border-radius:50%; background:var(--accent); color:transparent; overflow:hidden; }
+.jin-app-name { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-primary); font: 700 var(--text-title2-size)/var(--text-title2-line) var(--font-text); letter-spacing: -.04em; }
+.jin-brand-mark { inline-size: 30px; block-size: 30px; border-radius: var(--radius-sm); object-fit: cover; }
+.jin-app-name__seal { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--capture-vermilion); }
 .jin-sidebar-toggle { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--label-secondary); cursor: pointer; }
 .jin-sidebar-toggle:hover { background: var(--workspace-row-hover); color: var(--label); }
 .jin-sidebar-toggle svg { inline-size: 18px; block-size: 18px; }
@@ -93,34 +96,43 @@
 }
 .jin-shell > .jin-sidebar .jin-nav-list { gap: 2px; }
 .jin-shell > .jin-sidebar .jin-navigation-row { min-block-size: 40px; }
-/* Utilities belong to the header so the rail has one continuous surface. */
+.jin-navigation-label {
+  margin: var(--space-2) var(--space-1) var(--space-1);
+  color: var(--label-tertiary);
+  font: 700 var(--text-caption2-size)/var(--text-caption2-line) var(--font-text);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
 .jin-sidebar-utilities {
-  flex: 0 0 auto;
-  margin-inline-start: auto;
+  position: absolute;
+  inset-inline: var(--space-2);
+  inset-block-end: var(--space-2);
   padding: 0;
   background: transparent;
 }
 .jin-sidebar-utilities > .jin-navigation-list {
-  flex-direction: row;
-  inline-size: auto;
-  gap: 0;
+  flex-direction: column;
+  gap: var(--space-half);
 }
 .jin-sidebar-utility {
   position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
   box-sizing: border-box;
-  inline-size: 32px;
-  min-inline-size: 32px;
-  block-size: 36px;
-  padding: 0;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  padding-inline: var(--space-1);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--label-secondary);
   text-decoration: none;
+  transition: var(--navigation-feedback-transition);
 }
+.jin-sidebar-utility__label { font: 500 var(--text-subheadline-size)/var(--text-subheadline-line) var(--font-text); }
 .jin-sidebar-utility:hover {
   background: var(--workspace-row-hover);
   color: var(--label);
@@ -140,10 +152,14 @@
   min-inline-size: 17px;
   max-inline-size: 17px;
 }
+
+.jin-mobile-tabbar,
+.jin-mobile-brand-mark,
+.jin-mobile-brand-name { display: none; }
 .jin-sidebar-utility > .jin-nav-badge {
   position: absolute;
   inset-block-start: 0;
-  inset-inline-end: -1px;
+  inset-inline-end: 0;
   min-inline-size: 16px;
   margin: 0;
   padding-inline: 3px;
@@ -240,16 +256,40 @@
   min-block-size: auto;
   padding: var(--space-1) 0;
 }
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-app-name { display: none; }
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-app-name { display: inline-flex; }
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-app-name__label,
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-app-name__seal { display: none; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-utilities {
+  position: static;
+  inset: auto;
   display: block;
   margin-block-start: auto;
   margin-inline: 0;
-  padding-block: var(--space-1);
+  padding: var(--space-1) 0;
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-utilities > .jin-navigation-list {
+  display: flex;
   flex-direction: column;
   align-items: center;
+}
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-utility {
+  justify-content: center;
+  inline-size: 40px;
+  min-inline-size: 40px;
+  min-block-size: 40px;
+  padding: 0;
+}
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-navigation-label { display: none; }
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-utility__label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-actions {
   display: flex;
@@ -270,12 +310,15 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: var(--label-secondary);
+  box-shadow: none;
 }
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-capture-btn { background: var(--capture-vermilion); color: var(--capture-on-vermilion); }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-capture-btn > span,
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-capture-btn > kbd,
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-find-trigger > span,
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-find-trigger > kbd,
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-review-captures-btn > span,
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-review-captures-btn > span:not(.jin-review-count):not(.sr-only),
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-capture-status { display: none; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-nav {
   flex: 0 0 auto;
@@ -294,6 +337,19 @@
   padding-inline: 0;
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] > .jin-sidebar .jin-nav .jin-navigation-row__label { display: none; }
+
+/* At medium window widths this is the intentional direct-destination rail,
+ * rather than a collapsed desktop sidebar. The same semantic controls remain
+ * available to keyboard and assistive-technology users. */
+.jin-shell[data-adaptive-nav='medium'] > .jin-sidebar .jin-sidebar-toggle { display: none; }
+.jin-shell[data-adaptive-nav='medium'][data-nav-visible='false'] > .jin-sidebar .jin-capture-btn,
+.jin-shell[data-adaptive-nav='medium'][data-nav-visible='false'] > .jin-sidebar .jin-find-trigger,
+.jin-shell[data-adaptive-nav='medium'][data-nav-visible='false'] > .jin-sidebar .jin-review-captures-btn,
+.jin-shell[data-adaptive-nav='medium'][data-nav-visible='false'] > .jin-sidebar .jin-nav .jin-navigation-row {
+  inline-size: var(--coarse-hit-target);
+  min-inline-size: var(--coarse-hit-target);
+  min-block-size: var(--coarse-hit-target);
+}
 .jin-page-context-trigger { display: none; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger:not([hidden]) {
   display: inline-flex;
@@ -339,12 +395,73 @@
 .jin-shell[data-nav-presentation='drawer'][data-nav-visible='false'] .jin-content-navigation { display: flex; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-navigation-reveal { display: none; }
 .jin-content-navigation { display: none; flex: 0 0 auto; min-block-size: 44px; align-items: center; gap: var(--space-half); padding-inline: var(--space-1); border-block-end: 1px solid var(--separator); }
-.jin-navigation-reveal { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 36px; padding-inline: var(--space-1); border-radius: var(--radius-sm); color: var(--label); background: transparent; font: 500 var(--text-footnote-size)/1 var(--font-text); }
+.jin-navigation-reveal { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 36px; padding-inline: var(--space-1); border-radius: var(--radius-sm); color: var(--label); background: transparent; font: 500 var(--text-footnote-size)/1 var(--font-text); transition: var(--navigation-feedback-transition); }
 .jin-navigation-reveal:hover { background: var(--workspace-row-hover); }
 .jin-navigation-reveal:focus-visible,
-.jin-page-context-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.jin-page-context-trigger:focus-visible,
+.jin-compact-utility:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .jin-navigation-reveal svg,
-.jin-page-context-trigger svg { inline-size: 16px; block-size: 16px; }
+.jin-page-context-trigger svg,
+.jin-compact-utility svg { inline-size: 16px; block-size: 16px; }
+.jin-content-navigation__utilities { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: auto; }
+.jin-compact-utility { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-half); min-inline-size: 36px; min-block-size: 36px; padding-inline: var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--label-secondary); font: 500 var(--text-footnote-size)/1 var(--font-text); cursor: pointer; transition: var(--navigation-feedback-transition); }
+.jin-compact-utility:hover { background: var(--workspace-row-hover); color: var(--label); }
+
+@media (min-width: 760px) and (max-width: 959px) {
+  .jin-shell[data-adaptive-nav='medium'] .jin-sidebar-header { min-block-size: 68px; }
+  .jin-shell[data-adaptive-nav='medium'] .jin-sidebar-actions { padding-inline: var(--space-1); }
+  .jin-shell[data-adaptive-nav='medium'] > .jin-sidebar .jin-nav { padding-inline: 0; }
+  .jin-shell[data-adaptive-nav='medium'] .jin-capture-btn { border-radius: var(--radius-md); }
+  .jin-shell[data-adaptive-nav='medium'] .jin-sidebar-utilities {
+    position: static;
+    inset: auto;
+    display: block;
+    margin-block-start: auto;
+    padding: var(--space-1) 0 var(--space-2);
+  }
+  .jin-shell[data-adaptive-nav='medium'] .jin-sidebar-utilities > .jin-navigation-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .jin-shell[data-adaptive-nav='medium'][data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-utility { justify-content: center; inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px; padding: 0; }
+  .jin-shell[data-adaptive-nav='medium'] .jin-sidebar-utility__label { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .jin-shell[data-adaptive-nav='medium'] .jin-navigation-label { display: none; }
+  .jin-shell[data-adaptive-nav='medium'] .jin-capture-btn > span,
+  .jin-shell[data-adaptive-nav='medium'] .jin-capture-btn > kbd,
+  .jin-shell[data-adaptive-nav='medium'] .jin-find-trigger > span,
+  .jin-shell[data-adaptive-nav='medium'] .jin-find-trigger > kbd,
+  .jin-shell[data-adaptive-nav='medium'] .jin-review-captures-btn > span:not(.jin-review-count):not(.sr-only),
+  .jin-shell[data-adaptive-nav='medium'] .jin-capture-status { display: none; }
+}
+
+@media (max-width: 759px) {
+  .jin-shell { position: relative; }
+  .jin-shell > .jin-sidebar { z-index: 200; }
+  .jin-content-navigation { min-block-size: 56px; padding-inline: var(--space-2); background: var(--workspace-chrome); border-block-end-color: var(--separator); }
+  .jin-navigation-reveal { min-inline-size: 44px; min-block-size: 44px; padding: 0; border-radius: var(--radius-md); }
+  .jin-content-navigation .jin-mobile-brand-mark { display: block; inline-size: 32px; block-size: 32px; border-radius: var(--radius-sm); object-fit: cover; }
+  .jin-content-navigation .jin-mobile-brand-name { display: inline; color: var(--ink-primary); font: 700 var(--text-title3-size)/var(--text-title3-line) var(--font-text); letter-spacing: -.04em; }
+  .jin-content-navigation__utilities { gap: var(--space-half); }
+  .jin-compact-utility { min-inline-size: 44px; min-block-size: 44px; padding: 0; }
+  .jin-compact-utility > span { display: none; }
+  .jin-compact-utility[aria-current='page'] { background: var(--workspace-row-selected); color: var(--accent-text); }
+  .jin-mobile-tabbar { position: fixed; z-index: 80; inset-inline: 0; inset-block-end: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; min-block-size: var(--mobile-nav-reserve); padding: var(--space-half) var(--space-1) max(var(--space-half), env(safe-area-inset-bottom)); border-block-start: 1px solid var(--separator); background: var(--workspace-chrome); box-shadow: 0 -8px 20px color-mix(in srgb, var(--workspace-edge-shadow) 55%, transparent); }
+  .jin-mobile-tabbar__item, .jin-mobile-tabbar__capture { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-inline-size: 0; min-block-size: 48px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--label-secondary); font: 650 var(--text-caption2-size)/var(--text-caption2-line) var(--font-text); text-decoration: none; cursor: pointer; transition: var(--navigation-feedback-transition); }
+  .jin-mobile-tabbar__item svg { inline-size: 19px; block-size: 19px; color: var(--accent-text); }
+  .jin-mobile-tabbar__item:hover, .jin-mobile-tabbar__item[aria-current='page'] { color: var(--accent-text); }
+  .jin-mobile-tabbar__item[aria-current='page'] { background: var(--workspace-row-selected); }
+  .jin-mobile-tabbar__capture { justify-self: center; align-self: center; inline-size: 48px; min-inline-size: 48px; block-size: 48px; min-block-size: 48px; margin-block-start: calc(-1 * var(--space-2)); border-radius: var(--radius-lg); background: var(--capture-vermilion); box-shadow: var(--seal-shadow); color: var(--capture-on-vermilion); }
+  .jin-mobile-tabbar__item:focus-visible, .jin-mobile-tabbar__capture:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .jin-shell[data-nav-presentation='drawer'][data-nav-visible='true'] .jin-mobile-tabbar { z-index: 70; }
+  .jin-content { padding-block-end: var(--mobile-nav-reserve); }
+  .jin-content-body { padding-block-end: var(--workspace-page-padding); }
+}
+
+.jin-shell[data-nav-presentation='drawer'] .jin-content-navigation .jin-mobile-brand-mark { display: block; inline-size: 32px; block-size: 32px; border-radius: var(--radius-sm); object-fit: cover; }
+.jin-shell[data-nav-presentation='drawer'] .jin-content-navigation .jin-mobile-brand-name { display: inline; color: var(--ink-primary); font: 700 var(--text-title3-size)/var(--text-title3-line) var(--font-text); letter-spacing: -.04em; }
+
+:root[data-text-scale='accessibility'] .jin-mobile-tabbar__item > span { display: none; }
 
 .jin-sidebar-backdrop { display: none; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'][data-context-visible='true'] [data-sidebar-context] {
@@ -379,21 +496,24 @@
   flex: none;
   inline-size: min(var(--sidebar-width), calc(100vw - var(--space-2)));
   max-inline-size: calc(100vw - var(--space-2));
+  opacity: 0;
   transform: translateX(-100%);
+  transition: transform var(--workspace-exit-transition), opacity var(--workspace-exit-transition);
   z-index: 100;
 }
 .jin-shell[data-nav-presentation='drawer'][data-nav-visible='false'] > .jin-sidebar {
-  flex-basis: 0;
-  inline-size: 0;
-  border: 0;
-  /* A zero-width fixed rail can otherwise keep painting its overflowing
-   * controls over the workspace after the drawer closes. */
+  /* The fixed drawer keeps its geometry while it translates off-screen. Its
+   * controller has already made it inert; delayed visibility ends painting
+   * only after the exit transition completes. */
   visibility: hidden;
   overflow: hidden;
   pointer-events: none;
+  transition: transform var(--workspace-exit-transition), opacity var(--workspace-exit-transition), visibility 0s var(--ease-linear) var(--duration-fast);
 }
 .jin-shell[data-nav-presentation='drawer'][data-nav-visible='true'] > .jin-sidebar {
+  opacity: 1;
   transform: none;
+  transition: transform var(--workspace-enter-transition), opacity var(--workspace-enter-transition), visibility 0s var(--ease-linear);
   visibility: visible;
   overflow: visible;
   pointer-events: auto;
@@ -406,12 +526,22 @@
   max-inline-size: calc(100vw - var(--space-2));
   z-index: 201;
 }
-.jin-shell[data-nav-presentation='drawer'][data-nav-visible='true'] > .jin-sidebar-backdrop {
+.jin-shell[data-nav-presentation='drawer'] > .jin-sidebar-backdrop {
   display: block;
   position: fixed;
   inset: 0;
   z-index: 190;
   background: color-mix(in srgb, var(--label) 28%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--workspace-exit-transition), visibility 0s var(--ease-linear) var(--duration-fast);
+}
+.jin-shell[data-nav-presentation='drawer'][data-nav-visible='true'] > .jin-sidebar-backdrop {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--workspace-enter-transition), visibility 0s var(--ease-linear);
 }
 .jin-shell[data-nav-presentation='drawer'] .jin-content-navigation { display: flex; }
 .jin-shell[data-nav-presentation='drawer'][data-nav-visible='true'] .jin-content-navigation { display: none; }
@@ -445,7 +575,11 @@
   .jin-shell > .jin-sidebar .jin-sidebar-toggle { margin-inline-start: auto; inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px; }
   .jin-sidebar-utility { inline-size: 44px; min-inline-size: 44px; block-size: 44px; }
   .jin-shell > .jin-sidebar .jin-navigation-row,
-  .jin-navigation-reveal { min-block-size: var(--coarse-hit-target); }
+  .jin-navigation-reveal,
+  .jin-compact-utility {
+    min-inline-size: var(--coarse-hit-target);
+    min-block-size: var(--coarse-hit-target);
+  }
 }
 
 /* Only a real macOS Tauri webview gets titlebar clearance. Native controls stay native. */
@@ -521,7 +655,14 @@
   block-size: 44px;
   padding: 0;
 }
-:root[data-native-macos-overlay='true'] .jin-navigation-reveal > span { display: none; }
+:root[data-native-macos-overlay='true'] .jin-navigation-reveal > span:not(.jin-mobile-brand-name) { display: none; }
+:root[data-native-macos-overlay='true'] .jin-compact-utility > span { display: none; }
+@media (max-width: 26rem) {
+  .jin-shell[data-nav-presentation='drawer'] .jin-navigation-reveal > span:not(.jin-mobile-brand-name),
+  .jin-shell[data-nav-presentation='drawer'] .jin-compact-utility > span { display: none; }
+}
+:root[data-text-scale='accessibility'] .jin-shell[data-nav-presentation='drawer'] .jin-navigation-reveal > span:not(.jin-mobile-brand-name),
+:root[data-text-scale='accessibility'] .jin-shell[data-nav-presentation='drawer'] .jin-compact-utility > span { display: none; }
 .jin-content-navigation__drag { display: none; }
 :root[data-native-macos-overlay='true'] .jin-content-navigation__drag {
   display: block;

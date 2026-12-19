@@ -132,10 +132,7 @@
         <div class="jin-native-drag-region" data-tauri-drag-region aria-hidden="true"></div>
         <div class="jin-sidebar-header">
           <span class="jin-app-name" aria-label="Jin">
-            <svg class="jin-brand-mark" viewBox="0 0 22 16" aria-hidden="true" focusable="false">
-              <path d="M2 8.5c4.2-5.4 9.1-6.5 13.8-2.7-2.6.3-4.7 1.1-6.2 2.5 1.7 1.2 3.8 1.8 6.3 1.8C11.3 14 6.3 13.3 2 8.5Z" />
-              <path d="M15 5.5c2-1.7 3.7-2.3 5-1.8-.3 1.8-1.2 3.3-2.7 4.5 1.4 1 2.3 2.3 2.7 4-1.8.2-3.6-.5-5.2-2" />
-            </svg>
+            <img class="jin-brand-mark" src="/jin-logo.png" width="30" height="30" alt="" aria-hidden="true" />
             <span class="jin-app-name__label">Jin</span>
             <span class="jin-app-name__seal" aria-hidden="true"></span>
           </span>
@@ -153,7 +150,7 @@
                   data-action="click->router#navigateTo"
                 >
                   <i data-lucide="bell" class="jin-navigation-row__icon" aria-hidden="true"></i>
-                  <span class="sr-only">Notifications</span>
+                  <span class="jin-sidebar-utility__label">Notifications</span>
                   <span class="jin-nav-badge" data-notifications-badge hidden aria-hidden="true">0</span>
                   <span class="sr-only" data-notifications-badge-label>0 unread notifications</span>
                 </a>
@@ -163,7 +160,7 @@
                   aria-label="Settings" data-tooltip="Settings" title="Settings" data-section="settings"
                   data-router-target="navItem" data-action="click->router#navigateTo">
                   <i data-lucide="settings" class="jin-navigation-row__icon" aria-hidden="true"></i>
-                  <span class="sr-only">Settings</span>
+                  <span class="jin-sidebar-utility__label">Settings</span>
                 </a>
               </li>
             </ul>
@@ -205,6 +202,7 @@
         </div>
 
         <nav id="jin-nav-routes" class="jin-nav" aria-label="Application sections" data-sidebar-target="routes">
+          <p class="jin-navigation-label">Workspace</p>
           <ul class="jin-nav-list jin-navigation-list" role="list">
             <li role="none">
               <a
@@ -278,6 +276,33 @@
       <div class="jin-sidebar-backdrop" data-sidebar-target="backdrop"
         data-action="click->sidebar#backdropClick" aria-hidden="true"></div>
 
+      <!-- Compact navigation deliberately reuses RouterController targets and
+           CaptureController actions. It is a reachability layer, not a second
+           navigation state, while the focus-managed drawer keeps secondary
+           destinations available. -->
+      <nav class="jin-mobile-tabbar" aria-label="Primary navigation">
+        <a href="#today" class="jin-mobile-tabbar__item tap-target" data-section="today"
+          data-router-target="mobileNavItem" data-action="click->router#navigateTo" aria-label="Today">
+          <i data-lucide="house" aria-hidden="true"></i><span>Today</span>
+        </a>
+        <a href="#tasks" class="jin-mobile-tabbar__item tap-target" data-section="tasks"
+          data-router-target="mobileNavItem" data-action="click->router#navigateTo" aria-label="Tasks">
+          <i data-lucide="check-square" aria-hidden="true"></i><span>Tasks</span>
+        </a>
+        <button type="button" class="jin-mobile-tabbar__capture tap-target" data-action="click->capture#open"
+          aria-label="Quick capture">
+          <i data-lucide="plus" aria-hidden="true"></i><span class="sr-only">Capture</span>
+        </button>
+        <a href="#notes" class="jin-mobile-tabbar__item tap-target" data-section="notes"
+          data-router-target="mobileNavItem" data-action="click->router#navigateTo" aria-label="Notes">
+          <i data-lucide="file-text" aria-hidden="true"></i><span>Notes</span>
+        </a>
+        <a href="#events" class="jin-mobile-tabbar__item tap-target" data-section="events"
+          data-router-target="mobileNavItem" data-action="click->router#navigateTo" aria-label="Calendar">
+          <i data-lucide="calendar-days" aria-hidden="true"></i><span>Calendar</span>
+        </a>
+      </nav>
+
       <!-- ── Main content area ────────────────────────────────────────────── -->
       <main
         id="main-content"
@@ -290,9 +315,21 @@
           <button type="button" class="jin-navigation-reveal tap-target"
             data-sidebar-target="reveal" data-action="click->sidebar#show"
             aria-label="Show navigation" aria-controls="jin-nav-routes">
-            <i data-lucide="panel-left-open" aria-hidden="true"></i>
-            <span>Show navigation</span>
+            <img class="jin-mobile-brand-mark" src="/jin-logo.png" width="32" height="32" alt="" aria-hidden="true" />
+            <span class="jin-mobile-brand-name" aria-hidden="true">Jin</span>
+            <span class="sr-only">Show navigation</span>
           </button>
+          <div class="jin-content-navigation__utilities" aria-label="Quick actions">
+            <button type="button" class="jin-compact-utility tap-target" data-action="click->find#open"
+              aria-label="Find" title="Find">
+              <i data-lucide="search" aria-hidden="true"></i><span>Find</span>
+            </button>
+            <a href="#notifications" class="jin-compact-utility tap-target" data-section="notifications"
+              data-router-target="mobileNavItem" data-action="click->router#navigateTo"
+              aria-label="Notifications" title="Notifications">
+              <i data-lucide="bell" aria-hidden="true"></i><span class="sr-only">Notifications</span>
+            </a>
+          </div>
           <div class="jin-content-navigation__drag" data-tauri-drag-region aria-hidden="true"></div>
         </div>
         <!-- Error banner (ErrorController renders into this) -->
@@ -327,10 +364,10 @@
           data-section-name="today"
         >
           <!-- ── Today workspace bar ─────────────────────────────────────── -->
-          <header class="today-workspace-bar">
+          <header class="today-workspace-bar jin-toolbar-strip">
             <span class="today-workspace-drag" data-tauri-drag-region aria-hidden="true"></span>
             <h1 class="today-workspace-bar__identity">Today</h1>
-            <div class="today-date-nav" role="toolbar" aria-label="Date navigation">
+            <div class="today-date-nav jin-action-group" role="toolbar" aria-label="Date navigation">
               <button
                 type="button"
                 class="today-date-nav__btn tap-target"
@@ -440,60 +477,64 @@
           ></p>
 
           <div class="today-desk">
-            <div class="today-desk__main">
-          <section data-today-target="focusSection" class="today-focus hidden" aria-labelledby="today-focus-heading">
-            <h2 id="today-focus-heading" class="today-section__heading">Focus</h2>
-            <ul data-today-target="focusList" class="today-focus-list" role="list" aria-label="Current and upcoming events"></ul>
-          </section>
+            <div class="today-desk__schedule">
+              <!-- Focus contains only a legitimate non-timed fallback. Timed
+                   focus belongs in the continuous schedule below. -->
+              <section data-today-target="focusSection" class="today-focus hidden" aria-labelledby="today-focus-heading">
+                <h2 id="today-focus-heading" class="today-section__heading">Focus</h2>
+                <ul data-today-target="focusList" class="today-focus-list" role="list" aria-label="Current and upcoming events"></ul>
+              </section>
 
-          <!-- ── All-day bucket ────────────────────────────────────────────── -->
-          <section
-            data-today-target="allDaySection"
-            class="today-section hidden"
-            aria-label="All-day events"
-          >
-            <h3 class="today-section__heading">All Day</h3>
-            <ul
-              data-today-target="allDayList"
-              class="today-event-list today-event-list--all-day"
-              role="list"
-              aria-label="All-day events list"
-            ></ul>
-          </section>
+              <!-- ── All-day bucket ──────────────────────────────────────── -->
+              <section
+                data-today-target="allDaySection"
+                class="today-section hidden"
+                aria-label="All-day events"
+              >
+                <h3 class="today-section__heading">All Day</h3>
+                <ul
+                  data-today-target="allDayList"
+                  class="today-event-list today-event-list--all-day"
+                  role="list"
+                  aria-label="All-day events list"
+                ></ul>
+              </section>
 
-          <!-- ── Timed schedule ────────────────────────────────────────────── -->
-          <section
-            data-today-target="timedSection"
-            class="today-section hidden"
-            aria-label="Scheduled events"
-          >
-            <h3 class="today-section__heading">Schedule</h3>
-            <ul
-              data-today-target="timedList"
-              class="today-event-list"
-              role="list"
-              aria-label="Scheduled events list"
-            ></ul>
-          </section>
+              <!-- ── Timed schedule ──────────────────────────────────────── -->
+              <section
+                data-today-target="timedSection"
+                class="today-section hidden"
+                aria-label="Scheduled events"
+              >
+                <h3 class="today-section__heading">Schedule</h3>
+                <ul
+                  data-today-target="timedList"
+                  class="today-event-list"
+                  role="list"
+                  aria-label="Scheduled events list"
+                ></ul>
+              </section>
 
-          <p data-today-target="scheduleClear" class="today-schedule-clear hidden" role="status">No more scheduled events.</p>
-
-          <section data-today-target="attentionSection" class="today-section hidden" aria-labelledby="today-attention-heading">
-            <h2 id="today-attention-heading" class="today-section__heading">Needs attention</h2>
-            <ul data-today-target="attentionList" class="today-task-list" role="list" aria-label="Tasks needing attention"></ul>
-          </section>
-          <section data-today-target="dueSection" class="today-section hidden" aria-labelledby="today-due-heading">
-            <h2 id="today-due-heading" class="today-section__heading">Due this day</h2>
-            <ul data-today-target="dueList" class="today-task-list" role="list" aria-label="Tasks due on this day"></ul>
-          </section>
-          <section data-today-target="flexibleSection" class="today-section hidden" aria-labelledby="today-flexible-heading">
-            <h2 id="today-flexible-heading" class="today-section__heading">Anytime</h2>
-            <ul data-today-target="flexibleList" class="today-task-list" role="list" aria-label="Flexible tasks"></ul>
-          </section>
+              <p data-today-target="scheduleClear" class="today-schedule-clear hidden" role="status">No more scheduled events.</p>
             </div>
-            <aside data-today-target="contextSection" class="today-context hidden" aria-labelledby="today-context-heading">
-              <h2 id="today-context-heading" class="today-section__heading">Connected work</h2>
-              <ul data-today-target="contextList" class="today-context-list" role="list" aria-label="Tasks and notes connected to today’s events"></ul>
+
+            <aside class="today-desk__tasks" aria-label="Tasks and related work">
+              <section data-today-target="attentionSection" class="today-section hidden" aria-labelledby="today-attention-heading">
+                <h2 id="today-attention-heading" class="today-section__heading">Needs attention</h2>
+                <ul data-today-target="attentionList" class="today-task-list" role="list" aria-label="Tasks needing attention"></ul>
+              </section>
+              <section data-today-target="dueSection" class="today-section hidden" aria-labelledby="today-due-heading">
+                <h2 id="today-due-heading" class="today-section__heading">Due this day</h2>
+                <ul data-today-target="dueList" class="today-task-list" role="list" aria-label="Tasks due on this day"></ul>
+              </section>
+              <section data-today-target="flexibleSection" class="today-section hidden" aria-labelledby="today-flexible-heading">
+                <h2 id="today-flexible-heading" class="today-section__heading">Anytime</h2>
+                <ul data-today-target="flexibleList" class="today-task-list" role="list" aria-label="Flexible tasks"></ul>
+              </section>
+              <section data-today-target="contextSection" class="today-context hidden" aria-labelledby="today-context-heading">
+                <h2 id="today-context-heading" class="today-section__heading">Connected work</h2>
+                <ul data-today-target="contextList" class="today-context-list" role="list" aria-label="Tasks and notes connected to today’s events"></ul>
+              </section>
             </aside>
           </div>
           </div>
@@ -597,7 +638,7 @@
                   </div>
                   <span class="notes-explorer__count" data-notes-target="resultCount" role="status" aria-live="polite">Loading…</span>
                 </div>
-                <div class="notes-explorer__controls">
+                <div class="notes-explorer__controls jin-action-group">
                   <label class="notes-search" for="notes-search-input">
                     <i data-lucide="search" aria-hidden="true"></i>
                     <span class="sr-only">Search notes</span>
@@ -1452,8 +1493,8 @@
                 </div>
               </header>
               <!-- Filter bar — selects are passed through to invoke list_tasks -->
-              <div class="tasks-filter-bar jin-workspace-header__controls" role="group" aria-label="Filter tasks">
-              <button type="button" class="tasks-workspace-new jin-control jin-control--primary" data-action="click->tasks#focusNewTask"><i data-lucide="plus" aria-hidden="true"></i><span>New task</span></button><button type="button" class="jin-control" data-action="click->tasks#manageTags" aria-label="Manage shared tags"><i data-lucide="tag" aria-hidden="true"></i></button>
+              <div class="tasks-filter-bar jin-workspace-header__controls jin-action-group" role="group" aria-label="Filter tasks">
+              <button type="button" class="tasks-workspace-new jin-control jin-control--primary" data-action="click->tasks#focusNewTask"><i data-lucide="plus" aria-hidden="true"></i><span>New task</span></button><button type="button" class="jin-control jin-control--icon" data-action="click->tasks#manageTags" aria-label="Manage shared tags"><i data-lucide="tag" aria-hidden="true"></i></button>
               <button type="button" class="tasks-manage-columns jin-control jin-control--secondary" data-action="click->tasks#manageColumns" hidden>Columns</button>
               <button
                 type="button"
@@ -1728,7 +1769,7 @@
           class="jin-content-body hidden"
           aria-label="Calendar"
           data-controller="calendar-view events"
-          data-action="jin:section-activated->calendar-view#activateSection jin:section-activated->events#activateSection jin:open-detail->events#openDetail jin:events-mutated@window->events#handleMutation jin:events-mutated@window->calendar-view#handleMutation jin:event-edited->calendar-view#handleEventEdited jin:event-context-attached@window->events#contextAttached jin:event-locale-changed@window->events#localeChanged jin:event-locale-changed@window->calendar-view#localeChanged jin:calendar-return->calendar-view#restoreActiveView"
+          data-action="jin:section-activated->calendar-view#activateSection jin:section-activated->events#activateSection jin:open-detail->events#openDetail jin:events-mutated@window->events#handleMutation jin:events-mutated@window->calendar-view#handleMutation jin:event-edited->calendar-view#handleEventEdited jin:event-context-attached@window->events#contextAttached jin:event-context-dismissed@window->events#contextDismissed jin:event-locale-changed@window->events#localeChanged jin:event-locale-changed@window->calendar-view#localeChanged jin:calendar-return->calendar-view#restoreActiveView"
           data-router-target="section"
           data-section-name="events"
         >
@@ -1738,10 +1779,10 @@
               <button type="button" class="jin-navigation-row tap-target" data-calendar-view-target="manageCalendarsLink" data-action="click->calendar-view#openCalendarSettings"><i data-lucide="settings" class="jin-navigation-row__icon" aria-hidden="true"></i><span class="jin-navigation-row__label">Calendar connections</span></button>
             </nav>
           </aside>
-          <div class="calendar-route-toolbar">
+          <div class="calendar-route-toolbar jin-action-group">
             <button
               type="button"
-              class="btn-primary calendar-global-add"
+              class="btn-primary calendar-global-add jin-control jin-control--primary"
               aria-label="Add event"
               data-calendar-view-target="createEventBtn"
               data-action="click->calendar-view#openEventCreate"
@@ -1786,18 +1827,18 @@
           data-router-target="section"
           data-section-name="notifications"
         >
-          <header class="notifications-header">
+          <header class="notifications-header jin-route-header">
             <div>
               <p class="notifications-header__eyebrow">Jin’s notification center</p>
-              <h1 class="notifications-header__title">Notifications</h1>
+              <h1 class="notifications-header__title jin-route-header__title" data-notification-copy="notificationCenter">Notifications</h1>
             </div>
-            <div class="notifications-filters jin-segmented-control" role="group" aria-label="Filter notifications">
-              <button type="button" class="notifications-filter notifications-filter--active jin-segmented-control__item tap-target" aria-pressed="true" data-notifications-target="filter" data-notification-filter="all" data-action="click->notifications#selectFilter">All</button>
-              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="unread" data-action="click->notifications#selectFilter">Unread</button>
-              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="invitations" data-action="click->notifications#selectFilter">Invitations</button>
-              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="reminders" data-action="click->notifications#selectFilter">Reminders</button>
-              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="deferred" data-action="click->notifications#selectFilter">Deferred</button>
-              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="history" data-action="click->notifications#selectFilter">History</button>
+            <div class="notifications-filters jin-segmented-control jin-action-group" role="group" aria-label="Filter notifications" data-notification-filter-group>
+              <button type="button" class="notifications-filter notifications-filter--active jin-segmented-control__item tap-target" aria-pressed="true" data-notifications-target="filter" data-notification-filter="all" data-action="click->notifications#selectFilter" data-notification-copy="notificationAll">All</button>
+              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="unread" data-action="click->notifications#selectFilter" data-notification-copy="notificationUnread">Unread</button>
+              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="invitations" data-action="click->notifications#selectFilter" data-notification-copy="notificationInvitations">Invitations</button>
+              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="reminders" data-action="click->notifications#selectFilter" data-notification-copy="notificationReminders">Reminders</button>
+              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="deferred" data-action="click->notifications#selectFilter" data-notification-copy="notificationDeferred">Deferred</button>
+              <button type="button" class="notifications-filter jin-segmented-control__item tap-target" aria-pressed="false" data-notifications-target="filter" data-notification-filter="history" data-action="click->notifications#selectFilter" data-notification-copy="notificationHistory">History</button>
             </div>
           </header>
 
@@ -1933,7 +1974,7 @@
                 data-settings-pane-key="database-health"
                 hidden
               >
-                <header class="settings-pane__header">
+                <header class="settings-pane__header jin-route-header">
                   <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-database-health-title" class="settings-pane__title">Database health</h2></div>
                   <p class="settings-pane__description">Check local storage and repair supported problems. Nothing is uploaded.</p>
                 </header>
@@ -1986,7 +2027,7 @@
                 data-settings-pane-key="calendars"
                 hidden
               >
-                <header class="settings-pane__header">
+                <header class="settings-pane__header jin-route-header">
                   <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-calendars-title" class="settings-pane__title">Calendar connections</h2></div>
                   <p class="settings-pane__description">Connect calendar accounts and review paused calendar changes.</p>
                 </header>
@@ -2191,7 +2232,7 @@
                 data-settings-pane-key="calendar"
                 hidden
               >
-                <header class="settings-pane__header">
+                <header class="settings-pane__header jin-route-header">
                   <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-calendar-title" class="settings-pane__title" data-calendar-timezones-copy="calendar">Calendar</h2></div>
                   <p class="settings-pane__description" data-calendar-timezones-copy="calendarTimezonesDescription">Choose the clock Jin uses and up to two clocks to compare alongside it.</p>
                 </header>
@@ -2237,7 +2278,7 @@
                 data-settings-pane-key="notifications"
                 hidden
               >
-                <header class="settings-pane__header">
+                <header class="settings-pane__header jin-route-header">
                   <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-notifications-title" class="settings-pane__title">Notifications</h2></div>
                   <p class="settings-pane__description">Manage system permission and verify that reminders can reach you.</p>
                 </header>
@@ -2287,7 +2328,7 @@
                 data-settings-pane-key="data-storage"
                 hidden
               >
-                <header class="settings-pane__header">
+                <header class="settings-pane__header jin-route-header">
                   <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-data-storage-title" class="settings-pane__title">Files &amp; backups</h2></div>
                   <p class="settings-pane__description">Check your workspace and create a verified portable copy when you need one.</p>
                 </header>
@@ -2503,7 +2544,7 @@
                 data-settings-target="settingsPane"
                 data-settings-pane-key="general"
               >
-                <header class="settings-pane__header">
+                <header class="settings-pane__header jin-route-header">
                   <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-general-title" class="settings-pane__title">General</h2></div>
                   <p class="settings-pane__description">Personalize Jin's appearance, language, motion, and readability.</p>
                 </header>
@@ -2517,13 +2558,13 @@
                   <p class="settings-row__description">Choose a look or follow your system.</p>
                 </div>
                 <div
-                  class="appearance-mode-group"
+                  class="appearance-mode-group jin-action-group"
                   role="group"
                   aria-labelledby="appearance-mode-label"
                 >
                   <button
                     type="button"
-                    class="appearance-mode-btn tap-target"
+                    class="appearance-mode-btn jin-control tap-target"
                     role="radio"
                     aria-checked="false"
                     aria-pressed="false"
@@ -2531,12 +2572,13 @@
                     data-settings-target="appearanceLight"
                     data-action="click->appearance#setLight"
                   >
+                    <span class="appearance-mode-preview appearance-mode-preview--light" aria-hidden="true"><span></span><span></span><span></span></span>
                     <i data-lucide="sun" aria-hidden="true"></i>
                     Light
                   </button>
                   <button
                     type="button"
-                    class="appearance-mode-btn tap-target"
+                    class="appearance-mode-btn jin-control tap-target"
                     role="radio"
                     aria-checked="false"
                     aria-pressed="false"
@@ -2544,12 +2586,13 @@
                     data-settings-target="appearanceDark"
                     data-action="click->appearance#setDark"
                   >
+                    <span class="appearance-mode-preview appearance-mode-preview--dark" aria-hidden="true"><span></span><span></span><span></span></span>
                     <i data-lucide="moon" aria-hidden="true"></i>
                     Dark
                   </button>
                   <button
                     type="button"
-                    class="appearance-mode-btn tap-target"
+                    class="appearance-mode-btn jin-control tap-target"
                     role="radio"
                     aria-checked="true"
                     aria-pressed="true"
@@ -2557,6 +2600,7 @@
                     data-settings-target="appearanceAuto"
                     data-action="click->appearance#setAuto"
                   >
+                    <span class="appearance-mode-preview appearance-mode-preview--auto" aria-hidden="true"><span></span><span></span><span></span></span>
                     <i data-lucide="monitor" aria-hidden="true"></i>
                     Auto
                   </button>
@@ -2731,6 +2775,8 @@
                 <i data-lucide="list" aria-hidden="true"></i>
                 <span>Overlaps schedule</span>
               </span>
+
+              <span class="today-event-row__focus-status hidden" aria-label=""></span>
 
               <!--
                 Source badge: text label (primary) + icon (supplementary).

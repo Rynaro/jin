@@ -30,10 +30,11 @@ import { consultNavigationGuard } from '../lib/ui/navigation_guard';
 
 export default class RouterController extends Controller {
   // ── Targets ───────────────────────────────────────────────────────────────
-  static targets = ['section', 'navItem'];
+  static targets = ['section', 'navItem', 'mobileNavItem'];
 
   declare sectionTargets: HTMLElement[];
   declare navItemTargets: HTMLElement[];
+  declare mobileNavItemTargets: HTMLElement[];
 
   // ── State ─────────────────────────────────────────────────────────────────
   private state: RouterState = createInitialState();
@@ -46,7 +47,7 @@ export default class RouterController extends Controller {
   connect(): void {
     this.state = createInitialStateFromHash(window.location.hash);
     if (this.state.section !== 'today') this.activateSection(this.state.section);
-    else this.publishCommittedSection('today');
+    else this.commitActivation('today');
   }
 
   // ── Sidebar navigation ────────────────────────────────────────────────────
@@ -128,7 +129,7 @@ export default class RouterController extends Controller {
     this.state = navigate(kind, detailId);
 
     const sectionsMap = this.buildSectionsMap();
-    applyRouterState(this.state, sectionsMap, this.navItemTargets);
+    applyRouterState(this.state, sectionsMap, [...this.navItemTargets, ...this.mobileNavItemTargets]);
     this.publishCommittedSection(kind);
 
     const targetSection = sectionsMap.get(kind);

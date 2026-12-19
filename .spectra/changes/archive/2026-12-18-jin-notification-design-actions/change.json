@@ -1,0 +1,35 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-notification-design-actions",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "An invitation",
+      "when": "Opening detail",
+      "then": "Jin SHALL show localized times and response state.",
+      "verify_method": "Fixture checks"
+    },
+    {
+      "id": "AC-2",
+      "given": "Available actions",
+      "when": "Using keyboard or pointer",
+      "then": "Jin SHALL preserve RSVP and notification actions.",
+      "verify_method": "Tests"
+    },
+    {
+      "id": "AC-3",
+      "given": "Compact width",
+      "when": "Opening notifications",
+      "then": "Jin SHALL keep controls legible and in bounds.",
+      "verify_method": "Browser checks"
+    }
+  ],
+  "spec_ref": "spec.yaml",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-notification-design-actions",
+  "has_code": true
+}

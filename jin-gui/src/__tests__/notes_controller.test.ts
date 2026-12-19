@@ -601,6 +601,41 @@ describe('renderNotesList — navigation (reachability gate)', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('renderNoteDetail — title and meta', () => {
+  it('groups note operations in one labelled menu and returns focus on Escape', () => {
+    const actions = document.createElement('div');
+    el.detailActions = actions;
+    el.detailPanel.append(actions);
+    const onAttach = vi.fn();
+    const onHistory = vi.fn();
+    const handle = renderNoteDetail(el, templates, makeNote({ title: 'Working note' }), noopNavigate, onAttach, undefined, undefined, undefined, undefined, undefined, onHistory);
+    const menu = actions.querySelector<HTMLDetailsElement>('.notes-detail__action-menu')!;
+    const trigger = actions.querySelector<HTMLElement>('[aria-label="Note actions"]')!;
+    expect(menu).not.toBeNull();
+    expect(actions.querySelector('[role="group"][aria-label="Organize"]')).not.toBeNull();
+    expect(actions.querySelector('[aria-label="Attach “Working note” to an event"]')).not.toBeNull();
+    expect(actions.querySelector('[aria-label="Review note history"]')).not.toBeNull();
+    menu.open = true;
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    const tags = actions.querySelector<HTMLButtonElement>('[data-tooltip="Manage tags"]')!;
+    menu.open = true;
+    tags.click();
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(document.querySelector('.note-detail__tag-input'));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(menu.open).toBe(true);
+    expect(document.activeElement).toBe(tags);
+    actions.querySelector<HTMLButtonElement>('[aria-label="Attach “Working note” to an event"]')!.click();
+    expect(document.activeElement).toBe(trigger);
+    actions.querySelector<HTMLButtonElement>('[aria-label="Review note history"]')!.click();
+    expect(document.activeElement).toBe(trigger);
+    expect(onAttach).toHaveBeenCalledWith('note-001', '');
+    expect(onHistory).toHaveBeenCalledWith('note-001');
+    handle.destroy();
+    delete el.detailActions;
+  });
+
   it('keeps one live formatting toolbar in document chrome across note switches', () => {
     const slot = document.createElement('div');
     slot.className = 'notes-detail-pane__formatting';

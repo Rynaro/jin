@@ -1,0 +1,16 @@
+change: jin-event-details-and-tools
+decision: calm responsive event detail presentation with a localized Jin tools menu
+scope:
+  - jin-gui/src/lib/events/render.ts
+  - jin-gui/src/lib/events/tools_menu.ts
+  - jin-gui/src/styles/events.css
+  - jin-gui/src/lib/events/locale.ts
+  - jin-gui/src/__tests__/events_controller.test.ts
+acceptance:
+  - Event summary and meeting action retain source and temporal truth.
+  - Participants match preview identity and RSVP semantics without nested scrolling.
+  - Existing note and related-resource actions remain available via Jin tools.
+  - Compact and expanded detail layouts remain readable and keyboard accessible.
+verification:
+  - focused event controller and tools-menu tests
+  - typecheck and CSS lint

@@ -1,0 +1,42 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-workspace-production-smoke",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "event-tools",
+      "given": "An event is opened from search",
+      "when": "The user opens Jin tools and creates a meeting note",
+      "then": "The note opens and its selected text can become a task",
+      "verify_method": "pnpm --dir jin-gui test:production-due"
+    },
+    {
+      "id": "notes-focus",
+      "given": "The Notes editor opens a link dialog or action menu",
+      "when": "The user cancels or returns from an action",
+      "then": "Focus returns to the corresponding visible trigger",
+      "verify_method": "pnpm --dir jin-gui test:notes-writing-surface"
+    },
+    {
+      "id": "calendar-accessibility-day-pointer",
+      "given": "The Day calendar is viewed at 390px with 310% accessibility text",
+      "when": "A timeline event is brought into view and selected by pointer",
+      "then": "The header does not overlap its controls or intercept the event click",
+      "verify_method": "pnpm --dir jin-gui test:production-due"
+    },
+    {
+      "id": "notifications-accessibility-recovery-width",
+      "given": "Notification recovery detail is open at 320px with 310% accessibility text",
+      "when": "The recovery controls and Back action are presented",
+      "then": "The detail pane has no horizontal overflow and every control remains reachable",
+      "verify_method": "pnpm --dir jin-gui test:production-due"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-workspace-production-smoke",
+  "has_code": true
+}

@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify notification layouts and actions.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted notification responses, focus, safe link handling and scoped picker localization.",
+      "2590 GUI tests, CSS lint, visual self-test and fixture checks at 320-1440px with light/dark, pt-BR/en-US, 160% text and keyboard."
+    ],
+    "verdict": "ACCEPT"
+  }
+}
