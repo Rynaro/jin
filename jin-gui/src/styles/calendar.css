@@ -2758,6 +2758,70 @@ button.task-due-chip {
 }
 
 
+/* At the accessibility scale a localized Day identity can be taller than the
+ * compact add control. Keep each header responsibility in its own in-flow row
+ * instead of letting an auto grid track cover the date or time-zone clock. */
+@media (max-width: 700px) {
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-month-leading {
+    grid-column: 1;
+    grid-row: 1;
+    inline-size: 100%;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-global-add {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-view-controls {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: stretch;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-month-nav {
+    grid-column: 1;
+    grid-row: 4;
+    justify-self: start;
+  }
+  :root[data-text-scale='accessibility'] .calendar-timezones__entry {
+    min-inline-size: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  /* At extreme text sizes the header may legitimately be taller than the
+   * viewport. Make Events the one vertical document scroller so the header
+   * can travel away and the chronological field remains reachable. */
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-day-view--timeline:not(.hidden)) {
+    overflow-y: auto;
+  }
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-day-view--timeline:not(.hidden)) .calendar-workspace,
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-day-view--timeline:not(.hidden)) .calendar-field,
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline,
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-day-panel,
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline [data-calendar-view-target='dayViewContent'],
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-timegrid {
+    flex: 0 0 auto;
+    block-size: auto;
+    min-block-size: 0;
+  }
+  :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-timegrid__scroller {
+    display: block;
+    block-size: auto;
+    max-block-size: none;
+    overflow: visible;
+  }
+}
+
+/* The Day field has two sticky bands. Large text increases their intrinsic
+ * height, so give a scrolled event enough leading space to remain tappable
+ * below both bands rather than under the sticky header. */
+:root[data-text-scale='accessibility'] .calendar-timegrid--day .calendar-timegrid__event {
+  scroll-margin-block-start: 12rem;
+}
+
 /* S6 — capability-gated move body + end-resize handle + reshape ghost */
 .calendar-timegrid__event--temporal {
   cursor: grab;

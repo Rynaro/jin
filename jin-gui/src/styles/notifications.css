@@ -797,6 +797,38 @@
   .notifications-detail__heading { grid-template-columns: minmax(0, 1fr); }
   .notifications-source-actions { grid-column: 1; grid-row: auto; justify-self: start; }
 
+  /* Large text keeps recovery actions fully readable: action labels occupy a
+   * bounded full row rather than forcing their intrinsic width through the
+   * detail pane. */
+  :root[data-text-scale='accessibility'] .notifications-detail__heading > .notifications-source-actions,
+  :root[data-text-scale='accessibility'] .notification-action-surfaces,
+  :root[data-text-scale='accessibility'] .notification-action-surfaces :is(.notification-rsvp, .notification-action-set, .notification-rsvp__choices, .notification-action-set__row, .notification-snooze-menu) {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root[data-text-scale='accessibility'] .notifications-source-action,
+  :root[data-text-scale='accessibility'] .notification-action-surfaces .notification-action {
+    box-sizing: border-box;
+    justify-content: flex-start;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :root[data-text-scale='accessibility'] .notification-action-surfaces :is(.notification-rsvp__choices, .notification-action-set__row) {
+    display: grid;
+  }
+  :root[data-text-scale='accessibility'] .notification-action-surfaces :is(.notification-action-set__heading, .notification-rsvp__state, .invitation-response__scope) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
   .notifications-time-summary {
     padding-inline: var(--space-2);
   }

@@ -1957,6 +1957,20 @@ describe('notes rich block previews — mounted EditorView regressions', () => {
     expect(document.body.contains(dialog)).toBe(false);
   });
 
+  it('returns Cancel focus from the link composer to its toolbar trigger', async () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '', onSave: async () => {} });
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Insert link"]')!;
+    const dialog = document.querySelector<HTMLDialogElement>('.notes-link-composer')!;
+    dialog.showModal = vi.fn(() => { dialog.open = true; });
+    dialog.close = vi.fn(() => { dialog.open = false; dialog.dispatchEvent(new Event('close')); });
+
+    trigger.click();
+    dialog.querySelector<HTMLButtonElement>('.btn-secondary')!.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+    handle.destroy();
+  });
+
   it('inserts a card at an existing block boundary without redundant blank lines', () => {
     const container = makeContainer();
     const handle = mountEditor(container, { doc: 'before\n\nafter', onSave: async () => {} });

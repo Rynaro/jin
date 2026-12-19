@@ -57,7 +57,15 @@ async function findInstalledHeadlessShell() {
 }
 
 const browser = await chromium.launch({ executablePath: await findInstalledHeadlessShell() });
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const page = await browser.newPage({
+  viewport: { width: 1280, height: 800 },
+  timezoneId: 'America/Sao_Paulo',
+  locale: 'en-US',
+  reducedMotion: 'reduce',
+});
+await page.addInitScript(() => {
+  localStorage.setItem('jin:event-locale', 'en');
+});
 const consoleErrors = [];
 page.on('console', (message) => {
   if (message.type() === 'error') consoleErrors.push(message.text());
@@ -67,7 +75,7 @@ page.on('pageerror', (error) => consoleErrors.push(error.message));
 async function navigateToSection(page, label) {
   await page.waitForFunction(() => {
     const shell = document.querySelector('.jin-shell');
-    const expected = window.innerWidth < 960 || document.documentElement.dataset.textScale === 'accessibility'
+    const expected = window.innerWidth < 760 || document.documentElement.dataset.textScale === 'accessibility'
       ? 'drawer'
       : 'desktop';
     return shell?.dataset.navPresentation === expected;
@@ -77,19 +85,22 @@ async function navigateToSection(page, label) {
     : label === 'events'
       ? 'Calendar'
       : label === 'notifications'
-      ? /^Notifications/
-      : label[0].toUpperCase() + label.slice(1);
+        ? /^Notifications/
+        : label[0].toUpperCase() + label.slice(1);
   const destination = page.getByRole('navigation', { name: 'Application navigation', exact: true })
     .getByRole('link', typeof destinationName === 'string'
       ? { name: destinationName, exact: true }
       : { name: destinationName });
 
-  const shell = page.locator('.jin-shell');
-  // At compact widths and accessibility text scale the sidebar is a drawer.
-  // A committed route closes it, so drive the controller's settled state
-  // instead of inferring availability from a transformed or inert element.
-  if (await shell.getAttribute('data-nav-visible') !== 'true') {
+  // The phone drawer closes after route changes; its reveal control is the
+  // real path there. Tablet uses a direct-destination compact rail even
+  // while data-nav-visible is false, so first wait for the control that is
+  // actually actionable rather than treating that dataset as drawer state.
+  if (!(await destination.isVisible())) {
     const reveal = page.getByRole('button', { name: 'Show navigation', exact: true });
+    if (!(await reveal.isVisible())) {
+      throw new Error(`Neither the ${label} navigation destination nor its drawer reveal control was actionable`);
+    }
     await reveal.click();
     await page.waitForFunction(() => document.querySelector('.jin-shell')?.dataset.navVisible === 'true');
   }
@@ -221,7 +232,7 @@ async function assertEventDetailLayout(page, viewport) {
     throw new Error(`Calendar August 20 overflow control did not expose a positive computed count: ${JSON.stringify(moreName)}`);
   }
   await moreEvents.click();
-  const partnerReview = page.locator('.calendar-timegrid__event[data-event-id="e8"]');
+  const partnerReview = page.getByRole('button', { name: /^Partner review,/ });
   await partnerReview.waitFor({ state: 'visible' });
   await partnerReview.click();
   await page.getByRole('button', { name: 'Open full details', exact: true }).click();
@@ -279,25 +290,26 @@ async function assertEventDetailLayout(page, viewport) {
   });
   if (!moreVisible) throw new Error(`Rich event detail More control was not reachable through its pane scroll at ${viewport.width}px`);
   const source = page.locator('.event-detail__source-label');
-  const destination = page.locator('.event-detail__destination');
   const timezone = page.locator('.event-detail__tz');
   if ((await source.textContent())?.includes('Google Calendar · Team Calendar') !== true
-    || (await destination.textContent())?.includes('Work — Team Calendar') !== true
+    || (await source.textContent())?.includes('Work') !== true
     || !(await timezone.isVisible())) {
-    throw new Error(`Event detail lost provider, destination, or timezone meaning at ${viewport.width}px`);
+    throw new Error(`Event detail lost provider, calendar account, or timezone meaning at ${viewport.width}px`);
   }
-  const contextMetrics = await page.locator('.event-detail__context-empty').evaluateAll((sections) => sections.map((section) => {
-    const heading = section.querySelector('.browse-detail__links-heading');
-    const action = section.querySelector('.event-detail__context-search');
-    return {
-      headingClient: heading?.clientWidth ?? 0,
-      headingScroll: heading?.scrollWidth ?? 0,
-      actionClient: action?.clientWidth ?? 0,
-      actionScroll: action?.scrollWidth ?? 0,
-    };
+  const jinTools = page.locator('summary[aria-label="Jin tools"]');
+  await jinTools.click();
+  const toolMenu = page.getByRole('menu', { name: 'Manage private Jin resources', exact: true });
+  const toolLabels = await toolMenu.getByRole('menuitem').allTextContents();
+  const toolGeometry = await toolMenu.evaluate((menu) => ({
+    clientWidth: menu.clientWidth,
+    scrollWidth: menu.scrollWidth,
+    clientHeight: menu.clientHeight,
+    scrollHeight: menu.scrollHeight,
   }));
-  if (contextMetrics.length < 2 || contextMetrics.some((metrics) => metrics.headingClient <= 1 || metrics.headingScroll > metrics.headingClient + 1 || metrics.actionClient <= 1 || metrics.actionScroll > metrics.actionClient + 1)) {
-    throw new Error(`Event detail Prep or Related context collapsed or clipped at ${viewport.width}px: ${JSON.stringify(contextMetrics)}`);
+  if (toolLabels.join('|') !== 'New meeting note|Find prep note|Find related note'
+    || toolGeometry.scrollWidth > toolGeometry.clientWidth + 1
+    || toolGeometry.scrollHeight > toolGeometry.clientHeight + 1) {
+    throw new Error(`Event detail Jin tools menu lost actionable resources or overflowed at ${viewport.width}px: ${JSON.stringify({ toolLabels, toolGeometry })}`);
   }
 
   await edit.click();
@@ -367,6 +379,9 @@ async function assertConnectedWorkflows() {
     locale: 'en-US',
     reducedMotion: 'reduce',
   });
+  await context.addInitScript(() => {
+    localStorage.setItem('jin:event-locale', 'en');
+  });
   const workflow = await context.newPage();
   const errors = [];
   workflow.on('console', message => {
@@ -378,9 +393,16 @@ async function assertConnectedWorkflows() {
     await workflow.goto(`${ORIGIN}/`, { waitUntil: 'networkidle' });
     await workflow.getByRole('button', { name: 'Find in Jin', exact: true }).click();
     const find = workflow.getByRole('dialog', { name: 'Find in Jin', exact: true });
-    await find.getByRole('combobox').fill('Sprint Planning');
-    await find.getByRole('option', { name: /^Sprint Planning Event/ }).click();
-    await workflow.getByRole('button', { name: 'New meeting note', exact: true }).click();
+    const search = find.getByRole('combobox');
+    await search.fill('Sprint Planning');
+    const sprintPlanning = find.getByRole('option', { name: /^Sprint Planning Event/ });
+    await sprintPlanning.waitFor({ state: 'visible' });
+    await sprintPlanning.click();
+    const jinTools = workflow.locator('summary[aria-label="Jin tools"]');
+    await jinTools.waitFor({ state: 'visible' });
+    await jinTools.click();
+    const privateResources = workflow.getByRole('menu', { name: 'Manage private Jin resources', exact: true });
+    await privateResources.getByRole('menuitem', { name: 'New meeting note', exact: true }).click();
 
     const noteTitle = 'Production launch discussion';
     const taskTitle = 'Send the production launch brief';
@@ -394,6 +416,12 @@ async function assertConnectedWorkflows() {
     const title = notes.getByRole('textbox', { name: 'Note title', exact: true });
     await title.waitFor({ state: 'visible' });
     if (await title.inputValue() !== noteTitle) throw new Error('Meeting prep did not open its new note');
+    const noteActions = notes.locator('summary[aria-label="Note actions"]');
+    await noteActions.click();
+    const noteActionPanel = notes.getByRole('group', { name: 'Note actions', exact: true });
+    await noteActionPanel.getByRole('button', { name: /Attach .* to an event/ }).waitFor({ state: 'visible' });
+    await noteActions.press('Escape');
+    await noteActionPanel.waitFor({ state: 'hidden' });
     const editor = await notes.locator('.cm-editor').elementHandle();
     if (!editor) throw new Error('Meeting prep note did not mount its editor');
     await notes.locator('.cm-line').filter({ hasText: taskTitle }).last().click({ clickCount: 3 });
@@ -425,7 +453,7 @@ async function assertConnectedWorkflows() {
     const events = workflow.locator('[data-section-name="events"]');
     await events.getByRole('heading', { name: taskTitle, exact: true }).waitFor({ state: 'visible' });
     const eventTime = await events.locator('.event-detail__time').textContent();
-    if (!/02:15 PM.*03:00 PM/.test(eventTime ?? '')) {
+    if (!/\b2:15 PM\b.*\b3:00 PM\b/.test(eventTime ?? '')) {
       throw new Error(`Scheduling lost the reviewed 45-minute range: ${JSON.stringify(eventTime)}`);
     }
     await events.getByRole('region', { name: 'Originating task', exact: true }).getByRole('button').click();

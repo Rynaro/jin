@@ -500,6 +500,17 @@
     max-inline-size: calc(100vw - 4rem);
   }
   .event-tools-menu__item { min-block-size: var(--coarse-hit-target); }
+  :root[data-text-scale='accessibility'] .event-tools-menu__items {
+    box-sizing: border-box;
+    inline-size: calc(100vw - 64px);
+    max-inline-size: calc(100vw - 64px);
+  }
+  :root[data-text-scale='accessibility'] .event-tools-menu__item {
+    min-inline-size: 0;
+    align-items: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 :root[data-text-scale='accessibility'] .event-companion--modal:has(.event-preview) .event-companion__body { padding: var(--space-2); }
 :root[data-text-scale='accessibility'] .event-preview__header,

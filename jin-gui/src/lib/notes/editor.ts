@@ -1674,6 +1674,20 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   linkForm.append(linkHeading, urlLabel, labelLabel, advanced, hint, error, actions);
   linkDialog.appendChild(linkForm); document.body.appendChild(linkDialog);
   let linkSelection: { from: number; to: number; label: string } | null = null;
+  let linkDialogTrigger: HTMLElement | null = null;
+  linkDialog.addEventListener('close', () => {
+    const trigger = linkDialogTrigger;
+    linkDialogTrigger = null;
+    // Native dialog close restores its previously active element after the
+    // `close` event. Wait for that work, then return to the trigger only when
+    // focus has not moved again in the meantime.
+    queueMicrotask(() => {
+      const nativeRestoredFocus = document.activeElement;
+      requestAnimationFrame(() => {
+        if (!destroyed && trigger?.isConnected && document.activeElement === nativeRestoredFocus) trigger.focus();
+      });
+    });
+  });
   let linkStyleChanged = false;
   const updateLinkFields = (): void => {
     labelInput.required = false;
@@ -1709,6 +1723,9 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
       inserted = `[${label}](${href})`;
     }
     view.dispatch({ changes: { from, to, insert: inserted }, selection: { anchor: from + inserted.length }, scrollIntoView: true });
+    // A successful insert deliberately returns to the editing position rather
+    // than the toolbar control that opened the composer.
+    linkDialogTrigger = null;
     linkDialog.close(); view.focus();
   });
   const openLinkComposer = (): void => {
@@ -1716,6 +1733,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
     linkSelection = { from: selection.from, to: selection.to, label: view.state.sliceDoc(selection.from, selection.to) };
     formatSelect.value = linkSelection.label ? 'inline' : 'plain'; urlInput.value = ''; labelInput.value = linkSelection.label; error.textContent = ''; updateLinkFields();
     linkStyleChanged = false;
+    linkDialogTrigger = linkFmtBtn;
     linkDialog.showModal(); urlInput.focus();
   };
 

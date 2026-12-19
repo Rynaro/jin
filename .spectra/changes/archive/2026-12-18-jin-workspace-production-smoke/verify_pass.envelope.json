@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Check updated meeting-note tools, production workflows, large-text Calendar and Notifications, and Note action focus.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted workflow assertions, adaptive layout and focus handling.",
+      "Production task, editor, and design-guide smokes passed alongside regression coverage."
+    ],
+    "verdict": "ACCEPT"
+  }
+}
