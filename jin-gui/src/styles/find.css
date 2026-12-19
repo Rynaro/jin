@@ -42,8 +42,12 @@
 .jin-find .action-dialog__footer { flex-wrap: wrap; }
 :root[data-text-scale='accessibility'] .jin-find-trigger kbd { display: none; }
 :root[data-text-scale='accessibility'] .jin-find__results { max-block-size: none; overflow: visible; }
+:root[data-text-scale='accessibility'] .jin-find__filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); inline-size: 100%; }
+:root[data-text-scale='accessibility'] .jin-find__filters .jin-segmented-control__item { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .jin-find .action-dialog__header, .jin-find .action-dialog__body, .jin-find .action-dialog__footer { padding: var(--space-2); }
+  .jin-find__filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+  .jin-find__filters button { min-inline-size: 0; }
 }
 @media (forced-colors: active) {
   .jin-find__result[aria-selected='true'] { outline: 2px solid Highlight; outline-offset: -2px; }

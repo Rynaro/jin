@@ -211,7 +211,19 @@ describe('RouterController Stimulus wiring — integration', () => {
     expect((visibleSections[0] as HTMLElement).dataset.sectionName).toBe('notes');
   });
 
-  it('only one nav item is active after any nav click', () => {
+  it('keeps the footer Notifications destination reachable after Calendar', () => {
+    const calendar = document.querySelector<HTMLElement>('.jin-sidebar [data-section="events"]')!;
+    const notifications = document.querySelector<HTMLElement>('.jin-sidebar [data-section="notifications"]')!;
+
+    calendar.click();
+    expect(document.querySelector<HTMLElement>('[data-section-name="events"]')?.classList.contains('hidden')).toBe(false);
+    notifications.click();
+
+    expect(document.querySelector<HTMLElement>('[data-section-name="notifications"]')?.classList.contains('hidden')).toBe(false);
+    expect(notifications.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('keeps the matching item active in each navigation surface after any nav click', () => {
     const notesNav = document.querySelector('a[data-section="notes"]') as HTMLElement;
     notesNav.click();
 
@@ -219,7 +231,9 @@ describe('RouterController Stimulus wiring — integration', () => {
     const activeItems = Array.from(allNavItems).filter((el) =>
       el.classList.contains('jin-nav-item--active')
     );
-    expect(activeItems).toHaveLength(1);
-    expect((activeItems[0] as HTMLElement).dataset.section).toBe('notes');
+    expect(activeItems).toHaveLength(2);
+    expect(activeItems.map((item) => (item as HTMLElement).dataset.section)).toEqual(['notes', 'notes']);
+    expect(activeItems.filter((item) => item.closest('.jin-sidebar'))).toHaveLength(1);
+    expect(activeItems.filter((item) => item.closest('.jin-mobile-tabbar'))).toHaveLength(1);
   });
 });

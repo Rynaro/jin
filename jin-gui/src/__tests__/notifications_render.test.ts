@@ -35,6 +35,30 @@ describe('Notification Center rendering', () => {
     expect(container.querySelector('[aria-label="Invitation response"]')).not.toBeNull();
   });
 
+  it('opens a URL location through Jin’s safe external-link confirmation while keeping ordinary locations as text', () => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) { this.setAttribute('open', ''); },
+    });
+    renderNotificationDetail(container, invitationFixture({ location: 'https://zoom.us/j/97236669750' }));
+    const link = container.querySelector<HTMLButtonElement>('.notifications-location-link')!;
+    expect(link.tagName).toBe('BUTTON');
+    expect(link.hasAttribute('href')).toBe(false);
+    expect(link.draggable).toBe(false);
+    expect(link.textContent).toBe('zoom.us');
+    expect(link.getAttribute('aria-label')).toContain('https://zoom.us/j/97236669750');
+    expect(link.querySelector('[data-lucide="link"]')?.getAttribute('aria-hidden')).toBe('true');
+    link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    link.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    expect(document.querySelector('.notes-external-dialog')).toBeNull();
+    link.click();
+    expect(document.querySelector<HTMLDialogElement>('.notes-external-dialog')?.open).toBe(true);
+
+    renderNotificationDetail(container, invitationFixture({ location: 'Room 4 · PIN 938006320' }));
+    expect(container.querySelector('.notifications-location-link')).toBeNull();
+    expect(container.querySelector('.notifications-metadata')?.textContent).toContain('Room 4 · PIN 938006320');
+  });
+
   it('renders an all-day calendar date without negative-offset UTC drift in list and detail', () => {
     const allDay = invitationFixture({
       start: '2026-01-15',
@@ -72,14 +96,25 @@ describe('Notification Center rendering', () => {
     });
 
     const metadata = container.querySelector<HTMLElement>('.notifications-metadata')!;
-    expect(metadata.textContent).toContain('Your time');
+    expect(container.querySelector('.notifications-time-summary')?.textContent).toContain('Your time');
     expect(metadata.textContent).toContain('Event time');
-    expect(metadata.textContent).toContain('Europe/London');
+    expect(metadata.textContent).toContain('London');
     expect(metadata.textContent).not.toContain('When');
-    const yourTime = Array.from(metadata.querySelectorAll('dt'))
-      .find(label => label.textContent?.includes('Your time'));
-    expect(yourTime?.nextElementSibling?.getAttribute('aria-label')).toContain('America/Sao_Paulo');
+    expect(container.querySelector('.notifications-time-summary__value')?.getAttribute('aria-label')).toContain('America/Sao_Paulo');
     expect(container.querySelector('[aria-label="Invitation response"]')).not.toBeNull();
+  });
+
+  it('keeps invitation metadata semantic while giving source, clock, and meeting rows a readable identity', () => {
+    renderNotificationDetail(container, invitationFixture({ location: 'https://zoom.us/j/97236669750' }), {
+      timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: ['America/Edmonton'] },
+    });
+
+    const metadata = container.querySelector<HTMLDListElement>('.notification-invitation-overview .notifications-metadata')!;
+    expect(metadata.querySelectorAll('dt')).toHaveLength(metadata.querySelectorAll('dd').length);
+    expect(metadata.querySelector('[data-lucide="user-round"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(metadata.querySelector('[data-lucide="calendar"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(metadata.querySelector('[data-lucide="clock-3"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(metadata.querySelector('.notifications-metadata__value--invitation[data-tone="time"]')?.getAttribute('aria-label')).toContain('America/Edmonton');
   });
 
   it('does not create comparison clocks from legacy offsetless or all-day values', () => {
@@ -92,7 +127,7 @@ describe('Notification Center rendering', () => {
       invitationFixture({ all_day: true, start: '2026-11-01', end: '2026-11-02', start_utc: undefined, end_utc: undefined }),
     ]) {
       renderNotificationDetail(container, invitation, { timezones: zones });
-      expect(container.querySelector('.notifications-metadata')?.textContent).toContain('When');
+      expect(container.querySelector('.notifications-time-summary')?.textContent).toContain('When');
     }
   });
 
@@ -102,7 +137,7 @@ describe('Notification Center rendering', () => {
       start_utc: undefined, end_utc: undefined, timezone: null,
     }), { timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] } });
     const metadata = container.querySelector<HTMLElement>('.notifications-metadata')!;
-    expect(metadata.textContent).toContain('Your time');
+    expect(container.querySelector('.notifications-time-summary')?.textContent).toContain('Your time');
     expect(metadata.textContent).toContain('Original time zone unavailable');
     expect(metadata.textContent).not.toContain('When');
   });
@@ -112,8 +147,16 @@ describe('Notification Center rendering', () => {
     renderNotificationDetail(container, invitationFixture({ timezone: 'America/Denver' }), {
       timezones: { display_tz: 'America/Sao_Paulo', comparison_tzs: [] },
     });
-    expect(container.querySelector('.notifications-metadata')?.textContent).toContain('Seu horário');
+    expect(container.querySelector('.notifications-time-summary')?.textContent).toContain('Seu horário');
     expect(container.querySelector('.notifications-metadata')?.textContent).toContain('Horário do evento');
+  });
+
+  it('localizes the notification language and uses pt-BR dates for reminders', () => {
+    localStorage.setItem('jin:event-locale', 'pt-BR');
+    renderNotificationDetail(container, taskReminderFixture());
+    expect(container.textContent).toContain('Lembrete de tarefa');
+    expect(container.textContent).toContain('Agendada');
+    expect(container.querySelector('.notifications-metadata')?.textContent).toMatch(/set\.|setembro/i);
   });
 
   it('localizes an unavailable original zone without treating UTC as provider identity', () => {
@@ -184,6 +227,19 @@ describe('Notification Center rendering', () => {
     expect(rows[0].textContent).not.toContain('Selected');
   });
 
+  it('keeps the compact activity row semantic, icon-led, and readable without relying on color', () => {
+    const item = invitationFixture();
+    renderNotificationList(container, [item]);
+
+    const row = container.querySelector<HTMLElement>('.notifications-row')!;
+    expect(row.querySelector('.notifications-row__icon [data-lucide="calendar-days"]')).not.toBeNull();
+    expect(row.querySelector('.notifications-row__content')).not.toBeNull();
+    expect(row.querySelector('.notifications-row__unread-dot')?.getAttribute('aria-hidden')).toBe('true');
+    expect(row.querySelector('.notifications-row__title')?.textContent).toBe(item.title);
+    expect(row.querySelector('.notifications-row__time')?.textContent).toBeTruthy();
+    expect(row.textContent).toContain('Unread');
+  });
+
   it('summarizes partial errors by safe provider category without diagnostic data', () => {
     const secret = 'google/private-account/private-calendar/private-event/master';
     const summary = notificationSourceErrorSummary([{
@@ -209,7 +265,7 @@ describe('Notification Center rendering', () => {
     });
     renderNotificationDetail(container, pending);
 
-    expect(container.textContent).toContain('Pending sync: Accept');
+    expect(container.textContent).not.toContain('Pending sync: Accept');
     expect(container.textContent).toContain('Response queued: Accepted. Awaiting Google confirmation.');
     expect(container.querySelector('[aria-label="Invitation response"]')?.getAttribute('aria-busy')).toBe('true');
     expect(container.querySelector<HTMLElement>('.invitation-response')?.dataset.responseState).toBe('queued');
@@ -253,7 +309,7 @@ describe('Notification Center rendering', () => {
       provider_response_status: 'needsAction',
     }));
     expect(container.querySelector<HTMLButtonElement>('[data-notification-action="respond-allow"]')?.getAttribute('aria-pressed')).toBe('false');
-    expect(container.textContent).toContain('Current response: Awaiting your response.');
+    expect(container.textContent).toContain('Your response is still needed.');
   });
 
   it('discloses a single recurring-master scope without opening a choice', () => {

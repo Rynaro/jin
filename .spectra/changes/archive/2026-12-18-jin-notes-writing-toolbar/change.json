@@ -1,0 +1,35 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-notes-writing-toolbar",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-1",
+      "given": "An open note",
+      "when": "Toggling navigation or library",
+      "then": "Jin SHALL keep controls arranged and visible in each layout.",
+      "verify_method": "Browser fixtures"
+    },
+    {
+      "id": "AC-2",
+      "given": "Writing and reading modes",
+      "when": "Using the toolbar",
+      "then": "Jin SHALL preserve selection, keyboard navigation and direct Read or Edit.",
+      "verify_method": "GUI tests"
+    },
+    {
+      "id": "AC-3",
+      "given": "A note",
+      "when": "Using note actions",
+      "then": "Jin SHALL keep management commands accessible separately.",
+      "verify_method": "Menu checks"
+    }
+  ],
+  "spec_ref": "spec.yaml",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-notes-writing-toolbar",
+  "has_code": true
+}

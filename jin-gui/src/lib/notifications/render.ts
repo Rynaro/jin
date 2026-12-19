@@ -8,9 +8,10 @@ import type {
   NotificationSourceErrorDto,
   TaskReminderNotificationDto,
 } from '../../types/dto';
-import { renderInvitationResponseControls } from '../events/invitation';
-import { resolveEventLocale } from '../events/locale';
+import { eventMessage, eventMessageFormat, resolveEventLocale } from '../events/locale';
 import { eventTimeComparisonRows } from '../events/time_comparison';
+import { bindNotificationActionMenus, renderNotificationActionSet } from './actions';
+import { confirmExternalLink, normalizeExternalUrl } from '../ui/externalLinks';
 
 export interface NotificationSourceErrorSummary {
   heading: string;
@@ -23,15 +24,24 @@ export function notificationSourceErrorSummary(
 ): NotificationSourceErrorSummary {
   const googleOnly = errors.length > 0
     && errors.every((error) => error.source_kind === 'calendar_invitation');
+  const locale = resolveEventLocale();
   const heading = googleOnly
-    ? `${total} Google Calendar event${total === 1 ? '' : 's'} could not be checked.`
-    : `${total} notification source${total === 1 ? '' : 's'} could not be refreshed.`;
+    ? locale === 'pt-BR'
+      ? total === 1
+        ? '1 evento do Google Agenda não pôde ser verificado.'
+        : `${total} eventos do Google Agenda não puderam ser verificados.`
+      : `${total} Google Calendar event${total === 1 ? '' : 's'} could not be checked.`
+    : locale === 'pt-BR'
+      ? total === 1
+        ? '1 fonte de notificação não pôde ser atualizada.'
+        : `${total} fontes de notificação não puderam ser atualizadas.`
+      : `${total} notification source${total === 1 ? '' : 's'} could not be refreshed.`;
   const recovery = googleOnly
-    ? 'Sync Google Calendar to refresh invitations.'
-    : 'Refresh notifications to try again.';
+    ? locale === 'pt-BR' ? 'Sincronize o Google Agenda para atualizar os convites.' : 'Sync Google Calendar to refresh invitations.'
+    : locale === 'pt-BR' ? 'Atualize as notificações para tentar novamente.' : 'Refresh notifications to try again.';
   return {
     heading,
-    detail: `${recovery} Other notifications are still available.`,
+    detail: `${recovery} ${locale === 'pt-BR' ? 'As outras notificações continuam disponíveis.' : 'Other notifications are still available.'}`,
   };
 }
 
@@ -67,17 +77,68 @@ function actionButton(label: string, action: string, className = 'btn-secondary'
   return button;
 }
 
-function appendDefinition(list: HTMLDListElement, label: string, value: string | null): void {
+interface DefinitionPresentation {
+  icon?: string;
+  tone?: 'identity' | 'time' | 'place';
+}
+
+function appendDefinition(
+  list: HTMLDListElement,
+  label: string,
+  value: string | null,
+  presentation?: DefinitionPresentation,
+): void {
   if (!value) return;
-  list.append(element('dt', 'notifications-metadata__label', label));
-  list.append(element('dd', 'notifications-metadata__value', value));
+  const term = element('dt', 'notifications-metadata__label', label);
+  const definition = element('dd', 'notifications-metadata__value', value);
+  if (presentation) {
+    term.classList.add('notifications-metadata__label--invitation');
+    definition.classList.add('notifications-metadata__value--invitation');
+    if (presentation.tone) {
+      term.dataset.tone = presentation.tone;
+      definition.dataset.tone = presentation.tone;
+    }
+    if (presentation.icon) term.prepend(icon(presentation.icon));
+  }
+  list.append(term, definition);
+}
+
+function appendLocation(list: HTMLDListElement, value: string | null): void {
+  if (!value) return;
+  const term = element('dt', 'notifications-metadata__label notifications-metadata__label--invitation', eventMessage('notificationLocation'));
+  term.dataset.tone = 'place';
+  term.prepend(icon('map-pin'));
+  list.append(term);
+  const destination = normalizeExternalUrl(value);
+  if (!destination) {
+    const definition = element('dd', 'notifications-metadata__value notifications-metadata__value--invitation', value);
+    definition.dataset.tone = 'place';
+    list.append(definition);
+    return;
+  }
+  // This is deliberately a button, not an anchor. The global external-link
+  // interceptor is intentionally scoped to Notes, so an href here could leak
+  // through a middle click, context menu, drag, or native webview gesture.
+  const hostname = new URL(destination).hostname.replace(/^www\./, '');
+  const link = element('button', 'notifications-location-link');
+  link.type = 'button';
+  link.title = value;
+  link.setAttribute('aria-label', `${eventMessage('notificationLocation')}: ${value}`);
+  link.append(icon('link'), element('span', 'notifications-location-link__destination', hostname));
+  link.addEventListener('click', () => {
+    confirmExternalLink(destination, link);
+  });
+  const definition = element('dd', 'notifications-metadata__value notifications-metadata__value--invitation');
+  definition.dataset.tone = 'place';
+  definition.append(link);
+  list.append(definition);
 }
 
 export function formatInstant(value: string, allDay = false): string {
   if (allDay && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const [year, month, day] = value.split('-').map(Number);
     const calendarDate = new Date(Date.UTC(year, month - 1, day));
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(resolveEventLocale(), {
       dateStyle: 'medium',
       timeZone: 'UTC',
     }).format(calendarDate);
@@ -91,43 +152,33 @@ export function formatInstant(value: string, allDay = false): string {
   const options: Intl.DateTimeFormatOptions = allDay
     ? { dateStyle: 'medium' }
     : { dateStyle: 'medium', timeStyle: 'short' };
-  return new Intl.DateTimeFormat(undefined, options).format(instant);
+  return new Intl.DateTimeFormat(resolveEventLocale(), options).format(instant);
 }
 
 function requestedActionLabel(action: NotificationAction | null): string {
+  const portuguese = resolveEventLocale() === 'pt-BR';
   switch (action) {
-    case 'allow': return 'Accept';
-    case 'maybe': return 'Maybe';
-    case 'refuse': return 'Decline';
-    case 'complete_task': return 'Mark done';
-    default: return 'Action';
-  }
-}
-
-function providerResponseLabel(response: string | null): string | null {
-  if (!response) return null;
-  switch (response) {
-    case 'needsAction': return 'Awaiting your response';
-    case 'accepted': return 'Accepted';
-    case 'tentative': return 'Maybe';
-    case 'declined': return 'Declined';
-    default: return response;
+    case 'allow': return portuguese ? 'Aceitar' : 'Accept';
+    case 'maybe': return portuguese ? 'Talvez' : 'Maybe';
+    case 'refuse': return portuguese ? 'Recusar' : 'Decline';
+    case 'complete_task': return portuguese ? 'Concluir' : 'Mark done';
+    default: return portuguese ? 'Ação' : 'Action';
   }
 }
 
 /** Text-first state cues; every visual state remains understandable without color. */
 export function notificationStateLabels(item: NotificationItemDto): string[] {
   const labels: string[] = [];
-  if (!item.read_at) labels.push('Unread');
+  if (!item.read_at) labels.push(eventMessage('notificationUnread'));
   if (item.status === 'action_pending') {
-    labels.push(`Pending sync: ${requestedActionLabel(item.requested_action)}`);
+    labels.push(eventMessageFormat('notificationPendingSync', { action: requestedActionLabel(item.requested_action) }));
   }
-  if (item.action_error) labels.push(`Failed: ${item.action_error.message}`);
-  if (item.status === 'superseded') labels.push('Superseded by a newer response');
-  if (item.status === 'obsolete') labels.push('No longer available');
-  if (item.status === 'acted') labels.push('Completed');
+  if (item.action_error) labels.push(eventMessageFormat('notificationFailed', { message: item.action_error.message }));
+  if (item.status === 'superseded') labels.push(eventMessage('notificationSuperseded'));
+  if (item.status === 'obsolete') labels.push(eventMessage('notificationUnavailable'));
+  if (item.status === 'acted') labels.push(eventMessage('notificationCompleted'));
   if (item.capabilities.disabled_reason) {
-    labels.push(`Disabled: ${item.capabilities.disabled_reason}`);
+    labels.push(eventMessageFormat('notificationDisabled', { reason: item.capabilities.disabled_reason }));
   }
   return labels;
 }
@@ -170,7 +221,39 @@ function itemTime(item: NotificationItemDto, timezones: NotificationRenderOption
 }
 
 function itemKindLabel(item: NotificationItemDto): string {
-  return item.kind === 'calendar_invitation' ? 'Calendar invitation' : 'Task reminder';
+  return item.kind === 'calendar_invitation'
+    ? eventMessage('notificationInvitation')
+    : eventMessage('notificationReminder');
+}
+
+function cueTone(label: string): 'unread' | 'pending' | 'error' | 'complete' | 'neutral' {
+  const normalized = label.toLocaleLowerCase(resolveEventLocale());
+  if (normalized.startsWith(eventMessage('notificationUnread').toLocaleLowerCase(resolveEventLocale()))) return 'unread';
+  if (normalized.startsWith('pending') || normalized.startsWith('sincronização pendente')) return 'pending';
+  if (normalized.startsWith('failed') || normalized.startsWith('falha') || normalized.startsWith('disabled') || normalized.startsWith('indisponível')) return 'error';
+  if (normalized === eventMessage('notificationCompleted').toLocaleLowerCase(resolveEventLocale())) return 'complete';
+  return 'neutral';
+}
+
+function appendStateCues(container: HTMLElement, item: NotificationItemDto, options: { compact?: boolean } = {}): void {
+  for (const label of notificationStateLabels(item)) {
+    if (options.compact && (item.action_error || item.status === 'action_pending')) continue;
+    const failure = item.action_error && label === eventMessageFormat('notificationFailed', { message: item.action_error.message });
+    const cue = element('span', 'notifications-state-cue', failure ? eventMessage('notificationSyncFailed') : label);
+    if (failure) {
+      cue.setAttribute('aria-label', label);
+      // Keep the concise visual pill while retaining the exact provider
+      // failure in the accessibility tree and in text-based diagnostics.
+      cue.append(element('span', 'sr-only', `: ${label}`));
+    }
+    cue.dataset.tone = cueTone(label);
+    container.append(cue);
+  }
+}
+
+function comparisonLabel(row: ReturnType<typeof invitationComparisonRows>[number]): string {
+  const city = row.timeZone.split('/').at(-1)?.replaceAll('_', ' ') || row.timeZone;
+  return row.label === row.timeZone ? city : `${row.label} · ${city}`;
 }
 
 export function renderNotificationList(
@@ -180,7 +263,7 @@ export function renderNotificationList(
 ): void {
   const list = element('ul', 'notifications-list');
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', 'Notifications');
+  list.setAttribute('aria-label', eventMessage('notificationCenter'));
 
   for (const item of items) {
     const selected = item.id === options.selectedId;
@@ -193,17 +276,24 @@ export function renderNotificationList(
     if (selected) row.classList.add('notifications-row--selected');
     if (!item.read_at) row.classList.add('notifications-row--unread');
 
+    const iconWrap = element('span', 'notifications-row__icon');
+    iconWrap.append(icon(item.kind === 'calendar_invitation' ? 'calendar-days' : 'check-square'));
+    const content = element('span', 'notifications-row__content');
     const heading = element('span', 'notifications-row__heading');
-    heading.append(element('span', 'notifications-row__kind', itemKindLabel(item)));
+    if (!item.read_at) {
+      const unread = element('span', 'notifications-row__unread-dot');
+      unread.setAttribute('aria-hidden', 'true');
+      heading.append(unread);
+    }
+    heading.append(element('span', 'notifications-row__title', item.title));
     heading.append(element('span', 'notifications-row__time', itemTime(item, options.timezones)));
-    row.append(heading);
-    row.append(element('span', 'notifications-row__title', item.title));
+    content.append(heading);
+    content.append(element('span', 'notifications-row__kind', itemKindLabel(item)));
+    row.append(iconWrap, content);
 
     const cues = element('span', 'notifications-state-cues');
-    for (const label of notificationStateLabels(item)) {
-      cues.append(element('span', 'notifications-state-cue', label));
-    }
-    row.append(cues);
+    appendStateCues(cues, item);
+    content.append(cues);
 
     const listItem = element('li', 'notifications-list__item');
     listItem.setAttribute('role', 'presentation');
@@ -218,118 +308,56 @@ function renderInvitationMetadata(
   item: CalendarInvitationNotificationDto,
   timezones: NotificationRenderOptions['timezones'],
 ): HTMLElement {
+  const overview = element('section', 'notification-invitation-overview');
+  overview.setAttribute('aria-label', itemKindLabel(item));
+  const rows = invitationComparisonRows(item, timezones);
+  const primary = rows[0];
+  const time = element('div', 'notifications-time-summary');
+  const timeLabel = element('p', 'notifications-time-summary__label', primary?.label ?? eventMessage('notificationWhen'));
+  const timeValue = element(
+    'p',
+    'notifications-time-summary__value',
+    primary ? `${primary.start} – ${primary.end}` : `${formatInstant(item.start, item.all_day)} – ${formatInstant(item.end, item.all_day)}`,
+  );
+  if (primary) timeValue.setAttribute('aria-label', primary.ariaLabel);
+  time.append(timeLabel, timeValue);
+  overview.append(time);
+
   const metadata = element('dl', 'notifications-metadata');
   const organizer = item.organizer_name && item.organizer_email
     ? `${item.organizer_name} (${item.organizer_email})`
-    : item.organizer_name ?? item.organizer_email ?? 'Unknown organizer';
-  appendDefinition(metadata, 'Organizer', organizer);
-  appendDefinition(metadata, 'Account', `${item.account_alias} · ${item.calendar_name}`);
-  const rows = invitationComparisonRows(item, timezones);
-  if (rows.length > 0) {
-    for (const row of rows) {
-      const label = row.label === row.timeZone ? row.label : `${row.label} (${row.timeZone})`;
-      appendDefinition(metadata, label, `${row.start} – ${row.end}`);
+    : item.organizer_name ?? item.organizer_email ?? eventMessage('notificationUnknownOrganizer');
+  appendDefinition(metadata, eventMessage('notificationOrganizer'), organizer, { icon: 'user-round', tone: 'identity' });
+  appendDefinition(metadata, eventMessage('notificationAccount'), `${item.account_alias} · ${item.calendar_name}`, { icon: 'calendar', tone: 'identity' });
+  if (rows.length > 1) {
+    for (const row of rows.slice(1)) {
+      const label = comparisonLabel(row);
+      appendDefinition(metadata, label, row.compactRange, { icon: 'clock-3', tone: 'time' });
       metadata.lastElementChild?.setAttribute('aria-label', row.ariaLabel);
     }
-  } else {
-    appendDefinition(
-      metadata,
-      'When',
-      `${formatInstant(item.start, item.all_day)} – ${formatInstant(item.end, item.all_day)}`,
-    );
   }
   const missingSourceZone = invitationSourceZoneUnavailable(item);
-  if (missingSourceZone) appendDefinition(metadata, 'Time zone', missingSourceZone);
-  appendDefinition(metadata, 'Location', item.location);
-  appendDefinition(metadata, 'Current response', providerResponseLabel(item.provider_response_status));
-  return metadata;
-}
-
-function renderInvitationActions(
-  item: CalendarInvitationNotificationDto,
-  busy: boolean,
-  pendingChoice: NotificationRenderOptions['pendingInvitationChoice'],
-  mutationsLocked: boolean,
-): HTMLElement {
-  const requestedResponse = busy && pendingChoice === 'allow' ? 'accepted'
-    : busy && pendingChoice === 'maybe' ? 'tentative'
-      : busy && pendingChoice === 'refuse' ? 'declined'
-        : item.requested_action === 'allow' ? 'accepted'
-          : item.requested_action === 'maybe' ? 'tentative'
-            : item.requested_action === 'refuse' ? 'declined' : null;
-  const section = renderInvitationResponseControls({
-    confirmedResponse: item.provider_response_status,
-    requestedResponse,
-    pending: item.status === 'action_pending',
-    sending: busy,
-    // An acted item is historical even if a stale capability projection still
-    // says it can respond. Do not show an enabled button the controller cannot run.
-    available: !mutationsLocked && item.status === 'active' && item.capabilities.can_respond,
-    disabledReason: item.capabilities.disabled_reason,
-  });
-  section.classList.add('notifications-detail__section');
-  if (item.capabilities.recurrence_scopes.length > 1) {
-    section.querySelectorAll<HTMLButtonElement>('[data-notification-action]').forEach(button => { button.dataset.requiresScope = 'true'; });
-  }
-  if (item.capabilities.recurrence_scopes.length === 1 && item.capabilities.recurrence_scopes[0] === 'entire_series') {
-    section.append(element('p', 'invitation-response__scope', 'Applies to the entire series.'));
-  }
-  if (item.status === 'active' && item.action_error?.retryable) {
-    const retry = actionButton('Retry', 'retry-rsvp', 'btn-primary');
-    retry.disabled = mutationsLocked || !item.capabilities.can_respond;
-    section.append(retry);
-  }
-  return section;
-}
-
-function appendCommonActions(container: HTMLElement, item: NotificationItemDto, busy: boolean): void {
-  const group = element('div', 'notifications-common-actions');
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', 'Notification actions');
-
-  const read = actionButton(item.read_at ? 'Mark unread' : 'Mark read', 'toggle-read');
-  read.disabled = busy || !item.capabilities.can_mark_read;
-  group.append(read);
-
-  const defer = actionButton('Defer 1 hour', 'defer');
-  defer.disabled = busy || item.status !== 'active' || !item.capabilities.can_defer;
-  group.append(defer);
-
-  const tomorrow = actionButton('Defer until tomorrow morning', 'defer-tomorrow');
-  tomorrow.disabled = busy || item.status !== 'active' || !item.capabilities.can_defer;
-  group.append(tomorrow);
-
-  const custom = actionButton(
-    'Defer until…',
-    'defer-custom',
-    'btn-secondary jin-control jin-control--secondary jin-control--icon-label',
-  );
-  custom.replaceChildren(
-    icon('calendar-days'),
-    element('span', 'jin-control__label', 'Defer until…'),
-  );
-  custom.disabled = busy || item.status !== 'active' || !item.capabilities.can_defer;
-  group.append(custom);
-
-  const dismiss = actionButton('Dismiss', 'dismiss');
-  dismiss.disabled = busy || item.status !== 'active' || !item.capabilities.can_dismiss;
-  group.append(dismiss);
-  container.append(group);
+  if (missingSourceZone) appendDefinition(metadata, eventMessage('notificationTimeZone'), missingSourceZone, { icon: 'clock-3', tone: 'time' });
+  appendLocation(metadata, item.location);
+  overview.append(metadata);
+  return overview;
 }
 
 function renderTaskBody(item: TaskReminderNotificationDto, busy: boolean): DocumentFragment {
   const fragment = document.createDocumentFragment();
   const metadata = element('dl', 'notifications-metadata');
-  appendDefinition(metadata, 'Scheduled', formatInstant(item.scheduled_at));
-  appendDefinition(metadata, 'List', item.list_name);
-  appendDefinition(metadata, 'Project', item.project_name);
+  appendDefinition(metadata, eventMessage('notificationScheduled'), formatInstant(item.scheduled_at));
+  appendDefinition(metadata, eventMessage('notificationList'), item.list_name);
+  appendDefinition(metadata, eventMessage('notificationProject'), item.project_name);
   fragment.append(metadata);
 
   const actions = element('div', 'notifications-source-actions');
-  const open = actionButton('Open task', 'open-task');
+  const open = actionButton(eventMessage('notificationOpenTask'), 'open-task', 'notifications-source-action');
+  open.prepend(icon('file-text'));
   open.disabled = !item.capabilities.can_open_source;
   actions.append(open);
-  const complete = actionButton('Mark done', 'complete-task', 'btn-primary');
+  const complete = actionButton(eventMessage('notificationMarkDone'), 'complete-task', 'btn-primary notifications-source-action');
+  complete.prepend(icon('check-square'));
   complete.disabled = busy || item.status !== 'active' || !item.capabilities.can_complete_task;
   actions.append(complete);
   fragment.append(actions);
@@ -346,7 +374,7 @@ export function renderNotificationDetail(
     empty.setAttribute('role', 'status');
     empty.setAttribute('aria-live', 'polite');
     empty.append(icon('inbox'));
-    empty.append(element('p', undefined, 'Choose a notification to review it.'));
+    empty.append(element('p', undefined, eventMessage('notificationChoose')));
     container.replaceChildren(empty);
     return;
   }
@@ -357,41 +385,49 @@ export function renderNotificationDetail(
   article.dataset.notificationItemId = item.id;
   article.setAttribute('aria-busy', String(busy));
 
-  const back = actionButton('Back to notifications', 'back', 'notifications-back');
+  const back = actionButton(eventMessage('notificationBack'), 'back', 'notifications-back');
   back.prepend(icon('arrow-left'));
   article.append(back);
 
+  const heading = element('div', 'notifications-detail__heading');
+  const kindRow = element('div', 'notifications-detail__kind-row');
   const kind = element('p', 'notifications-detail__kind', itemKindLabel(item));
+  kindRow.append(kind);
+  const cues = element('div', 'notifications-state-cues notifications-state-cues--header');
+  cues.setAttribute('aria-label', eventMessage('notificationStatus'));
+  appendStateCues(cues, item, { compact: true });
+  kindRow.append(cues);
   const title = element('h2', 'notifications-detail__title', item.title);
   title.tabIndex = -1;
   title.dataset.notificationDetailHeading = '';
-  article.append(kind, title);
-
-  const cues = element('div', 'notifications-state-cues');
-  cues.setAttribute('aria-label', 'Notification status');
-  for (const label of notificationStateLabels(item)) {
-    cues.append(element('span', 'notifications-state-cue', label));
-  }
-  article.append(cues);
+  heading.append(kindRow, title);
+  article.append(heading);
 
   if (item.kind === 'calendar_invitation') {
     article.append(renderInvitationMetadata(item, options.timezones));
-    const source = actionButton('View event', 'open-event');
+    const source = actionButton(eventMessage('notificationViewEvent'), 'open-event', 'notifications-source-action');
+    source.prepend(icon('calendar-days'));
     source.disabled = !item.capabilities.can_open_source;
     const sourceActions = element('div', 'notifications-source-actions');
     sourceActions.append(source);
-    article.append(sourceActions);
-    article.append(renderInvitationActions(item, busy, options.pendingInvitationChoice, mutationsLocked));
+    heading.append(sourceActions);
   } else {
     article.append(renderTaskBody(item, mutationsLocked));
   }
 
   if (item.action_error) {
-    const error = element('p', 'notifications-action-error jin-status-message', `Failed: ${item.action_error.message}`);
+    const error = element('p', 'notifications-action-error jin-status-message', eventMessageFormat('notificationFailed', { message: item.action_error.message }));
     error.dataset.state = 'error';
     error.setAttribute('role', 'status');
     article.append(error);
   }
-  appendCommonActions(article, item, mutationsLocked);
+  const actionSurfaces = renderNotificationActionSet(item, {
+    busyItemId: options.busyItemId,
+    pendingInvitationChoice: options.pendingInvitationChoice,
+    mutationsLocked,
+  });
+  if (item.kind === 'calendar_invitation') actionSurfaces.classList.add('notification-action-surfaces--invitation');
+  article.append(actionSurfaces);
   container.replaceChildren(article);
+  bindNotificationActionMenus(container);
 }

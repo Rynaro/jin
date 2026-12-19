@@ -42,7 +42,46 @@
     min-block-size: 0;
   }
 }
-.notifications-detail__section { padding-block-start: var(--space-3); }
+
+/* Activity is a continuous inbox rather than a stack of cards. */
+.notifications-view {
+  background: var(--workspace-canvas);
+  gap: var(--space-2);
+}
+
+.notifications-header {
+  padding-block: var(--space-2);
+}
+
+.notifications-header__title {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.notifications-workspace {
+  border-block-start: 1px solid var(--separator);
+  border-block-end: 0;
+}
+
+.notifications-row {
+  min-block-size: 72px;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start-width: 3px;
+}
+
+.notifications-row__title {
+  white-space: normal;
+  font-weight: 650;
+}
+
+.notifications-detail {
+  max-inline-size: var(--reading-width);
+}
+
+@media (max-width: 700px) {
+  .notifications-row { padding-inline: var(--space-1); }
+}
+.notifications-detail__section { padding-block-start: var(--space-2); }
 
 .jin-nav-badge {
   min-width: var(--space-2);
@@ -58,10 +97,10 @@
   text-align: center;
 }
 
-.jin-sidebar.is-collapsed .jin-nav-item > .jin-nav-badge:not([hidden]) {
+.jin-shell:is([data-nav-presentation='desktop'][data-nav-visible='false'], [data-adaptive-nav='medium'][data-nav-visible='false']) .jin-nav-item > .jin-nav-badge:not([hidden]) {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
   display: block;
   min-width: var(--space-2);
 }
@@ -80,11 +119,12 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-block-end: var(--space-2);
+  padding-block-end: var(--space-1);
   border-block-end: 1px solid var(--separator);
 }
 
 .notifications-header__eyebrow {
+  display: none;
   margin: 0 0 var(--space-half);
   color: var(--label-secondary);
   font-size: var(--text-footnote-size);
@@ -106,6 +146,24 @@
 
 .notifications-filter {
   padding: var(--space-half) var(--space-1);
+}
+
+@media (max-width: 42rem) {
+  .notifications-header { align-items: flex-start; flex-direction: column; gap: var(--space-2); }
+  .notifications-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); inline-size: 100%; }
+  .notifications-filter { min-inline-size: 0; overflow-wrap: anywhere; }
+}
+
+:root[data-text-scale='accessibility'] .notifications-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  inline-size: 100%;
+}
+
+:root[data-text-scale='accessibility'] .notifications-filter {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .notifications-loading,
@@ -160,6 +218,8 @@
   background: transparent;
 }
 
+.notifications-detail-pane { container-type: inline-size; }
+
 .notifications-feedback {
   flex: 0 0 auto;
   margin: 0;
@@ -213,11 +273,15 @@
 }
 
 .notifications-row {
-  display: flex;
-  flex-direction: column;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-half);
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 72px;
+  padding: var(--space-1) var(--space-3);
   border-inline-start: 3px solid transparent;
   border-radius: 0;
   color: var(--label);
@@ -231,7 +295,7 @@
 .notifications-row--selected,
 .notifications-row[aria-selected="true"] {
   border-inline-start-color: var(--agenda-indigo);
-  background: var(--operational-wash);
+  background: color-mix(in srgb, var(--operational-wash) 72%, var(--workspace-canvas));
 }
 
 .notifications-row--unread .notifications-row__title {
@@ -239,10 +303,10 @@
 }
 
 .notifications-row__heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-half);
 }
 
 .notifications-row__kind,
@@ -253,27 +317,102 @@
 }
 
 .notifications-row__title {
-  overflow: hidden;
   font-size: var(--text-subheadline-size);
   line-height: var(--text-subheadline-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .notifications-state-cues {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-half);
+  min-inline-size: 0;
+}
+
+.notifications-row__icon {
+  display: grid;
+  place-items: center;
+  inline-size: 1.85rem;
+  block-size: 1.85rem;
+  border-radius: 50%;
+  background: var(--workspace-row-selected);
+  color: var(--accent-text);
+}
+
+.notifications-row[data-notification-kind='calendar_invitation'] .notifications-row__icon {
+  background: color-mix(in srgb, var(--agenda-indigo) 13%, var(--workspace-canvas));
+  color: var(--agenda-indigo);
+}
+
+.notifications-row[data-notification-kind='task_reminder'] .notifications-row__icon {
+  background: color-mix(in srgb, var(--feedback-success-text) 11%, var(--workspace-canvas));
+  color: var(--feedback-success-text);
+}
+
+.notifications-row__icon svg { inline-size: .95rem; block-size: .95rem; }
+.notifications-row__content { display: grid; min-inline-size: 0; gap: 3px; }
+.notifications-row__unread-dot {
+  display: none;
+}
+
+.notifications-row__time {
+  grid-column: 1 / -1;
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.notifications-row :is(.notifications-row__heading, .notifications-row__title, .notifications-row__kind, .notifications-row__time) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .notifications-state-cue {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  min-block-size: 1.35rem;
   padding: 0 var(--space-half);
-  border: 1px solid var(--separator-opaque);
-  border-radius: var(--radius-xs);
-  background: var(--fill-quaternary);
-  color: var(--feedback-muted-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--separator));
+  border-radius: var(--radius-capsule);
+  background: color-mix(in srgb, var(--accent) 7%, var(--workspace-canvas));
+  color: var(--accent-text);
   font-size: var(--text-caption2-size);
+  font-weight: 600;
   line-height: var(--text-caption1-line);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.notifications-state-cue::before {
+  content: '';
+  flex: 0 0 auto;
+  inline-size: .35rem;
+  block-size: .35rem;
+  margin-inline-end: .32rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.notifications-state-cue[data-tone='pending'] {
+  border-color: color-mix(in srgb, var(--system-orange) 42%, var(--separator));
+  background: color-mix(in srgb, var(--system-orange) 10%, var(--workspace-canvas));
+  color: var(--label);
+}
+
+.notifications-state-cue[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--feedback-danger-text) 34%, var(--separator));
+  background: color-mix(in srgb, var(--feedback-danger-text) 8%, var(--workspace-canvas));
+  color: var(--feedback-danger-text);
+}
+
+.notifications-state-cue[data-tone='complete'] {
+  border-color: color-mix(in srgb, var(--feedback-success-text) 34%, var(--separator));
+  background: color-mix(in srgb, var(--feedback-success-text) 8%, var(--workspace-canvas));
+  color: var(--feedback-success-text);
 }
 
 .notifications-detail-empty {
@@ -292,7 +431,7 @@
   gap: var(--space-2);
   max-inline-size: 46rem;
   margin: 0 auto;
-  padding: var(--space-4) var(--space-3);
+  padding: var(--space-3);
 }
 
 .notifications-back {
@@ -327,6 +466,91 @@
   line-height: var(--text-title1-line);
 }
 
+.notifications-detail__heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-half) var(--space-2);
+  align-items: start;
+}
+
+.notifications-detail__kind-row {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--space-half);
+}
+
+.notifications-state-cues--header { display: inline-flex; }
+
+.notifications-source-actions {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: center;
+  padding: 0;
+}
+
+.notifications-source-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  min-block-size: var(--control-height);
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.notifications-source-action:not(.btn-primary) {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--control-edge));
+  color: var(--accent-text);
+}
+
+.notifications-source-action svg { inline-size: 1rem; block-size: 1rem; }
+
+.notification-invitation-overview {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.notification-action-surfaces--invitation {
+  margin-block-start: 0;
+}
+
+/* Calendar's full-detail RSVP section intentionally breathes more. Inside
+ * the notification triage flow, the preceding invitation metadata already
+ * establishes that separation, so retain the rule without duplicating it. */
+.notification-action-surfaces--invitation > .invitation-response {
+  margin-block-start: 0;
+  padding-block-start: var(--space-1);
+}
+
+.notifications-time-summary {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border-inline-start: 3px solid var(--agenda-indigo);
+  background: color-mix(in srgb, var(--operational-wash) 48%, var(--workspace-canvas));
+}
+
+.notifications-time-summary__label,
+.notifications-time-summary__value {
+  margin: 0;
+}
+
+.notifications-time-summary__label {
+  color: var(--accent-text);
+  font-size: var(--text-caption1-size);
+  font-weight: 650;
+  line-height: var(--text-caption1-line);
+}
+
+.notifications-time-summary__value {
+  color: var(--label);
+  font-size: var(--text-body-size);
+  font-weight: 650;
+  line-height: var(--text-body-line);
+  overflow-wrap: anywhere;
+}
+
 .notifications-detail__section {
   display: flex;
   flex-direction: column;
@@ -353,6 +577,12 @@
   background: transparent;
 }
 
+.notification-invitation-overview .notifications-metadata {
+  grid-template-columns: minmax(9rem, 0.72fr) minmax(0, 1.35fr);
+  gap: var(--space-1) var(--space-3);
+  padding-block: var(--space-2);
+}
+
 .notifications-metadata__label {
   color: var(--label-secondary);
   font-size: var(--text-footnote-size);
@@ -365,6 +595,64 @@
   overflow-wrap: anywhere;
 }
 
+/* Invitation metadata reads as one composed place/source panel without
+ * introducing another card. Definition-list semantics remain intact. */
+.notifications-metadata__label--invitation {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  min-inline-size: 0;
+  font-weight: 600;
+}
+
+.notifications-metadata__label--invitation > svg,
+.notifications-metadata__label--invitation > i {
+  flex: 0 0 auto;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  color: var(--label-tertiary);
+}
+
+.notifications-metadata__value--invitation {
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-line);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.notifications-metadata__label--invitation[data-tone="time"] {
+  color: var(--label-secondary);
+}
+
+.notifications-metadata__value--invitation[data-tone="time"] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.notifications-metadata__value--invitation[data-tone="place"] {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--coarse-hit-target);
+}
+
+/* At medium detail widths a two-column definition list can make values
+ * needlessly narrow. Terms and values keep their association while stacking. */
+@container (max-width: 31rem) {
+  .notifications-metadata {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-half);
+  }
+  .notifications-metadata__label:not(:first-child) { margin-block-start: var(--space-1); }
+
+  .notification-invitation-overview .notifications-metadata {
+    gap: var(--space-half);
+  }
+
+  .notifications-metadata__value--invitation[data-tone="place"] {
+    min-block-size: 0;
+  }
+}
+
 .notifications-rsvp-actions,
 .notifications-source-actions,
 .notifications-common-actions {
@@ -372,6 +660,49 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
+
+.notifications-source-actions {
+  padding-block: var(--space-1);
+}
+
+.notifications-source-actions > .btn-secondary {
+  border-color: color-mix(in srgb, var(--agenda-indigo) 25%, var(--control-edge));
+  color: var(--accent-text);
+}
+
+.notifications-detail__heading > .notifications-source-actions { padding: 0; }
+
+.notifications-location-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  max-inline-size: 100%;
+  min-block-size: calc(var(--coarse-hit-target) - var(--space-2));
+  padding: var(--space-half) var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--agenda-indigo) 22%, var(--control-edge));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--workspace-row-selected) 45%, transparent);
+  color: var(--accent-text);
+  font: 600 var(--text-footnote-size) / var(--text-footnote-line) var(--font-text);
+  overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
+}
+
+.notifications-location-link > svg,
+.notifications-location-link > i {
+  flex: 0 0 auto;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.notifications-location-link__destination {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.notifications-location-link:hover { background: var(--workspace-row-selected); }
+.notifications-location-link:focus-visible { outline: var(--workspace-focus-ring); outline-offset: 2px; }
 
 .notifications-pending-copy,
 .notifications-disabled-copy,
@@ -463,9 +794,25 @@
     padding: var(--space-2);
   }
 
+  .notifications-detail__heading { grid-template-columns: minmax(0, 1fr); }
+  .notifications-source-actions { grid-column: 1; grid-row: auto; justify-self: start; }
+
+  .notifications-time-summary {
+    padding-inline: var(--space-2);
+  }
+
   .notifications-metadata {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-half);
+  }
+
+  .notification-invitation-overview .notifications-metadata {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-half);
+  }
+
+  .notifications-metadata__value--invitation[data-tone="place"] {
+    min-block-size: 0;
   }
 
   .notifications-metadata__label:not(:first-child) {

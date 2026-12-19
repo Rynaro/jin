@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify simple invitation formatting and inert descriptions.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted shared allowlisted event read views, parser bounds and plain-text preservation.",
+      "GUI tests, lint, production visual self-test, responsive browser checks, 0 probe requests or provider attributes in both views."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

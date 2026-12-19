@@ -1,0 +1,13 @@
+change: jin-notes-writing-toolbar
+surface: notes
+requirements:
+  - id: toolbar-writing-priority
+    statement: Frequent writing tools remain in a stable primary toolbar and secondary formatting is available from a labelled More disclosure.
+  - id: toolbar-reading-mode
+    statement: Reading mode exposes a direct Edit return and no edit-only toolbar control remains focusable or actionable.
+  - id: note-actions-menu
+    statement: Note-level operations are grouped in one labelled menu, with destructive Delete visually distinct and all existing callbacks preserved.
+  - id: toolbar-keyboard
+    statement: Toolbar arrow navigation roves top-level tools, More opens with Down, Escape restores focus, and formatting activation preserves selection.
+  - id: responsive-structure
+    statement: Expanded and collapsed navigation states keep coherent header and toolbar structure at compact widths and enlarged text.

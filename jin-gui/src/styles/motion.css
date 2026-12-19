@@ -137,7 +137,7 @@
 }
 
 .animate-spin {
-  animation: jin-spin 1s var(--ease-linear) infinite;
+  animation: jin-spin var(--duration-spinner) var(--ease-linear) infinite;
 }
 /* Applied only between a real drag/resize activation and its cleanup. */
 :root[data-jin-moving="true"],

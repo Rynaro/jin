@@ -28,6 +28,7 @@ export default class SidebarController extends Controller {
   private drawerOpen = false;
   private contextOpen = false;
   private compactLayout = false;
+  private mediumLayout = false;
   private presentation: 'desktop' | 'drawer' = 'desktop';
   private activeSection: Section = 'today';
   private contextTrigger!: HTMLButtonElement;
@@ -57,7 +58,7 @@ export default class SidebarController extends Controller {
       this.resizeObserver = new ResizeObserver(this.updatePresentation);
       this.resizeObserver.observe(shell);
       this.headerObserver = new ResizeObserver(this.updateHeaderGeometry);
-      for (const part of [this.rootTarget.querySelector('.jin-sidebar-header'), this.rootTarget.querySelector('.jin-sidebar-actions'), this.routesTarget]) {
+      for (const part of [this.rootTarget.querySelector('.jin-sidebar-header'), this.rootTarget.querySelector('.jin-sidebar-actions'), this.routesTarget, this.rootTarget.querySelector('.jin-sidebar-utilities')]) {
         if (part) this.headerObserver.observe(part);
       }
       this.contextObserver = new ResizeObserver(this.updateContextGeometry);
@@ -126,7 +127,12 @@ export default class SidebarController extends Controller {
   }
 
   show(): void {
-    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : this.revealTarget;
+    const active = document.activeElement;
+    // Touch activation does not necessarily focus its trigger. BODY is never
+    // a useful return target for a transient, keyboard-managed drawer.
+    this.returnFocus = active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+      ? active
+      : this.revealTarget;
     if (this.presentation === 'drawer') this.drawerOpen = true;
     else {
       this.expanded = true;
@@ -134,12 +140,14 @@ export default class SidebarController extends Controller {
       saveSidebarPrefs({ version: 2, expanded: true });
     }
     this.sync();
-    this.toggleTarget.focus({ preventScroll: true });
+    // Chromium may reject same-task focus immediately after the touch-driven
+    // inert reconciliation in sync(). The helper retries after the DOM settles.
+    this.focusAfterReconcile(this.toggleTarget, true);
   }
 
   /** Toggle the active route's existing context from the compact desktop rail. */
   showContext(): void {
-    if (this.presentation !== 'desktop' || this.expanded) return;
+    if (!this.isCompactRail()) return;
     if (this.contextOpen) {
       this.closeContext(true);
       return;
@@ -186,14 +194,20 @@ export default class SidebarController extends Controller {
   private readonly updatePresentation = (): void => {
     const shell = this.element as HTMLElement;
     const width = shell.getBoundingClientRect().width || window.innerWidth;
-    const next: 'desktop' | 'drawer' = width < 960 || document.documentElement.dataset.textScale === 'accessibility'
+    /* Medium windows keep the tested compact rail. It exposes the four primary
+     * destinations immediately while each route's existing context control
+     * opens the richer navigation. Phone widths still use the focus-managed
+     * drawer, and accessibility text always favours that single-pane model. */
+    const medium = width >= 760 && width < 960 && document.documentElement.dataset.textScale !== 'accessibility';
+    const next: 'desktop' | 'drawer' = width < 760 || document.documentElement.dataset.textScale === 'accessibility'
       ? 'drawer' : 'desktop';
-    if (next === this.presentation && shell.dataset.navPresentation === next) {
+    if (next === this.presentation && this.mediumLayout === medium && shell.dataset.navPresentation === next) {
       this.updateContextGeometry();
       return;
     }
     const focusInNavigation = this.navigationContainsFocus();
     this.presentation = next;
+    this.mediumLayout = medium;
     this.drawerOpen = false;
     this.contextOpen = false;
     this.sync();
@@ -205,10 +219,11 @@ export default class SidebarController extends Controller {
   private sync(): void {
     this.syncRevision += 1;
     const shell = this.element as HTMLElement;
-    const visible = this.presentation === 'desktop' ? this.expanded : this.drawerOpen;
-    const compact = this.presentation === 'desktop' && !this.expanded;
+    const visible = this.presentation === 'desktop' ? !this.mediumLayout && this.expanded : this.drawerOpen;
+    const compact = this.isCompactRail();
     const contextVisible = visible || (compact && this.contextOpen);
     shell.dataset.navPresentation = this.presentation;
+    shell.dataset.adaptiveNav = this.mediumLayout ? 'medium' : this.presentation === 'drawer' ? 'compact' : 'expanded';
     shell.dataset.navVisible = String(visible);
     shell.dataset.contextVisible = String(contextVisible);
     shell.dataset.activeSection = this.activeSection;
@@ -236,6 +251,8 @@ export default class SidebarController extends Controller {
       item.toggleAttribute('inert', item !== context || !contextVisible);
     }
     this.syncCompactLayout(compact);
+    const mobileBar = shell.querySelector<HTMLElement>('.jin-mobile-tabbar');
+    mobileBar?.toggleAttribute('inert', this.presentation === 'drawer' && this.drawerOpen);
     this.updateContextAnchor();
     this.observeContextAnchor(compact);
     this.syncWorkingContent();
@@ -251,7 +268,7 @@ export default class SidebarController extends Controller {
   private readonly onCalendarHeaderRendered = (): void => {
     // Calendar replaces its live header for every Month, Week, and Day paint.
     // Keep the singleton available while the next frame moves it into that new host.
-    if (this.presentation === 'desktop' && !this.expanded && this.activeSection === 'events') {
+    if (this.isCompactRail() && this.activeSection === 'events') {
       this.contextTrigger.hidden = false;
     }
     this.scheduleContextAnchorUpdate();
@@ -296,7 +313,13 @@ export default class SidebarController extends Controller {
     const shellBounds = shell.getBoundingClientRect();
     const top = Math.ceil(this.routesTarget.getBoundingClientRect().bottom - shellBounds.top);
     if (top > 0) shell.style.setProperty('--sidebar-body-top', `${top}px`);
-    shell.style.setProperty('--sidebar-body-bottom', '0px');
+    const utilities = this.rootTarget.querySelector<HTMLElement>('.jin-sidebar-utilities');
+    const utilityBounds = utilities?.getBoundingClientRect();
+    const utilityTop = utilityBounds?.top ?? shellBounds.bottom;
+    const footerReserve = utilityBounds && utilityBounds.height > 0
+      ? Math.max(0, Math.ceil(shellBounds.bottom - utilityTop + 8))
+      : 0;
+    shell.style.setProperty('--sidebar-body-bottom', `${footerReserve}px`);
   };
 
   private readonly updateContextGeometry = (): void => {
@@ -325,7 +348,7 @@ export default class SidebarController extends Controller {
   };
 
   private updateContextAnchor(): void {
-    const compact = this.presentation === 'desktop' && !this.expanded;
+    const compact = this.isCompactRail();
     if (!compact || this.contextTrigger.hidden) {
       if (this.contextTrigger.parentElement !== this.contextSlotTarget) this.contextSlotTarget.append(this.contextTrigger);
       this.observeTaskDetailAnchor(false);
@@ -416,6 +439,10 @@ export default class SidebarController extends Controller {
     }
     this.compactLayout = compact;
     this.updateCompactControlTitles();
+  }
+
+  private isCompactRail(): boolean {
+    return this.presentation === 'desktop' && (this.mediumLayout || !this.expanded);
   }
 
   private restoreInert(): void {

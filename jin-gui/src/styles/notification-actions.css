@@ -1,0 +1,121 @@
+/* Durable notification actions: calm operational controls with explicit RSVP tones. */
+
+.notification-action-surfaces {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}
+
+.notification-rsvp,
+.notification-action-set {
+  display: grid;
+  gap: var(--space-1);
+  padding-block-start: var(--space-1);
+  border-block-start: 1px solid var(--separator);
+}
+
+.notification-action-set__heading {
+  margin: 0;
+  color: var(--label-secondary);
+  font-size: var(--text-footnote-size);
+  font-weight: 650;
+  line-height: var(--text-footnote-line);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.notification-rsvp__choices,
+.notification-action-set__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.notification-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-half);
+  box-sizing: border-box;
+  min-block-size: var(--coarse-hit-target);
+  max-inline-size: 100%;
+  padding: calc(var(--space-half) + 1px) var(--space-1);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  background: var(--control-surface);
+  color: var(--label);
+  font: inherit;
+  font-size: var(--text-footnote-size);
+  font-weight: 600;
+  line-height: var(--text-footnote-line);
+  cursor: pointer;
+}
+
+.notification-action svg { inline-size: 1rem; block-size: 1rem; flex: 0 0 auto; }
+.notification-action__label { min-inline-size: 0; overflow-wrap: anywhere; }
+.notification-action:hover { background: var(--fill-secondary); }
+.notification-action:focus-visible,
+.notification-snooze-menu__trigger:focus-visible { box-shadow: var(--workspace-focus-ring); }
+.notification-action:disabled { cursor: not-allowed; opacity: .52; }
+
+.notification-action--rsvp-allow { border-color: color-mix(in srgb, var(--feedback-success-text) 46%, var(--control-edge)); }
+.notification-action--rsvp-maybe { border-color: color-mix(in srgb, var(--system-orange) 52%, var(--control-edge)); }
+.notification-action--rsvp-refuse { border-color: color-mix(in srgb, var(--feedback-danger-text) 45%, var(--control-edge)); }
+.notification-action--rsvp-allow svg { color: var(--feedback-success-text); }
+.notification-action--rsvp-maybe svg { color: var(--system-orange); }
+.notification-action--rsvp-refuse svg { color: var(--feedback-danger-text); }
+.notification-action--danger { border-color: var(--control-edge); color: var(--label-secondary); }
+.notification-action--danger:hover { border-color: color-mix(in srgb, var(--feedback-danger-text) 45%, var(--control-edge)); color: var(--feedback-danger-text); }
+.notification-action--rsvp-allow[aria-pressed='true'] { background: color-mix(in srgb, var(--feedback-success-text) 14%, var(--control-surface)); }
+.notification-action--rsvp-maybe[aria-pressed='true'] { background: color-mix(in srgb, var(--system-orange) 15%, var(--control-surface)); }
+.notification-action--rsvp-refuse[aria-pressed='true'] { background: color-mix(in srgb, var(--feedback-danger-text) 12%, var(--control-surface)); }
+
+.notification-rsvp__state {
+  margin: 0;
+  color: var(--label-secondary);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-line);
+}
+
+.notification-snooze-menu { position: relative; }
+.notification-snooze-menu__trigger { list-style: none; }
+.notification-snooze-menu__trigger::-webkit-details-marker { display: none; }
+.notification-snooze-menu__trigger svg:last-child { inline-size: .875rem; color: var(--label-secondary); }
+.notification-snooze-menu[open] .notification-snooze-menu__trigger { background: var(--fill-secondary); }
+.notification-snooze-menu__items {
+  position: absolute;
+  z-index: 20;
+  display: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-half);
+  min-inline-size: min(17rem, calc(100vw - var(--space-4)));
+  max-block-size: min(var(--notification-menu-max-height, 18rem), calc(100vh - var(--space-4)));
+  overflow-y: auto;
+  padding: var(--space-half);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  transform: translateX(var(--notification-menu-inline-shift, 0px));
+}
+.notification-snooze-menu[open] .notification-snooze-menu__items { display: grid; inset-inline-start: 0; inset-block-end: calc(100% + var(--space-half)); }
+.notification-snooze-menu[data-menu-direction='down'][open] .notification-snooze-menu__items { inset-block-start: calc(100% + var(--space-half)); inset-block-end: auto; }
+.notification-action--menu { justify-content: flex-start; border-color: transparent; background: transparent; color: var(--label); }
+.notification-action--menu:hover,
+.notification-action--menu:focus-visible { background: var(--fill-secondary); }
+
+@media (max-width: 32rem) {
+  /* RSVP remains unmistakable at 160% text: a vertical choice list is calmer
+   * than splitting action verbs inside narrow equal-width columns. */
+  .notification-rsvp__choices { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .notification-rsvp__choices .notification-action { justify-content: flex-start; }
+  .notification-rsvp__choices .notification-action__label { overflow-wrap: normal; word-break: normal; }
+  .notification-snooze-menu__items { min-inline-size: min(16rem, calc(100vw - var(--space-4))); }
+}
+
+@media (forced-colors: active) {
+  .notification-action--rsvp-allow,
+  .notification-action--rsvp-maybe,
+  .notification-action--rsvp-refuse,
+  .notification-action--danger { border-color: ButtonText; color: ButtonText; }
+  .notification-action[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -3px; }
+}

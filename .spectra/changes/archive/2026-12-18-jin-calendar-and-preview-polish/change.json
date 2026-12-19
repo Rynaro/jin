@@ -1,0 +1,49 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-calendar-and-preview-polish",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-JIN-01",
+      "given": "An event preview with secondary actions",
+      "when": "The preview is opened on a narrow or wide screen",
+      "then": "Jin SHALL present a compact, labelled icon with keyboard access to the existing actions.",
+      "verify_method": "Event preview tests and Portuguese browser fixture"
+    },
+    {
+      "id": "AC-JIN-02",
+      "given": "A meeting with 29 participants",
+      "when": "The participant disclosure expands",
+      "then": "Jin SHALL present structured participant rows within one scrolling preview body.",
+      "verify_method": "Browser measurements across desktop, tablet and phone widths"
+    },
+    {
+      "id": "AC-JIN-03",
+      "given": "Timed events overlap the current time in Day or Week",
+      "when": "Jin draws the current-time indicator",
+      "then": "Jin SHALL display the complete dot and line above event backgrounds while allowing event clicks through the indicator.",
+      "verify_method": "Calendar tests, Day and Week screenshots and hit testing"
+    },
+    {
+      "id": "AC-JIN-04",
+      "given": "An Agenda row in Day or Week",
+      "when": "The user opens and dismisses the preview",
+      "then": "Jin SHALL anchor the matching preview to its visible grid occurrence or the initiating row when unavailable, and return focus to the row.",
+      "verify_method": "Calendar tests and browser checks for visible, offscreen and keyboard activation"
+    },
+    {
+      "id": "AC-JIN-05",
+      "given": "Multiple scheduled events",
+      "when": "Agenda is expanded",
+      "then": "Jin SHALL show localized dates, ranges, titles and calendar identity in grouped responsive rows.",
+      "verify_method": "Calendar rendering tests and browser checks at multiple widths"
+    }
+  ],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-calendar-and-preview-polish",
+  "has_code": true
+}

@@ -1,0 +1,56 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-design-system",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "living-reference",
+      "given": "A browser without access to the Jin bridge",
+      "when": "The reference page loads",
+      "then": "The local design-system reference renders from Jin's actual tokens and component catalogue without accessing a Tauri bridge or user data.",
+      "verify_method": "Standalone production smoke and interactions"
+    },
+    {
+      "id": "documented-contract",
+      "given": "The typed component inventory",
+      "when": "A component is published",
+      "then": "Each catalogue component names its purpose, anatomy, states, behavior, accessibility, token roles, source owner, tests, and appropriate use.",
+      "verify_method": "Catalogue integrity tests and representative specimen review"
+    },
+    {
+      "id": "research-accountability",
+      "given": "The user-supplied list of 32 resources",
+      "when": "The evidence matrix is compared with the original list",
+      "then": "Every supplied reference is recorded with an official link, a useful lesson, an Adopt Adapt or Decline decision, and a Jin application.",
+      "verify_method": "Direct link and decision audit"
+    },
+    {
+      "id": "adaptive-integrity",
+      "given": "Window widths from 320 to 1440 CSS pixels",
+      "when": "The text scale changes from 100% to 160%",
+      "then": "Shared and adopted components reflow at the supported window and text-size seams without page overflow or hidden essential actions.",
+      "verify_method": "Browser geometry and screenshots"
+    },
+    {
+      "id": "preference-integrity",
+      "given": "A keyboard, mouse or touch user",
+      "when": "The appearance or accessibility preference changes",
+      "then": "Appearance, contrast, transparency, and motion settings preserve visible focus and truthful state.",
+      "verify_method": "Keyboard, color, contrast and reduced motion checks"
+    },
+    {
+      "id": "product-continuity",
+      "given": "The deterministic Jin fixture",
+      "when": "A person navigates between all six primary surfaces",
+      "then": "Today, Tasks, Notes, Calendar, Notifications, and Settings gain shared system vocabulary while their workflow-specific geometry and behavior remain intact.",
+      "verify_method": "Production visual tests, GUI suite and app build"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-design-system",
+  "has_code": true
+}

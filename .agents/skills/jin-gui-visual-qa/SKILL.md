@@ -32,7 +32,8 @@ edit may affect accepted neighboring surfaces. Select the smallest matrix that
 exercises the changed seams; use 320, 390, 760, and 1440 when the work spans
 mobile, accessibility, or the shared system. Record the sizes and states used.
 
-Check the affected surface against the dossier:
+Check the affected surface against the dossier and
+[`adaptive-design.md`](../../../docs/visual-language/adaptive-design.md):
 
 - semantic roles are used instead of raw component colors, and brand, Capture,
   selected/current, primary action, and semantic danger remain distinct;
@@ -55,4 +56,4 @@ console warnings/errors, and report untested states explicitly. Browser
 evidence can identify drift; only the owner can approve native WebKit/Tauri
 appearance, motion feel, and tap ergonomics.
 
-Headless evidence can identify regressions but cannot approve Liquid Glass quality, native WKWebView/WebKitGTK rendering, motion feel, tap ergonomics, OAuth hand-off, or real Tauri bridge behavior. Keep `CI STATUS: LOGIC VERIFIED — VISUALS NOT VERIFIED` until the owner completes the sign-off checklist in `docs/gui-testing.md`.
+Headless evidence can identify regressions but cannot approve native WKWebView/WebKitGTK rendering, motion feel, tap ergonomics, OAuth hand-off, or real Tauri bridge behavior. Keep `CI STATUS: LOGIC VERIFIED — VISUALS NOT VERIFIED` until the owner completes the sign-off checklist in `docs/gui-testing.md`. Persisted raster comparisons are separate from `visual:selftest`; do not rewrite them during implementation.

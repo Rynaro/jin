@@ -57,7 +57,7 @@ body {
 .jin-content-body {
   flex: 1 1 0%;
   overflow-y: auto;
-  padding: var(--space-3);
+  padding: var(--workspace-page-padding);
   min-height: 0;
 }
 

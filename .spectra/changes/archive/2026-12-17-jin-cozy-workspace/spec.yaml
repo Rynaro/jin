@@ -1,0 +1,62 @@
+{
+  "change_id": "jin-cozy-workspace",
+  "summary": "Implement the approved cozy Jin workspace across the shared shell and six primary GUI routes while preserving existing product behavior.",
+  "acceptance_checks": [
+    {
+      "id": "AC-COZY-01",
+      "given": "any of the six primary routes",
+      "when": "rendered at 390x844, 820x1100, and 1440x960",
+      "then": "Jin SHALL match the approved composition, hierarchy, warm palette, typography, and spacing within real-data constraints without horizontal page overflow",
+      "verify_method": "Playwright screenshots and side-by-side approved-preview review"
+    },
+    {
+      "id": "AC-COZY-02",
+      "given": "navigation at compact, medium, and expanded widths",
+      "when": "the user changes routes, opens Capture, uses Find, or enters Settings or Notifications",
+      "then": "Jin SHALL expose truthful active state, 44px coarse-pointer targets, and the same existing handlers, history, and keyboard semantics",
+      "verify_method": "controller tests plus keyboard and touch Playwright flows"
+    },
+    {
+      "id": "AC-COZY-03",
+      "given": "Today data containing current or upcoming events, due or flexible tasks, and related work",
+      "when": "the Today route renders",
+      "then": "Jin SHALL render a factual date masthead, continuous schedule, task lane, and conditional related work without duplication or browser-derived times",
+      "verify_method": "existing and focused Today render/controller tests"
+    },
+    {
+      "id": "AC-COZY-04",
+      "given": "Tasks, Notes, Calendar, Notifications, and Settings",
+      "when": "their existing list/detail, editing, selection, filtering, action, empty, loading, error, or conflict states are used",
+      "then": "Jin SHALL preserve behavior and present the states using the approved visual hierarchy",
+      "verify_method": "route-specific DOM/controller suites and Playwright state flows"
+    },
+    {
+      "id": "AC-COZY-05",
+      "given": "dark, increased-contrast, reduced-transparency, forced-colors, or reduced-motion preferences",
+      "when": "the applicable preference is enabled",
+      "then": "Jin SHALL keep text, focus, and state cues legible, encode meaning beyond color, and remove nonessential transition duration and delay",
+      "verify_method": "token/a11y tests and browser preference checks"
+    },
+    {
+      "id": "AC-COZY-06",
+      "given": "a resize across 390, 760 or 820, 960, and 1440 widths",
+      "when": "navigation or layout modes change",
+      "then": "Jin SHALL preserve route, selection, open detail, drafts, and focus",
+      "verify_method": "responsive state-retention Playwright flows"
+    },
+    {
+      "id": "AC-COZY-07",
+      "given": "the integrated GUI",
+      "when": "the named GUI gates run",
+      "then": "tests, CSS lint, production build, visual self-test, focused token/contract tests, and git diff check SHALL pass without changing persisted visual references",
+      "verify_method": "pnpm --dir jin-gui test, lint:css, build, visual:selftest, focused tests, and git diff --check"
+    },
+    {
+      "id": "AC-COZY-08",
+      "given": "final browser evidence",
+      "when": "the implementation is handed off",
+      "then": "the result SHALL remain pending native Tauri/device owner review for rendering, tap ergonomics, and motion feel",
+      "verify_method": "final verification report"
+    }
+  ]
+}

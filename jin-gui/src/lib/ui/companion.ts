@@ -333,6 +333,11 @@ export class EventCompanion {
     this.positionFloating();
   }
 
+  /** Preserve a specific trigger when visual anchoring uses a related control. */
+  setInvoker(invoker: HTMLElement | null): void {
+    this.invoker = invoker;
+  }
+
   private requiredHost(width: number): CompanionHostKind {
     return this.presentation === 'modal' ? 'modal' : companionHostKind(width);
   }
@@ -533,11 +538,18 @@ export class EventCompanion {
     this.floating.style.width = `${width}px`;
     const height = Math.min(this.floating.getBoundingClientRect().height || 420, window.innerHeight - margin * 2);
     const anchor = this.anchor?.isConnected ? this.anchor.getBoundingClientRect() : null;
-    const preferredLeft = anchor
+    const isWideAgendaRow = this.anchor?.classList.contains('calendar-timegrid__agenda-item') === true
+      && (anchor?.width ?? 0) > width * 1.5;
+    const preferredLeft = isWideAgendaRow && anchor
+      ? anchor.left
+      : anchor
       ? (anchor.right + gap + width <= window.innerWidth - margin ? anchor.right + gap : anchor.left - width - gap)
       : window.innerWidth - width - margin;
     const left = Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin));
-    const top = Math.max(margin, Math.min(anchor?.top ?? margin, window.innerHeight - height - margin));
+    const preferredTop = isWideAgendaRow && anchor
+      ? (anchor.bottom + gap + height <= window.innerHeight - margin ? anchor.bottom + gap : anchor.top - height - gap)
+      : (anchor?.top ?? margin);
+    const top = Math.max(margin, Math.min(preferredTop, window.innerHeight - height - margin));
     this.floating.style.left = `${left}px`;
     this.floating.style.top = `${top}px`;
   }
@@ -816,7 +828,7 @@ export class EventCompanion {
       const compactRows = this.previewDisplayTime
         ? rows.filter(row => row.timeZone !== config.display_tz)
         : rows;
-      region.replaceChildren(renderEventTimeComparison(compactRows) ?? '');
+      region.replaceChildren(renderEventTimeComparison(compactRows, { compact: true }) ?? '');
     }).catch(() => {
       if (generation === this.temporalComparisonGeneration && region.isConnected) region.replaceChildren();
     });

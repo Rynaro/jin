@@ -363,7 +363,10 @@ export default class NotesController extends Controller {
       onConfirm: () => this.confirmDeleteCurrentNote(),
       onClose: () => { this.pendingDeleteNoteId = null; },
     });
-    this.libraryMedia = window.matchMedia?.('(min-width: 1100px)') ?? null;
+    // The approved medium workspace keeps the real note list beside an open
+    // document.  At 760px it still has a useful reading measure and avoids a
+    // disorienting list→detail replacement during tablet resize.
+    this.libraryMedia = window.matchMedia?.('(min-width: 760px)') ?? null;
     this.libraryMedia?.addEventListener?.('change', this.onLibraryLayoutChanged);
     this.libraryRootObserver = new MutationObserver(this.onLibraryLayoutChanged);
     this.libraryRootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-text-scale'] });

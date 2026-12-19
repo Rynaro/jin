@@ -906,7 +906,17 @@ export default class CalendarViewController extends Controller {
         const slot = emptySlotCreate(date, minute, selectable, displayTz);
         if (slot) this.openCompanionCreate(slot, rendered.root.querySelector<HTMLElement>(`.calendar-timegrid__day[data-date="${date}"]`));
       },
-      onAgendaSelect: id => this.openEventDetail(id, document.activeElement instanceof HTMLElement ? document.activeElement : null),
+      onAgendaSelect: (id, control, segment) => {
+        this.timelineScroll.focusEventId = id;
+        this.captureTimelineState(true);
+        const matchingGridOccurrence = Array.from(
+          rendered.root.querySelectorAll<HTMLButtonElement>('.calendar-timegrid__event'),
+        ).find(candidate => candidate.dataset.eventId === id
+          && candidate.dataset.occurrenceDate === segment.date
+          && candidate.dataset.occurrenceStartMinute === String(segment.semanticStartMinute)
+          && this.isTimelineOccurrenceVisible(candidate, rendered.scroller));
+        this.openEventDetail(id, matchingGridOccurrence ?? control, control);
+      },
     });
     this.interactionSelectable = selectable;
     this.wireTimelineInteraction(rendered, dates, mode, selectable, displayTz);
@@ -1322,7 +1332,7 @@ export default class CalendarViewController extends Controller {
     const identity = document.createElement('div');
     identity.className = 'calendar-month-identity';
     const monthYearLabel = document.createElement('h2');
-    monthYearLabel.className = 'calendar-month-label';
+    monthYearLabel.className = 'calendar-month-label jin-route-header__title';
     const selected = new Date(`${this.selectedDate || this.toISODate(new Date())}T12:00:00`);
     monthYearLabel.textContent = this.viewMode === 'day'
       ? selected.toLocaleDateString(resolveEventLocale(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
@@ -1332,7 +1342,7 @@ export default class CalendarViewController extends Controller {
           .toLocaleDateString(resolveEventLocale(), { month: 'long', year: 'numeric' });
 
     const navContainer = document.createElement('div');
-    navContainer.className = 'calendar-month-nav';
+    navContainer.className = 'calendar-month-nav jin-action-group';
 
     const prevBtn = document.createElement('button');
     prevBtn.type = 'button';
@@ -1361,20 +1371,20 @@ export default class CalendarViewController extends Controller {
     navContainer.appendChild(nextBtn);
 
     const controls = document.createElement('div');
-    controls.className = 'calendar-month-controls';
+    controls.className = 'calendar-month-controls jin-route-header';
     if (this.viewMode === 'day') controls.classList.add('calendar-month-controls--day');
     const dragRegion = document.createElement('span');
     dragRegion.className = 'calendar-workspace-drag';
     dragRegion.setAttribute('data-tauri-drag-region', '');
     dragRegion.setAttribute('aria-hidden', 'true');
     const leading = document.createElement('div');
-    leading.className = 'calendar-month-leading';
+    leading.className = 'calendar-month-leading jin-route-header__identity';
     const contextHost = document.createElement('span');
     contextHost.className = 'calendar-context-trigger-host';
     contextHost.dataset.sidebarContextAnchor = 'events';
     leading.append(contextHost);
     const viewControls = document.createElement('div');
-    viewControls.className = 'calendar-view-controls';
+    viewControls.className = 'calendar-view-controls jin-action-group';
     if (this.viewMode !== 'day') {
       const title = document.createElement('span');
       title.className = 'calendar-workspace-title';
@@ -1812,11 +1822,31 @@ export default class CalendarViewController extends Controller {
     });
   }
 
-  private openEventDetail(id: string, anchor: HTMLElement | null = null): void {
-    void this.openEventPreview(id, anchor);
+  private isTimelineOccurrenceVisible(control: HTMLElement, scroller: HTMLElement): boolean {
+    const occurrence = control.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    // jsdom has no layout. In that environment the rendered occurrence remains
+    // the best match, while a browser requires a real viewport intersection.
+    if (occurrence.width === 0 && occurrence.height === 0 && viewport.width === 0 && viewport.height === 0) return true;
+    return occurrence.bottom > viewport.top
+      && occurrence.top < viewport.bottom
+      && occurrence.right > viewport.left
+      && occurrence.left < viewport.right;
   }
 
-  private async openEventPreview(id: string, anchor: HTMLElement | null = null): Promise<void> {
+  private openEventDetail(
+    id: string,
+    anchor: HTMLElement | null = null,
+    returnFocus: HTMLElement | null = anchor,
+  ): void {
+    void this.openEventPreview(id, anchor, returnFocus);
+  }
+
+  private async openEventPreview(
+    id: string,
+    anchor: HTMLElement | null = null,
+    returnFocus: HTMLElement | null = anchor,
+  ): Promise<void> {
     if (this.companion?.isOpen() && !await this.companion.prepareReplacement()) return;
     this.captureTimelineState(true);
     const fieldScroll = this.timeline?.scroller.scrollTop ?? 0;
@@ -1849,6 +1879,7 @@ export default class CalendarViewController extends Controller {
             scope === 'this_occurrence' || scope === 'entire_series',
         ),
       });
+      this.companion?.setInvoker(returnFocus);
       this.installTemporalAffordances(id, detail);
       if (this.timeline) {
         this.timeline.scroller.scrollTop = this.timelineScroll.top || fieldScroll;

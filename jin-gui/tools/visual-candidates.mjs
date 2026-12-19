@@ -16,11 +16,26 @@ const artifactRoot = join(root, '..', '.artifacts', 'playwright-mcp', 'ui-ux-ove
 const origin = 'http://127.0.0.1:1420';
 const mime = new Map([['.css', 'text/css'], ['.html', 'text/html'], ['.js', 'text/javascript'], ['.svg', 'image/svg+xml'], ['.webp', 'image/webp'], ['.woff', 'font/woff'], ['.woff2', 'font/woff2']]);
 const scenarios = [
-  { id: 'today-dense-390', viewport: { width: 390, height: 844 }, storage: { 'jin.fixture.todayScenario': 'dense' }, section: 'Today — agenda view', ready: '.today-focus-item__event' },
+  { id: 'today-dense-390', viewport: { width: 390, height: 844 }, storage: { 'jin.fixture.todayScenario': 'dense' }, section: 'Today — agenda view', ready: '.today-event-row[data-focus-state] .today-event-row__title' },
   { id: 'calendar-dense-1440', viewport: { width: 1440, height: 900 }, storage: { 'jin.fixture.calendarScenario': 'dense' }, section: 'Calendar', ready: '.calendar-day-grid' },
   { id: 'notifications-recovery-1280', viewport: { width: 1280, height: 800 }, storage: { 'jin.fixture.notificationsScenario': 'recovery' }, section: /Notifications/, ready: '[data-notification-select]' },
   { id: 'notes-writing-1280', viewport: { width: 1280, height: 800 }, storage: {}, section: 'Notes', ready: '.browse-row__inner[data-note-id="n1"]' },
   { id: 'tasks-planning-1280', viewport: { width: 1280, height: 800 }, storage: {}, section: 'Tasks', ready: '[data-section-name="tasks"] .task-item' },
+];
+
+// These are production-DOM contracts, deliberately separate from the five
+// platform-bound raster references above. They exercise the shell modes that
+// have the highest cross-route regression risk without asking CI to compare
+// pixels from different operating systems.
+const responsiveScenarios = [
+  { id: 'tasks-compact-320', viewport: { width: 320, height: 720 }, section: 'Tasks', ready: '[data-section-name="tasks"] .task-item', navigation: 'compact', touch: true },
+  { id: 'today-compact-390', viewport: { width: 390, height: 844 }, storage: { 'jin.fixture.todayScenario': 'dense' }, section: 'Today — agenda view', ready: '.today-event-row[data-focus-state] .today-event-row__title', navigation: 'compact', touch: true },
+  { id: 'notes-medium-760', viewport: { width: 760, height: 1024 }, section: 'Notes', ready: '.browse-row__inner[data-note-id="n1"]', navigation: 'medium', touch: true },
+  { id: 'calendar-medium-760', viewport: { width: 760, height: 1024 }, storage: { 'jin.fixture.calendarScenario': 'dense' }, section: 'Calendar', ready: '.calendar-day-grid', navigation: 'medium', touch: true },
+  { id: 'calendar-medium-820-footer', viewport: { width: 820, height: 960 }, storage: { 'jin.fixture.calendarScenario': 'dense' }, section: 'Calendar', ready: '.calendar-day-grid', navigation: 'medium', touch: true, footerPath: ['notifications', 'settings'] },
+  { id: 'calendar-expanded-1440-footer', viewport: { width: 1440, height: 960 }, storage: { 'jin.fixture.calendarScenario': 'dense' }, section: 'Calendar', ready: '.calendar-day-grid', navigation: 'expanded', footerPath: ['notifications'] },
+  { id: 'notifications-expanded-1440-dark', viewport: { width: 1440, height: 900 }, storage: { 'jin.fixture.notificationsScenario': 'recovery' }, section: /Notifications/, ready: '[data-notification-select]', navigation: 'expanded', colorScheme: 'dark' },
+  { id: 'settings-compact-320', viewport: { width: 320, height: 720 }, storage: { 'jin.fixture.databaseHealthScenario': 'damaged' }, section: 'Settings', ready: '#text-size-select', navigation: 'compact', touch: true },
 ];
 
 function parseArgs(argv) {
@@ -77,9 +92,182 @@ async function selectSection(page, name) {
   await link.waitFor({ state: 'visible' });
   await link.click();
 }
+
+async function assertResponsiveNavigation(page, scenario) {
+  const shell = page.locator('.jin-shell');
+  const reveal = page.getByRole('button', { name: 'Show navigation', exact: true });
+  const navigation = page.getByRole('navigation', { name: 'Application navigation', exact: true });
+  const route = navigation.getByRole('link', typeof scenario.section === 'string'
+    ? { name: scenario.section, exact: true }
+    : { name: scenario.section });
+
+  if (await shell.getAttribute('data-adaptive-nav') !== scenario.navigation) {
+    throw new Error(`${scenario.id} expected ${scenario.navigation} navigation presentation`);
+  }
+
+  if (scenario.navigation === 'compact') {
+    await reveal.waitFor({ state: 'visible' });
+    const tabbar = page.getByRole('navigation', { name: 'Primary navigation', exact: true });
+    const compactCapture = tabbar.getByRole('button', { name: 'Quick capture', exact: true });
+    const compactTasks = tabbar.getByRole('link', { name: 'Tasks', exact: true });
+    const compactToday = tabbar.getByRole('link', { name: 'Today', exact: true });
+    if (await page.getByRole('button', { name: 'Quick capture', exact: true }).count() !== 1) {
+      throw new Error(`${scenario.id} must expose one compact Capture action`);
+    }
+    if (!await page.locator('.jin-mobile-brand-mark').isVisible()) {
+      throw new Error(`${scenario.id} compact header did not render the Jin brand mark`);
+    }
+    await assertCoarseTarget(compactCapture, scenario.id);
+    await compactTasks.click();
+    await page.waitForFunction(() => document.querySelector('.jin-mobile-tabbar [data-section="tasks"]')?.getAttribute('aria-current') === 'page');
+    await compactToday.click();
+    await page.waitForFunction(() => document.querySelector('.jin-mobile-tabbar [data-section="today"]')?.getAttribute('aria-current') === 'page');
+    await reveal.click();
+    await route.waitFor({ state: 'visible' });
+    if (!await tabbar.evaluate(element => 'inert' in element && element.inert)) {
+      throw new Error(`${scenario.id} left the compact bar focusable behind its navigation drawer`);
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Show navigation');
+    if (await tabbar.evaluate(element => 'inert' in element && element.inert)) {
+      throw new Error(`${scenario.id} did not restore the compact bar after closing its navigation drawer`);
+    }
+    if (scenario.touch) {
+      await assertCoarseTarget(reveal, scenario.id);
+      const main = page.getByRole('main');
+      for (const [name, dialogName, action] of [
+        ['Quick capture', 'Capture or create', compactCapture],
+        ['Find', 'Find in Jin', main.getByRole('button', { name: 'Find', exact: true })],
+      ]) {
+        await assertCoarseTarget(action, scenario.id);
+        await action.focus();
+        await action.click();
+        await page.getByRole('dialog', { name: dialogName, exact: true }).waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label, name);
+      }
+    }
+    return;
+  }
+
+  if (await reveal.isVisible()) throw new Error(`${scenario.id} exposed a drawer reveal outside compact navigation`);
+  await route.waitFor({ state: 'visible' });
+  if (scenario.touch) await assertCoarseTarget(route, scenario.id);
+  if (scenario.footerPath) await assertFooterUtilityPath(page, navigation, scenario);
+}
+
+async function assertFooterUtilityPath(page, navigation, scenario) {
+  const calendar = navigation.locator('[data-section="events"]');
+  await calendar.click();
+  await page.locator('[data-section-name="events"]').waitFor({ state: 'visible' });
+  for (const section of scenario.footerPath) {
+    const utility = navigation.locator(`[data-section="${section}"]`);
+    const geometry = await utility.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const target = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+      return { receivesPointer: target === element || element.contains(target), scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+    });
+    if (!geometry.receivesPointer) throw new Error(`${scenario.id} ${section} footer utility is covered by route context`);
+    if (geometry.scrollWidth > geometry.clientWidth) throw new Error(`${scenario.id} ${section} footer utility overflows horizontally`);
+    await utility.click();
+    await page.locator(`[data-section-name="${section}"]`).waitFor({ state: 'visible' });
+    if (await utility.getAttribute('aria-current') !== 'page') throw new Error(`${scenario.id} ${section} footer utility did not become current`);
+  }
+}
+
+async function assertCoarseTarget(locator, scenarioId) {
+  const box = await locator.boundingBox();
+  if (!box || box.width < 44 || box.height < 44) {
+    throw new Error(`${scenarioId} coarse-pointer control must be at least 44 by 44 CSS pixels`);
+  }
+}
+
+async function assertResponsiveContract(page, scenario) {
+  await assertResponsiveNavigation(page, scenario);
+  await selectSection(page, scenario.section);
+  await page.locator(scenario.ready).first().waitFor({ state: 'visible' });
+  await page.evaluate(() => document.fonts.ready);
+
+  if (scenario.id === 'today-compact-390') {
+    const timeline = await page.locator('.today-event-list:not(.today-event-list--all-day) .today-event-row').first().evaluate(row => {
+      const title = row.querySelector('.today-event-row__title');
+      const before = getComputedStyle(row, '::before');
+      const markerOffset = Number.parseFloat(before.insetInlineStart || before.left);
+      const bounds = row.getBoundingClientRect();
+      const markerRadius = (Number.parseFloat(before.width) / 2) + Number.parseFloat(before.borderInlineStartWidth);
+      return { markerRight: bounds.left + markerOffset + markerRadius, titleLeft: title?.getBoundingClientRect().left ?? 0 };
+    });
+    if (!Number.isFinite(timeline.markerRight) || timeline.titleLeft <= timeline.markerRight) {
+      throw new Error(`${scenario.id} timeline marker overlaps its event title`);
+    }
+  }
+
+  const reflow = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    dark: matchMedia('(prefers-color-scheme: dark)').matches,
+    transitionDurations: Array.from(document.querySelectorAll('.jin-control, .jin-navigation-reveal'))
+      .filter(element => element instanceof HTMLElement && element.offsetParent !== null)
+      .slice(0, 8)
+      .map(element => getComputedStyle(element).transitionDuration),
+  }));
+  if (reflow.scrollWidth > reflow.clientWidth) {
+    throw new Error(`${scenario.id} introduced page-level horizontal overflow (${reflow.scrollWidth}px > ${reflow.clientWidth}px)`);
+  }
+  if (!reflow.reduced) throw new Error(`${scenario.id} did not enable the reduced-motion media preference`);
+  if (scenario.colorScheme === 'dark' && !reflow.dark) throw new Error(`${scenario.id} did not enable dark appearance`);
+  if (reflow.transitionDurations.some(duration => duration.split(',').some(value => Number.parseFloat(value) > 0.01))) {
+    throw new Error(`${scenario.id} left an animated shared control active under reduced motion`);
+  }
+}
+
+async function runResponsiveContracts() {
+  await assertFreshBuild();
+  const fixtureSource = await readFile(fixtureScript, 'utf8');
+  const browser = await chromium.launch({ executablePath: await browserPath(), headless: true });
+  try {
+    for (const scenario of responsiveScenarios) {
+      const context = await browser.newContext({
+        viewport: scenario.viewport,
+        locale: 'en-US',
+        timezoneId: 'UTC',
+        reducedMotion: 'reduce',
+        colorScheme: scenario.colorScheme ?? 'light',
+        isMobile: Boolean(scenario.touch),
+        hasTouch: Boolean(scenario.touch),
+      });
+      await context.addInitScript(storage => {
+        for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
+      }, scenario.storage ?? {});
+      await context.addInitScript({ content: fixtureSource });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+      page.on('pageerror', error => errors.push(error.message));
+      try {
+        await page.clock.setFixedTime(new Date('2026-08-20T10:00:00Z'));
+        await page.route(`${origin}/**`, fulfillDist);
+        await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+        const bridge = await page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function');
+        if (!bridge) throw new Error(`fixture bridge was not installed before ${scenario.id} boot`);
+        await assertResponsiveContract(page, scenario);
+        if (errors.length) throw new Error(`${scenario.id} console errors: ${errors.join('\n')}`);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
 async function assertScenario(page, scenario) {
   await page.locator(scenario.ready).first().waitFor({ state: 'visible' });
-  if (scenario.id === 'today-dense-390') { const focus = await page.locator('.today-focus-item__event').count(); const scheduled = await page.getByRole('region', { name: 'Scheduled events' }).getByRole('button', { name: /^Open event:/ }).count(); if (focus < 2 || scheduled < 12) throw new Error(`dense Today expected two focus controls and twelve scheduled event controls, found ${focus} and ${scheduled}`); }
+  if (scenario.id === 'today-dense-390') {
+    const scheduled = await page.getByRole('region', { name: 'Scheduled events' }).getByRole('button', { name: /^Open event:/ }).count();
+    const focus = await page.locator('.today-event-row[data-focus-state] .today-event-row__focus-status:not(.hidden)').count();
+    if (focus < 2 || scheduled < 12) throw new Error(`dense Today expected two embedded focus statuses and twelve scheduled event controls, found ${focus} and ${scheduled}`);
+  }
   else if (scenario.id === 'calendar-dense-1440') { const month = page.getByRole('button', { name: 'Month', exact: true }); if (await month.getAttribute('aria-pressed') !== 'true') await month.click(); const cell = page.locator('.calendar-day-button[data-date="2026-08-20"]').locator('xpath=ancestor::*[contains(@class, "calendar-day-cell")]'); const allEvents = cell.locator('.calendar-event-chip'); const total = await allEvents.count(); if (total !== 16) throw new Error(`dense Calendar expected 16 unique Aug 20 events, found ${total}`); const more = cell.locator('.calendar-event-more'); await more.waitFor({ state: 'visible' }); const visible = await allEvents.evaluateAll(events => events.filter(event => !event.hidden && getComputedStyle(event).display !== 'none').length); if ((await more.getAttribute('aria-label')) !== `${total - visible} More Events`) throw new Error('dense Calendar overflow label did not match rendered event count'); }
   else if (scenario.id === 'notifications-recovery-1280') { await page.getByRole('option', { name: /Vendor contract review/i }).click(); await page.getByRole('button', { name: 'Retry' }).waitFor({ state: 'visible' }); }
   else if (scenario.id === 'notes-writing-1280') await prepareWritingScenario(page);
@@ -276,6 +464,7 @@ async function selftest() {
     } finally {
       await writeFile(buildManifest, stamp);
     }
+    await runResponsiveContracts();
     const context = sourceContext();
     await capture(record, scenarios, async (page, captured) => {
       await verifyRasterScenario(page, captured, record, context);
@@ -284,7 +473,7 @@ async function selftest() {
     await expectRejection(() => selectedScenarios(['not-a-scenario']), 'unknown visual scenario');
     await expectRejection(() => parseArgs(['--record', '--reason', 'no mutation writes', '--test-visible-mutation']), 'test mutations require --compare');
     if (await referenceDigest(references, scenarios) !== before) throw new Error('invalid flags modified ephemeral references');
-    console.log('visual reference selftest: pass (stale-build → live UI capture → 1:1 lossless raster record → fresh compare → visible mutation fails → fresh restore → environment mismatch/invalid flags fail; references unchanged)');
+    console.log('visual reference selftest: pass (stale-build → adaptive production-DOM contracts → live UI capture → 1:1 lossless raster record → fresh compare → visible mutation fails → fresh restore → environment mismatch/invalid flags fail; references unchanged)');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

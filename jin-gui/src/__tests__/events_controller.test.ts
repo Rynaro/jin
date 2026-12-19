@@ -520,7 +520,8 @@ describe('renderEventDetail — temporal display', () => {
       noopNavigate
     );
     const tzEl = el.detailContent.querySelector('.event-detail__tz');
-    expect(tzEl?.textContent).toBe('America/New_York');
+    expect(tzEl?.textContent).toBe('New York');
+    expect(tzEl?.getAttribute('title')).toBe('America/New_York');
   });
 
   it('does not render tz label for all-day events', () => {
@@ -626,8 +627,8 @@ describe('renderEventDetail — Google meeting metadata', () => {
         allowed_conference_solution_types: [], writable: true, state: 'pending' },
       conference_data: { pendingCreateRequest: { requestId: 'request', conferenceSolutionKey: { type: 'hangoutsMeet' } } },
     }), noopNavigate);
-    expect(el.detailContent.querySelector('.event-detail__source-label')?.textContent).toBe('Google Calendar · Personal calendar');
-    expect(el.detailContent.querySelector('.event-detail__destination')?.textContent).toContain('Personal — Personal calendar');
+    expect(el.detailContent.querySelector('.event-detail__source-label')?.textContent).toBe('Google Calendar · Personal calendar · Personal');
+    expect(el.detailContent.querySelector('.event-detail__destination')?.textContent).toContain('Created in Jin');
     expect(el.detailContent.querySelector('.event-detail__sync-state')?.textContent).toContain('waiting to sync');
     expect(el.detailContent.querySelector('.event-detail__conference-state')?.textContent).toContain('Sync this event');
     expect(el.detailContent.textContent).not.toContain('Google Meet is being created');
@@ -769,7 +770,7 @@ describe('renderEventDetail — Google meeting metadata', () => {
       reminders: { useDefault: false },
     }), noopNavigate);
     const sections = [...el.detailContent.querySelectorAll<HTMLElement>('.event-detail__metadata-section')];
-    expect(sections).toHaveLength(4);
+    expect(sections).toHaveLength(3);
     expect(sections.every((section) => Boolean(section.getAttribute('aria-label')))).toBe(true);
     expect(sections.every((section) => section.querySelector('h3') !== null)).toBe(true);
   });
@@ -966,7 +967,7 @@ describe('Event detail capability controller gates (AC-022–AC-028)', () => {
           <div class="calendar-widget__footer"><button class="calendar-widget__today-btn">Today</button><button class="calendar-widget__clear-btn">Clear</button><button class="calendar-widget__commit-btn" hidden>Use dates</button></div>
         </div>
       </template>
-      <section data-controller="events" data-action="jin:section-activated->events#activateSection jin:open-detail->events#openDetail">
+      <section data-controller="events" data-action="jin:section-activated->events#activateSection jin:open-detail->events#openDetail jin:event-context-attached@window->events#contextAttached jin:event-context-dismissed@window->events#contextDismissed">
         <button class="calendar-global-add">Add Event</button>
         <div data-events-target="detailPanel" class="events-detail-pane hidden">
           <button class="calendar-back-btn"><span>Calendar</span></button>
@@ -1303,15 +1304,41 @@ describe('Event detail capability controller gates (AC-022–AC-028)', () => {
     const link = vi.fn();
     host.addEventListener('jin:open-attach', attach);
     host.addEventListener('jin:open-link', link);
-    const actions = [...document.querySelectorAll<HTMLButtonElement>('.event-detail__context-search')];
-    actions.find(button => button.textContent === 'Find prep note')?.click();
-    actions.find(button => button.textContent === 'Find related note')?.click();
+    const actions = [...document.querySelectorAll<HTMLButtonElement>('.event-tools-menu__item')];
+    actions.find(button => button.dataset.tool === 'findPrep')?.click();
+    actions.find(button => button.dataset.tool === 'findRelated')?.click();
     expect((attach.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
       context: 'event-prep', targetId: 'evt-001', targetTitle: 'Test Event',
     });
     expect((link.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
       context: 'event-related', sourceId: 'evt-001', sourceTitle: 'Test Event',
     });
+  });
+
+  it('restores focus to the newly attached event resource after canonical refresh', async () => {
+    const detail = makeDetail({ backlinks: [makeEventBacklink({ source_id: 'note-added', source_title: 'Project brief' })] });
+    await start(detail);
+    window.dispatchEvent(new CustomEvent('jin:event-context-attached', {
+      detail: { id: detail.event.id, linkedId: 'note-added' },
+    }));
+    await flushController();
+    expect(document.activeElement).toBe(document.querySelector('[data-link-id="note-added"]'));
+  });
+
+  it('returns focus to Jin tools when a contextual resource dialog is dismissed', async () => {
+    const detail = makeDetail();
+    await start(detail);
+    window.dispatchEvent(new CustomEvent('jin:event-context-dismissed', { detail: { id: detail.event.id } }));
+    expect(document.activeElement).toBe(document.querySelector('.event-tools-menu__trigger'));
+  });
+
+  it('does not move focus when a contextual dialog belongs to another event', async () => {
+    await start(makeDetail());
+    const title = document.querySelector<HTMLElement>('.browse-detail__title')!;
+    title.tabIndex = -1;
+    title.focus();
+    window.dispatchEvent(new CustomEvent('jin:event-context-dismissed', { detail: { id: 'other-event' } }));
+    expect(document.activeElement).toBe(title);
   });
 
   it('localizes detail bridge failures without passing through English messages', async () => {

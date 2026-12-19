@@ -15,7 +15,6 @@ import {
 
 import type {
   ConferenceEntryPointDto,
-  EventAttendeeDto,
   EventDto,
   EventBacklinkDto,
   EventDetailDto,
@@ -32,6 +31,9 @@ import type { BrowseNavigateCallback } from '../notes/render';
 import { eventMessage, resolveEventLocale, type EventLocaleKey } from './locale';
 import { eventRemovalLabels } from './removal';
 import { renderInvitationResponseControls, type InvitationResponseChoice } from './invitation';
+import { buildEventParticipantRow } from './preview';
+import { createEventToolsMenu } from './tools_menu';
+import { hasSimpleEventDescriptionMarkup, renderSafeEventDescription } from './rich_description';
 
 // ── Interface types ───────────────────────────────────────────────────────────
 
@@ -63,6 +65,12 @@ export interface EventDetailRenderOptions {
 export interface EventsTemplates {
   eventBrowseRow: HTMLTemplateElement;
   backlinkRow: HTMLTemplateElement;
+}
+
+function usesProviderDescriptionMarkup(event: EventDto): boolean {
+  const source = event.source.trim().toLocaleLowerCase();
+  const authority = event.authority.trim().toLocaleLowerCase();
+  return source !== 'jin' || (authority !== 'jin' && authority !== 'local');
 }
 
 // ── Lifecycle helpers ─────────────────────────────────────────────────────────
@@ -171,6 +179,13 @@ export function renderEventDetail(
 
   const headerActions = document.createElement('div');
   headerActions.className = 'event-detail__header-actions';
+
+  const joinHref = conferenceJoinHref(event);
+  if (joinHref) {
+    const join = externalLink(eventMessage('joinMeeting', locale), joinHref, 'event-detail__join-link btn-primary');
+    join.setAttribute('aria-label', eventMessage('joinMeeting', locale));
+    headerActions.appendChild(join);
+  }
   if (detail.capabilities.can_edit && options.onEdit) {
     const edit = document.createElement('button');
     edit.type = 'button';
@@ -188,6 +203,20 @@ export function renderEventDetail(
     destructive.addEventListener('click', () => options.onRemove?.(detail));
     headerActions.appendChild(destructive);
   }
+  const tools = createEventToolsMenu({
+    locale,
+    actions: {
+      newPrep: options.onCreatePrepNote ? () => options.onCreatePrepNote?.(detail) : undefined,
+      findPrep: onAttach ? () => onAttach('', event.id) : undefined,
+      findRelated: onLink ? () => onLink(event.id, '') : undefined,
+    },
+  });
+  if (tools) {
+    const toolsRegion = document.createElement('div');
+    toolsRegion.className = 'event-detail__tools';
+    toolsRegion.appendChild(tools);
+    headerActions.appendChild(toolsRegion);
+  }
   header.appendChild(headerActions);
   article.appendChild(header);
 
@@ -204,17 +233,46 @@ export function renderEventDetail(
     : membership.provider === 'google'
     ? eventMessage('sourceGoogle', locale)
     : eventMessage('sourceJin', locale);
-  sourceBadgeEl.setAttribute('aria-label', srcLabel);
+  sourceBadgeEl.setAttribute(
+    'aria-label',
+    routedGoogle
+      ? [eventMessage('googleDestination', locale), membership.label, membership.accountAlias].filter(Boolean).join(' · ')
+      : srcLabel,
+  );
   sourceBadgeEl.dataset.source = membership.provider;
 
-  const sourceIconEl = document.createElement('i');
-  sourceIconEl.className = 'event-detail__source-icon';
-  sourceIconEl.setAttribute('data-lucide', sourceBadgeIcon(routedGoogle ? 'google' : event.source));
+  const sourceIconEl = routedGoogle ? document.createElement('span') : document.createElement('i');
+  sourceIconEl.className = routedGoogle
+    ? 'event-detail__calendar-dot event-preview__color'
+    : 'event-detail__source-icon';
   sourceIconEl.setAttribute('aria-hidden', 'true');
+  if (routedGoogle) {
+    sourceIconEl.setAttribute('data-calendar-color', membership.color);
+  } else {
+    sourceIconEl.setAttribute('data-lucide', sourceBadgeIcon(event.source));
+  }
 
   const sourceLabelEl = document.createElement('span');
   sourceLabelEl.className = 'event-detail__source-label';
-  sourceLabelEl.textContent = srcLabel;
+  if (routedGoogle) {
+    // Keep the provider in the accessible name while the calendar and account
+    // form one compact, familiar identity line.
+    const provider = document.createElement('span');
+    provider.className = 'event-detail__source-provider';
+    provider.textContent = `${eventMessage('googleDestination', locale)} · `;
+    const calendar = document.createElement('span');
+    calendar.className = 'event-detail__source-calendar';
+    calendar.textContent = membership.label;
+    sourceLabelEl.append(provider, calendar);
+    if (membership.accountAlias) {
+      const account = document.createElement('span');
+      account.className = 'event-detail__source-account';
+      account.textContent = ` · ${membership.accountAlias}`;
+      sourceLabelEl.appendChild(account);
+    }
+  } else {
+    sourceLabelEl.textContent = srcLabel;
+  }
 
   sourceBadgeEl.appendChild(sourceIconEl);
   sourceBadgeEl.appendChild(sourceLabelEl);
@@ -259,7 +317,6 @@ export function renderEventDetail(
 
   if (event.sync_context?.provider === 'google') {
     const route = event.sync_context;
-    const membership = calendarMembershipIdentity(event, eventMessage('jinCalendarName', locale));
     const destination = document.createElement('p');
     destination.className = 'event-detail__destination text-footnote';
     const provenance = calendarProvenanceLabel(event, {
@@ -267,11 +324,14 @@ export function renderEventDetail(
       sourceGoogle: eventMessage('sourceGoogle', locale),
       sourceJin: eventMessage('sourceJin', locale),
     });
-    const membershipLine = `${membership.accountAlias} — ${membership.label}`;
-    destination.textContent = event.source === 'jin'
-      ? `${membershipLine} · ${provenance}`
-      : membershipLine;
-    sourceContext.appendChild(destination);
+    if (event.source === 'jin') {
+      // A Jin-created event routed through Google benefits from keeping its
+      // provenance and its destination. External Google events already
+      // identify their account in the compact calendar line above.
+      const destinationLabel = [membership.accountAlias, membership.label].filter(Boolean).join(' — ');
+      destination.textContent = [destinationLabel, provenance].filter(Boolean).join(' · ');
+      sourceContext.appendChild(destination);
+    }
     if (route.state === 'pending' || route.state === 'synced') {
       const syncState = document.createElement('p');
       syncState.className = 'event-detail__sync-state text-footnote';
@@ -308,30 +368,6 @@ export function renderEventDetail(
       sourceContext.appendChild(sync);
     }
   }
-  article.appendChild(sourceContext);
-
-  if (detail.capabilities.read_only_reason) {
-    const notice = document.createElement('p');
-    notice.className = 'event-detail__read-only';
-    notice.setAttribute('role', 'status');
-    notice.textContent = eventMessage(
-      detail.capabilities.read_only_reason === 'cancelled'
-        ? 'readCancelled'
-        : detail.capabilities.read_only_reason === 'recurring_milestone_1'
-          ? 'readRecurring'
-          : 'readExternal',
-      locale,
-    );
-    article.appendChild(notice);
-    if (event.source.toLowerCase() === 'google' && !event.organizer && event.sync_context?.writable && options.onRefreshGoogleDetails) {
-      const refresh = document.createElement('button');
-      refresh.type = 'button'; refresh.className = 'btn-secondary event-detail__refresh-provider';
-      refresh.textContent = 'Refresh event details';
-      refresh.addEventListener('click', () => options.onRefreshGoogleDetails?.(detail));
-      article.appendChild(refresh);
-    }
-  }
-
   // ── Temporal display (tz-aware) ───────────────────────────────────────────
   const timeSection = document.createElement('div');
   timeSection.className = 'event-detail__time-section';
@@ -358,7 +394,8 @@ export function renderEventDetail(
   if (event.start_tzid && !event.is_all_day && !event.floating) {
     const tzEl = document.createElement('p');
     tzEl.className = 'event-detail__tz text-footnote color-secondary';
-    tzEl.textContent = event.start_tzid;
+    tzEl.textContent = event.start_tzid.split('/').at(-1)?.replaceAll('_', ' ') || event.start_tzid;
+    tzEl.title = event.start_tzid;
     timeSection.appendChild(tzEl);
   }
   const comparisonRegion = document.createElement('div');
@@ -367,6 +404,29 @@ export function renderEventDetail(
   timeSection.appendChild(comparisonRegion);
 
   article.appendChild(timeSection);
+  article.appendChild(sourceContext);
+
+  if (detail.capabilities.read_only_reason) {
+    const notice = document.createElement('p');
+    notice.className = 'event-detail__read-only';
+    notice.setAttribute('role', 'status');
+    notice.textContent = eventMessage(
+      detail.capabilities.read_only_reason === 'cancelled'
+        ? 'readCancelled'
+        : detail.capabilities.read_only_reason === 'recurring_milestone_1'
+          ? 'readRecurring'
+          : 'readExternal',
+      locale,
+    );
+    article.appendChild(notice);
+    if (event.source.toLowerCase() === 'google' && !event.organizer && event.sync_context?.writable && options.onRefreshGoogleDetails) {
+      const refresh = document.createElement('button');
+      refresh.type = 'button'; refresh.className = 'btn-secondary event-detail__refresh-provider';
+      refresh.textContent = 'Refresh event details';
+      refresh.addEventListener('click', () => options.onRefreshGoogleDetails?.(detail));
+      article.appendChild(refresh);
+    }
+  }
 
   const invitation = detail.capabilities.collaboration?.invitation;
   let operationStatus: HTMLParagraphElement | null = null;
@@ -401,13 +461,18 @@ export function renderEventDetail(
 
   // ── Description ───────────────────────────────────────────────────────────
   if (event.description) {
-    const descEl = document.createElement('p');
+    const descEl = document.createElement('div');
     descEl.className = 'event-detail__description text-body';
-    descEl.textContent = event.description;
+    if (usesProviderDescriptionMarkup(event) && hasSimpleEventDescriptionMarkup(event.description)) {
+      descEl.classList.add('event-detail__description--rich');
+      descEl.appendChild(renderSafeEventDescription(event.description));
+    } else {
+      descEl.textContent = event.description;
+    }
     article.appendChild(descEl);
   }
 
-  const meetingMetadata = buildGoogleMeetingMetadata(event, locale, detail, options.onManageMeet);
+  const meetingMetadata = buildGoogleMeetingMetadata(event, locale, detail, options.onManageMeet, Boolean(joinHref));
   if (meetingMetadata) article.appendChild(meetingMetadata);
 
   if (detail.capabilities.originating_task) {
@@ -427,24 +492,9 @@ export function renderEventDetail(
   );
   if (prepNotes.length > 0) {
     const prepSection = buildPrepNotesSection(prepNotes, templates, onNavigate, locale, onAttach
-      ? () => onAttach('', event.id)
+      ? undefined
       : undefined);
     article.appendChild(prepSection);
-  } else if (onAttach) {
-    article.appendChild(buildEmptyContextAction(
-      eventMessage('prepNotes', locale),
-      eventMessage('findPrep', locale),
-      () => onAttach('', event.id),
-    ));
-  }
-
-  if (options.onCreatePrepNote) {
-    const create = document.createElement('button');
-    create.type = 'button';
-    create.className = 'btn-secondary event-detail__new-prep';
-    create.textContent = eventMessage('newPrepNote', locale);
-    create.addEventListener('click', () => options.onCreatePrepNote?.(detail));
-    article.append(create);
   }
 
   // ── All backlinks (remaining, for full context) ────────────────────────────
@@ -453,15 +503,9 @@ export function renderEventDetail(
   );
   if (otherBacklinks.length > 0) {
     const backlinksSection = buildEventBacklinksSection(otherBacklinks, templates, onNavigate, locale, onLink
-      ? () => onLink(event.id, '')
+      ? undefined
       : undefined);
     article.appendChild(backlinksSection);
-  } else if (onLink) {
-    article.appendChild(buildEmptyContextAction(
-      eventMessage('related', locale),
-      eventMessage('findRelated', locale),
-      () => onLink(event.id, ''),
-    ));
   }
 
   if (event.source.toLowerCase() === 'google') {
@@ -506,11 +550,11 @@ function buildGoogleMeetingMetadata(
   locale: EventLocaleKey,
   detail: EventDetailDto,
   onManageMeet?: (detail: EventDetailDto, action: 'add' | 'retry' | 'remove') => void,
+  joinIsPrimary = false,
 ): HTMLElement | null {
   const sections = [
-    buildOrganizerSection(event, locale),
-    buildAttendeesSection(event.attendees, event.attendees_omitted, locale),
-    buildConferenceSection(event, locale, detail, onManageMeet),
+    buildPeopleSection(event, locale),
+    buildConferenceSection(event, locale, detail, onManageMeet, joinIsPrimary),
     buildEventRemindersSection(event.reminders, locale),
   ].filter((section): section is HTMLElement => section !== null);
   if (sections.length === 0) return null;
@@ -537,88 +581,61 @@ function metadataSection(title: string, className: string, iconName: string): HT
   return section;
 }
 
-function identityLabel(
-  identity: { displayName?: string; email?: string; self?: boolean },
-  locale: EventLocaleKey,
-): string | null {
-  const displayName = identity.displayName?.trim();
-  const email = identity.email?.trim();
-  if (displayName && email && displayName !== email) return `${displayName} · ${email}`;
-  if (displayName) return displayName;
-  if (email) return email;
-  if (identity.self) return eventMessage('you', locale);
-  return null;
-}
+function buildPeopleSection(event: EventDto, locale: EventLocaleKey): HTMLElement | null {
+  const attendees = (event.attendees ?? []).filter(attendee =>
+    attendee.self !== true && attendee.resource !== true && attendee.organizer !== true,
+  );
+  const organizerName = event.organizer?.displayName ?? event.organizer?.email;
+  const calendarName = calendarMembershipIdentity(event, eventMessage('jinCalendarName', locale)).label;
+  const meaningfulOrganizer = Boolean(
+    organizerName && organizerName.trim().toLocaleLowerCase() !== calendarName.trim().toLocaleLowerCase(),
+  );
+  if (!meaningfulOrganizer && attendees.length === 0 && !event.attendees_omitted) return null;
 
-function buildOrganizerSection(event: EventDto, locale: EventLocaleKey): HTMLElement | null {
-  if (!event.organizer) return null;
-  const label = identityLabel(event.organizer, locale);
-  if (!label) return null;
-  const section = metadataSection(eventMessage('organizer', locale), 'event-detail__organizer', 'user-round');
-  const identity = document.createElement('p');
-  identity.className = 'event-detail__identity text-callout';
-  identity.textContent = label;
-  if (event.organizer.self && Boolean(event.organizer.displayName?.trim() || event.organizer.email?.trim())) {
-    const self = document.createElement('span');
-    self.className = 'event-detail__metadata-pill jin-badge';
-    self.textContent = eventMessage('you', locale);
-    identity.append(' ', self);
+  const section = document.createElement('section');
+  section.className = 'event-detail__metadata-section event-detail__people event-detail__organizer event-detail__attendees';
+  section.setAttribute('aria-label', eventMessage('attendees', locale));
+  const accessibleHeading = document.createElement('h3');
+  accessibleHeading.className = 'sr-only';
+  accessibleHeading.textContent = eventMessage('attendees', locale);
+  section.appendChild(accessibleHeading);
+  const details = document.createElement('details');
+  details.className = 'event-preview__guests event-detail__guests';
+  details.open = attendees.length <= 8;
+  const summary = document.createElement('summary');
+  summary.className = 'event-preview__section-title';
+  const count = attendees.length > 0 ? ` · ${attendees.length}${event.attendees_omitted ? '+' : ''}` : '';
+  summary.textContent = `${eventMessage('attendees', locale)}${count}`;
+  details.appendChild(summary);
+  const body = document.createElement('div');
+  body.className = 'event-preview__guests-body';
+  if (meaningfulOrganizer && event.organizer) {
+    const organizerList = document.createElement('ul');
+    organizerList.className = 'event-preview__guest-list event-preview__guest-list--organizer';
+    organizerList.setAttribute('role', 'list');
+    organizerList.appendChild(buildEventParticipantRow(event.organizer, locale, true));
+    body.appendChild(organizerList);
   }
-  section.appendChild(identity);
-  return section;
-}
-
-function attendeeResponseLabel(status: string | undefined, locale: EventLocaleKey): string {
-  switch (status) {
-    case 'accepted': return eventMessage('responseAccepted', locale);
-    case 'tentative': return eventMessage('responseTentative', locale);
-    case 'declined': return eventMessage('responseDeclined', locale);
-    case 'needsAction': return eventMessage('responseNeedsAction', locale);
-    default: return status?.trim() || eventMessage('responseNeedsAction', locale);
-  }
-}
-
-function buildAttendeesSection(
-  attendees: EventAttendeeDto[] | null | undefined,
-  attendeesOmitted: boolean | null | undefined,
-  locale: EventLocaleKey,
-): HTMLElement | null {
-  if (!attendees?.length && !attendeesOmitted) return null;
-  const section = metadataSection(eventMessage('attendees', locale), 'event-detail__attendees', 'users-round');
-  if (attendees?.length) {
+  if (attendees.length > 0) {
     const list = document.createElement('ul');
-    list.className = 'event-detail__attendee-list';
+    list.className = 'event-preview__guest-list event-detail__attendee-list';
     list.setAttribute('role', 'list');
-    attendees.forEach((attendee) => list.appendChild(buildAttendee(attendee, locale)));
-    section.appendChild(list);
+    attendees.forEach(attendee => {
+      const row = buildEventParticipantRow(attendee, locale);
+      row.classList.add('event-detail__attendee');
+      list.appendChild(row);
+    });
+    body.appendChild(list);
   }
-  if (attendeesOmitted) {
+  if (event.attendees_omitted) {
     const limited = document.createElement('p');
-    limited.className = 'event-detail__attendee-limited text-footnote';
+    limited.className = 'event-preview__attendees-limited event-detail__attendee-limited text-footnote';
     limited.textContent = eventMessage('attendeeListLimited', locale);
-    section.appendChild(limited);
+    body.appendChild(limited);
   }
+  details.appendChild(body);
+  section.appendChild(details);
   return section;
-}
-
-function buildAttendee(attendee: EventAttendeeDto, locale: EventLocaleKey): HTMLLIElement {
-  const item = document.createElement('li');
-  item.className = 'event-detail__attendee';
-  const identity = document.createElement('span');
-  identity.className = 'event-detail__attendee-identity';
-  identity.textContent = identityLabel(attendee, locale) ?? eventMessage('guest', locale);
-  const state = document.createElement('span');
-  state.className = 'event-detail__response-state';
-  state.dataset.response = attendee.responseStatus || 'needsAction';
-  state.textContent = attendeeResponseLabel(attendee.responseStatus, locale);
-  item.append(identity, state);
-  if (attendee.optional) {
-    const optional = document.createElement('span');
-    optional.className = 'event-detail__metadata-pill jin-badge';
-    optional.textContent = eventMessage('optional', locale);
-    item.appendChild(optional);
-  }
-  return item;
 }
 
 function safeExternalHref(value: string | null | undefined, allowTelephone = false): string | null {
@@ -633,6 +650,14 @@ function safeExternalHref(value: string | null | undefined, allowTelephone = fal
     return null;
   }
   return null;
+}
+
+function conferenceJoinHref(event: EventDto): string | null {
+  const fromHangout = safeExternalHref(event.hangout_link);
+  if (fromHangout) return fromHangout;
+  return safeExternalHref(event.conference_data?.entryPoints?.find(
+    entry => entry.entryPointType === 'video',
+  )?.uri);
 }
 
 function externalLink(label: string, href: string, className: string): HTMLAnchorElement {
@@ -671,11 +696,11 @@ function buildConferenceSection(
   locale: EventLocaleKey,
   detail: EventDetailDto,
   onManageMeet?: (detail: EventDetailDto, action: 'add' | 'retry' | 'remove') => void,
+  joinIsPrimary = false,
 ): HTMLElement | null {
   const data = event.conference_data;
   const entryPoints = data?.entryPoints ?? [];
-  const joinHref = safeExternalHref(event.hangout_link)
-    ?? safeExternalHref(entryPoints.find((entry) => entry.entryPointType === 'video')?.uri);
+  const joinHref = conferenceJoinHref(event);
   const details = entryPoints
     .map((entry) => ({
       label: entryPointLabel(entry),
@@ -694,7 +719,7 @@ function buildConferenceSection(
   if (!joinHref && !hasDetails && !pending && !failed && !canManage) return null;
 
   const section = metadataSection(eventMessage('conferencing', locale), 'event-detail__conference', 'video');
-  if (joinHref) {
+  if (joinHref && !joinIsPrimary) {
     const join = externalLink(eventMessage('joinMeeting', locale), joinHref, 'event-detail__join-link btn-primary');
     join.setAttribute('aria-label', eventMessage('joinMeeting', locale));
     section.appendChild(join);
@@ -956,7 +981,7 @@ function buildPrepNotesSection(
   ul.setAttribute('role', 'list');
 
   for (const note of prepNotes) {
-    ul.appendChild(buildEventBacklinkItem(note, templates, onNavigate));
+    ul.appendChild(buildEventBacklinkItem(note, templates, onNavigate, locale));
   }
 
   section.appendChild(ul);
@@ -988,7 +1013,7 @@ function buildEventBacklinksSection(
   ul.setAttribute('role', 'list');
 
   for (const bl of backlinks) {
-    ul.appendChild(buildEventBacklinkItem(bl, templates, onNavigate));
+    ul.appendChild(buildEventBacklinkItem(bl, templates, onNavigate, locale));
   }
 
   section.appendChild(ul);
@@ -998,7 +1023,8 @@ function buildEventBacklinksSection(
 function buildEventBacklinkItem(
   backlink: EventBacklinkDto,
   templates: Pick<EventsTemplates, 'backlinkRow'>,
-  onNavigate: BrowseNavigateCallback
+  onNavigate: BrowseNavigateCallback,
+  locale: EventLocaleKey,
 ): HTMLElement {
   const frag = templates.backlinkRow.content.cloneNode(true) as DocumentFragment;
   const row = frag.firstElementChild as HTMLElement;
@@ -1007,12 +1033,17 @@ function buildEventBacklinkItem(
   const labelEl = row.querySelector('.browse-link-row__label');
   const idEl = row.querySelector('.browse-link-row__id');
 
-  const displayLabel = backlink.label || 'Untitled';
+  const displayLabel = backlink.source_title?.trim() || backlink.label || 'Untitled';
+  const kindLabel = resolveEventKind(backlink.source_kind) === 'notes'
+    ? eventMessage('note', locale)
+    : resolveEventKind(backlink.source_kind) === 'tasks'
+      ? eventMessage('tasks', locale)
+      : eventMessage('events', locale);
 
   if (btnEl) {
     btnEl.dataset.linkId = backlink.source_id;
     btnEl.dataset.linkKind = backlink.source_kind;
-    btnEl.setAttribute('aria-label', `${backlink.source_kind}: ${displayLabel}`);
+    btnEl.setAttribute('aria-label', `${kindLabel}: ${displayLabel}`);
     btnEl.addEventListener('click', () => {
       const kind = resolveEventKind(backlink.source_kind);
       onNavigate(kind, backlink.source_id);
@@ -1032,18 +1063,6 @@ function buildSearchButton(label: string, onSearch: () => void): HTMLButtonEleme
   button.textContent = label;
   button.addEventListener('click', onSearch);
   return button;
-}
-
-function buildEmptyContextAction(heading: string, label: string, onSearch: () => void): HTMLElement {
-  const section = document.createElement('section');
-  section.className = 'browse-detail__links-section event-detail__context-empty';
-  section.setAttribute('aria-label', heading);
-  const title = document.createElement('h3');
-  title.className = 'browse-detail__links-heading text-subheadline';
-  title.textContent = heading;
-  section.appendChild(title);
-  section.appendChild(buildSearchButton(label, onSearch));
-  return section;
 }
 
 function resolveEventKind(sourceKind: string): 'notes' | 'tasks' | 'events' {

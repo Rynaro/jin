@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "kupo"
+  },
+  "performative": "INFORM",
+  "objective": "Check comparison after end time in the Calendar composer.",
+  "context_delta": {
+    "evidence": [
+      "Locke verified the comparison follows End in DOM order and precedes the time zone disclosure.",
+      "33 GUI tests and 12 calendar projection tests passed. Responsive browser, live edits, all-day switching and visual self-test passed."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

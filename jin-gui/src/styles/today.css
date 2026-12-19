@@ -117,6 +117,15 @@
   font: 400 var(--text-subheadline-size)/1.6 var(--font-text);
 }
 
+/* The masthead establishes the day without becoming a separate hero card. */
+.today-masthead { margin-block-end: var(--workspace-section-gap); }
+.today-focus { scroll-margin-block-start: var(--space-4); }
+
+.today-date-nav__btn:focus-visible { box-shadow: var(--workspace-focus-ring); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion='1']) .today-date-nav__btn:not(:disabled):not([aria-disabled='true']):active { transform: translateY(1px); }
+}
+
 .today-focus-item__event:focus-visible,
 .today-task-row__title:focus-visible,
 .today-context-item__link:focus-visible,
@@ -164,7 +173,7 @@
 .today-schedule-clear { margin: 0 0 var(--space-3); color: var(--ink-muted); font-size: var(--text-footnote-size); }
 
 .today-event-row { position: relative; }
-.today-event-row::before { content: ''; position: absolute; inset-inline-start: calc(var(--space-2) + var(--today-timeline-time, 7.5rem) + (var(--today-timeline-gutter, var(--space-3)) / 2)); inset-block-start: calc(var(--space-2) + .65rem); z-index: 1; block-size: 10px; inline-size: 10px; border: 2px solid var(--agenda-indigo); border-radius: 50%; background: var(--agenda-canvas); transform: translate(-50%, -50%); }
+.today-event-row::before { content: ''; position: absolute; inset-inline-start: var(--today-timeline-anchor, calc(var(--space-2) + var(--today-timeline-time, 7.5rem) + (var(--today-timeline-gutter, var(--space-3)) / 2))); inset-block-start: calc(var(--space-2) + .65rem); z-index: 1; block-size: 10px; inline-size: 10px; border: 2px solid var(--agenda-indigo); border-radius: 50%; background: var(--agenda-canvas); transform: translate(-50%, -50%); }
 .today-event-row:has(.today-event-row__task:not(.hidden))::before { border-radius: 1px; }
 .today-event-row__type { color: var(--ink-muted); font-size: var(--text-caption1-size); }
 
@@ -447,6 +456,8 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
 .today-event-list {
   --today-timeline-time: 7.5rem;
   --today-timeline-gutter: var(--space-3);
+  --today-row-inline-padding: var(--space-2);
+  --today-timeline-anchor: calc(var(--today-row-inline-padding, var(--space-2)) + var(--today-timeline-time, 7.5rem) + (var(--today-timeline-gutter, var(--space-3)) / 2));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -459,10 +470,16 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
   position: absolute;
   z-index: 0;
   inset-block: var(--space-2);
-  inset-inline-start: calc(var(--space-2) + var(--today-timeline-time, 7.5rem) + (var(--today-timeline-gutter, var(--space-3)) / 2));
+  inset-inline-start: var(--today-timeline-anchor, calc(var(--space-2) + var(--today-timeline-time, 7.5rem) + (var(--today-timeline-gutter, var(--space-3)) / 2)));
   inline-size: 1px;
   content: '';
   background: var(--agenda-timeline);
+}
+
+/* At enlarged text, the time label becomes a stacked part of each row. Keep
+ * the timeline in the reserved leading gutter rather than through the label. */
+:root[data-text-scale="accessibility"] .today-event-list::before {
+  inset-inline-start: calc(var(--space-2) + 5px);
 }
 
 .today-event-list--all-day::before,
@@ -805,8 +822,9 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
   .today-page-inner { padding: var(--space-3) var(--space-2) var(--space-5); }
   .today-masthead { min-block-size: 0; margin-block-end: var(--space-3); }
   .today-masthead__landscape { display: none; }
-  .today-workspace-bar { align-items: flex-start; flex-wrap: wrap; padding: var(--space-1) var(--space-2); }
-  .today-date-nav { flex: 1 1 100%; justify-content: space-between; }
+  .today-workspace-bar { min-block-size: var(--control-height-prominent); align-items: center; flex-wrap: nowrap; padding: var(--space-half) var(--space-2); }
+  .today-workspace-bar__identity { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .today-date-nav { flex: 1 1 auto; inline-size: 100%; justify-content: space-between; flex-wrap: nowrap; }
   .today-task-row { gap: var(--space-1); }
   .today-focus-item { gap: var(--space-half); }
   .today-focus-item { grid-template-columns: minmax(0, 1fr); }
@@ -829,7 +847,26 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
 :root[data-text-scale="accessibility"] .today-desk,
 :root[data-text-scale="accessibility"] .today-desk:has(.today-context:not(.hidden)) { grid-template-columns: minmax(0, 1fr); }
 :root[data-text-scale="accessibility"] .today-workspace-bar { align-items: flex-start; flex-wrap: wrap; }
-:root[data-text-scale="accessibility"] .today-date-nav { flex: 1 1 100%; justify-content: space-between; }
+:root[data-text-scale="accessibility"] .today-date-nav {
+  display: flex;
+  flex: 1 1 auto;
+  inline-size: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-half);
+}
+:root[data-text-scale="accessibility"] .today-date-nav__today-btn,
+:root[data-text-scale="accessibility"] .today-date-nav__calendar-btn {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-text-scale="accessibility"] .today-date-nav__btn { flex: 0 0 auto; }
+:root[data-text-scale="accessibility"] .today-date-nav__btn:first-of-type { order: 1; }
+:root[data-text-scale="accessibility"] .today-date-nav__today-btn { order: 2; flex: 0 0 auto; }
+:root[data-text-scale="accessibility"] .today-date-nav__btn:nth-of-type(2) { order: 3; }
+:root[data-text-scale="accessibility"] .today-date-nav__calendar-btn { order: 4; flex: 0 0 auto; }
+:root[data-text-scale="accessibility"] .today-masthead__date { text-wrap: balance; }
 :root[data-text-scale="accessibility"] .today-context { border-inline-start: 0; border-block-start: 1px solid var(--separator); padding: var(--space-3) 0 0; }
 :root[data-text-scale="accessibility"] .today-focus-item { grid-template-columns: 1fr; }
 :root[data-text-scale="accessibility"] .today-task-row__feedback { grid-column: 2; }
@@ -848,4 +885,216 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
 
 @media (pointer: coarse) {
   .today-focus-item__event, .today-event-row__title, .today-task-row__title, .today-context-item__link { min-block-size: var(--hit-target); }
+}
+
+/* ── Approved cozy workspace composition ──────────────────────────────────
+ * The projection keeps the facts and source order.  These rules give those
+ * facts the quieter day-planning composition approved for the shared shell.
+ * They intentionally do not manufacture an event, task, or relationship. */
+.jin-content-body[data-section-name='today'] {
+  background: var(--workspace-canvas);
+}
+
+.today-workspace-bar {
+  min-block-size: 58px;
+  padding-inline: max(var(--workspace-page-padding), var(--space-3));
+  background: var(--workspace-context, var(--workspace-chrome));
+}
+
+.today-workspace-bar__identity {
+  font-weight: 700;
+}
+
+.today-page-inner {
+  max-inline-size: 76rem;
+  padding-block-start: clamp(var(--space-4), 5vw, var(--space-6));
+  padding-block-end: var(--space-8);
+}
+
+.today-masthead {
+  min-block-size: 184px;
+  align-items: center;
+  gap: clamp(var(--space-3), 6vw, var(--space-6));
+  margin-block-end: clamp(var(--space-4), 5vw, var(--space-6));
+  padding-block-end: clamp(var(--space-3), 4vw, var(--space-5));
+}
+
+.today-masthead__copy {
+  flex: 1 1 31rem;
+  gap: var(--space-2);
+}
+
+.today-masthead__date {
+  font-family: var(--notes-prose-font, var(--font-text));
+  font-size: clamp(2.25rem, 4vw, 3.65rem);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.today-masthead__summary {
+  max-inline-size: 52ch;
+  font-size: var(--text-body-size);
+  line-height: 1.5;
+}
+
+.today-masthead__landscape {
+  flex-basis: 47%;
+  inline-size: min(47%, 34rem);
+  max-inline-size: 34rem;
+  block-size: 176px;
+  object-position: right center;
+  mask-image: radial-gradient(ellipse 65% 62% at 54% 50%, var(--chroma-black) 36%, transparent 92%);
+  -webkit-mask-image: radial-gradient(ellipse 65% 62% at 54% 50%, var(--chroma-black) 36%, transparent 92%);
+}
+
+.today-desk,
+.today-desk:has(.today-context:not(.hidden)) {
+  grid-template-columns: minmax(0, 1.35fr) minmax(20rem, .75fr);
+  gap: clamp(var(--space-4), 6vw, var(--space-6));
+}
+
+/* The schedule and task lanes are independently sized. This avoids grid
+ * autoplacement leaving a sparse task rail after a long schedule. */
+.today-desk__schedule,
+.today-desk__tasks {
+  min-inline-size: 0;
+}
+
+.today-desk__tasks {
+  display: grid;
+  align-content: start;
+  gap: 0;
+}
+
+.today-focus {
+  margin: 0;
+  padding: 0 0 var(--space-3);
+}
+
+.today-focus .today-focus-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.today-focus-item {
+  padding-block: var(--space-1);
+  border-block-end: 1px solid var(--separator);
+}
+
+.today-section {
+  margin-block-end: var(--space-4);
+}
+
+.today-section__heading {
+  margin-block-end: var(--space-2);
+  padding: 0;
+  color: var(--accent-text);
+  font-size: var(--text-caption1-size);
+  font-weight: 750;
+  letter-spacing: .12em;
+}
+
+.today-event-list {
+  --today-timeline-time: 5.75rem;
+  --today-timeline-gutter: var(--space-3);
+}
+
+.today-event-list--all-day .today-event-row {
+  min-block-size: 0;
+  padding-block: var(--space-1);
+}
+
+.today-event-row {
+  min-block-size: 84px;
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--separator);
+}
+
+.today-event-row:hover { background: var(--workspace-row-hover); }
+
+.today-event-row::before {
+  inline-size: 11px;
+  block-size: 11px;
+  border-width: 2px;
+  background: var(--workspace-canvas);
+}
+
+.today-event-row[data-focus-state='now']::before {
+  border-color: var(--capture-vermilion, var(--system-red));
+  background: var(--capture-vermilion, var(--system-red));
+  box-shadow: 0 0 0 4px var(--agenda-indigo-tint);
+}
+
+.today-event-row[data-focus-state='next']::before {
+  border-color: var(--accent);
+  background: var(--workspace-canvas);
+}
+
+.today-event-row__time { padding-block-start: 2px; }
+.today-event-row__display-start { color: var(--label-secondary); font-size: var(--text-footnote-size); font-weight: 550; }
+.today-event-row__title { color: var(--label); font-size: var(--text-headline-size); font-weight: 680; line-height: 1.28; }
+.today-event-row__source-badge { order: 3; }
+.today-event-row__focus-status { order: 2; color: var(--accent-text); font-size: var(--text-caption1-size); font-weight: 720; letter-spacing: .02em; }
+
+.today-task-row {
+  grid-template-columns: var(--hit-target) minmax(0, 1fr);
+  gap: var(--space-2);
+  min-block-size: 72px;
+  padding: var(--space-2) 0;
+}
+
+.today-task-row__complete {
+  inline-size: var(--hit-target);
+  block-size: var(--hit-target);
+  min-inline-size: var(--hit-target);
+  min-block-size: var(--hit-target);
+  border-color: var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.today-task-row__complete > svg { opacity: 0; }
+.today-task-row__complete:is(:hover, :focus-visible) > svg,
+.today-task-row[data-state='complete'] .today-task-row__complete > svg { opacity: 1; }
+
+.today-task-row__title { color: var(--label); font-size: var(--text-subheadline-size); font-weight: 650; }
+.today-task-row__meta { color: var(--label-secondary); }
+.today-task-row__status { color: var(--accent-text); }
+.today-context {
+  align-self: start;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+  border-block-start: 1px solid var(--separator);
+  padding-block-start: var(--space-3);
+}
+.today-context-item { padding-block: var(--space-2); }
+
+@media (max-width: 1100px) {
+  .today-desk,
+  .today-desk:has(.today-context:not(.hidden)) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .today-desk__tasks { margin-block-start: var(--space-1); }
+}
+
+@media (max-width: 760px) {
+  .today-page-inner {
+    padding-inline: var(--space-2);
+    padding-block-start: var(--space-3);
+    padding-block-end: var(--space-6);
+  }
+  .today-masthead { display: block; min-block-size: 0; }
+  .today-masthead__copy { gap: var(--space-1); }
+  .today-masthead__date { font-size: clamp(2.1rem, 11vw, 2.9rem); }
+  .today-masthead__landscape { display: block; inline-size: 100%; max-inline-size: none; block-size: 88px; margin-block-start: var(--space-2); }
+  .today-event-row { min-block-size: 76px; }
+}
+
+@media (max-width: 560px) {
+  .today-workspace-bar { min-block-size: 0; padding-inline: var(--space-2); }
+  .today-event-list { --today-timeline-time: 4.6rem; --today-timeline-gutter: var(--space-2); --today-row-inline-padding: 0px; }
+  .today-event-row { padding-inline: 0; }
+  /* Both the rule and marker resolve through the list's one timeline anchor.
+   * This deliberately supersedes the older responsive marker calculation. */
+  .today-event-row::before { inset-inline-start: var(--today-timeline-anchor, calc(var(--today-timeline-time, 4.6rem) + (var(--today-timeline-gutter, var(--space-2)) / 2))); }
+  .today-task-row { grid-template-columns: var(--hit-target) minmax(0, 1fr); }
 }

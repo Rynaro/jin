@@ -1,0 +1,42 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-event-details-and-tools",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-EV-01",
+      "given": "A calendar event with conference or comparison zone data",
+      "when": "The full event opens",
+      "then": "Jin SHALL present the event identity, times, primary joining action and truthful sync and capability state at compact and expanded widths.",
+      "verify_method": "Event rendering tests and responsive browser fixture"
+    },
+    {
+      "id": "AC-EV-02",
+      "given": "A meeting with an organizer and 29 attendees",
+      "when": "The participant list expands",
+      "then": "Jin SHALL show the same compact attendee identity and accessible RSVP states as the preview with a single scroll surface.",
+      "verify_method": "Portuguese browser fixture and participant tests"
+    },
+    {
+      "id": "AC-EV-03",
+      "given": "An event with available note or resource actions",
+      "when": "A user operates Jin tools with a pointer or keyboard",
+      "then": "Jin SHALL provide localized actions for notes and resource links and return keyboard focus on dismissal.",
+      "verify_method": "Menu interaction tests and keyboard walkthrough"
+    },
+    {
+      "id": "AC-EV-04",
+      "given": "An existing calendar event",
+      "when": "A user manages resources or event actions",
+      "then": "Jin SHALL retain existing callbacks, data, privacy guidance and capability restrictions.",
+      "verify_method": "Event controller and resource tests"
+    }
+  ],
+  "spec_ref": "spec.yaml",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-event-details-and-tools",
+  "has_code": true
+}

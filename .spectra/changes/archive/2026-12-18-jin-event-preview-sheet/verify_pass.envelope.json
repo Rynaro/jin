@@ -1,0 +1,22 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Independent review of shared event preview from Today and Calendar.",
+  "context_delta": {
+    "evidence": [
+      "Independent source review by Locke found no implementation blocker. Added focused compact timezone regression covering dates different from the viewer date.",
+      "All 2563 GUI tests across 90 files passed. Frontend production build, CSS lint, visual:selftest and git diff --check passed, saved raster references unchanged.",
+      "Playwright verified Today and Calendar, localized display, 9 synthetic attendees, partial list safeguards, group disclosures, focus restoration, day boundaries, widths 320/390/760/1440, dark, forced colors and reduced motion. Screenshots under .artifacts/playwright-mcp/jin-event-final-*.png."
+    ],
+    "limitations": [
+      "Native visual and physical touch review remain with owner. Accessibility size 310% reflows long words and scrolls within the preview."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

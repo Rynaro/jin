@@ -1,0 +1,20 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify collapsed sidebar layout and accessibility.",
+  "context_delta": {
+    "evidence": [
+      "Independent review accepted final styles and tests.",
+      "2581 GUI tests, stylelint, typecheck and production visual self-test passed.",
+      "Playwright confirmed no horizontal overflow on 56px rail from 760 to 1440, centered icons, visible badges, 40px desktop and 44px tablet targets, short window keyboard focus and labeled drawer.",
+      "Screenshots under .artifacts/playwright-mcp/rail-*.png."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

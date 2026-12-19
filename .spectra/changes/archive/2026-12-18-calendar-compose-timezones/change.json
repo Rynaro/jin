@@ -1,0 +1,21 @@
+{
+  "esl_version": "1.1",
+  "change_id": "calendar-compose-timezones",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    "composer-timezone-rows-remain-readable",
+    "compact-time-comparison-preserves-temporal-context",
+    "composer-timezone-rows-reflow-without-page-overflow"
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-calendar-compose-timezones",
+  "has_code": true,
+  "memory_preflight": {
+    "ran": true,
+    "records": 2
+  }
+}

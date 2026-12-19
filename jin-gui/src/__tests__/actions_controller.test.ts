@@ -143,6 +143,34 @@ describe('event context dialogs use human-title search without ID or edge contro
     expect(mockInvoke).toHaveBeenCalledWith('attach_note', { note_id: 'note-private-id', target_id: 'event-private-id', kind: 'prep-for' });
   });
 
+  it('reports the linked note identity after an event prep attachment', async () => {
+    const host = document.querySelector<HTMLElement>('[data-controller="actions"]')!;
+    host.dispatchEvent(new CustomEvent('jin:open-attach', { bubbles: true, detail: { context: 'event-prep', targetId: 'event-private-id' } }));
+    await flush();
+    document.querySelector<HTMLInputElement>('[data-actions-target="attachContextSearch"]')!.value = 'Roadmap notes';
+    const attached = vi.fn();
+    const navigate = vi.fn();
+    window.addEventListener('jin:event-context-attached', attached, { once: true });
+    host.addEventListener('jin:navigate', navigate);
+    const controller = app.getControllerForElementAndIdentifier(host, 'actions') as ActionsController;
+    await controller.submitAttach();
+    expect(attached).toHaveBeenCalledWith(expect.objectContaining({
+      detail: { id: 'event-private-id', linkedId: 'note-private-id' },
+    }));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('reports an event-context dismissal only when the user cancels that event dialog', async () => {
+    const host = document.querySelector<HTMLElement>('[data-controller="actions"]')!;
+    host.dispatchEvent(new CustomEvent('jin:open-attach', { bubbles: true, detail: { context: 'event-prep', targetId: 'event-private-id' } }));
+    await flush();
+    const dismissed = vi.fn();
+    window.addEventListener('jin:event-context-dismissed', dismissed, { once: true });
+    const controller = app.getControllerForElementAndIdentifier(host, 'actions') as ActionsController;
+    controller.closeAttach();
+    expect(dismissed).toHaveBeenCalledWith(expect.objectContaining({ detail: { id: 'event-private-id' } }));
+  });
+
   it('attaches a named event to the fixed note using the exact selected ID and prep-for', async () => {
     mockInvoke.mockImplementation(async (command: string) => {
       if (command === 'list_events') return [
@@ -204,7 +232,7 @@ describe('event context dialogs use human-title search without ID or edge contro
     expect(mockInvoke).toHaveBeenCalledWith('link', { source_id: 'note-private-id', target_id: 'event-private-id', edge_type: 'references' });
     expect(mockInvoke).not.toHaveBeenCalledWith('list_tasks', expect.anything());
     expect(mockInvoke).not.toHaveBeenCalledWith('list_events', expect.anything());
-    expect(contextAttached).toHaveBeenCalledWith(expect.objectContaining({ detail: { id: 'event-private-id' } }));
+    expect(contextAttached).toHaveBeenCalledWith(expect.objectContaining({ detail: { id: 'event-private-id', linkedId: 'note-private-id' } }));
   });
 
   it('note Connect offers real typed entities, hides IDs, and submits the selected identity', async () => {

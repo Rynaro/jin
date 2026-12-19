@@ -1,0 +1,10 @@
+change: jin-invitation-simple-markup
+title: Safe invitation description formatting
+status: in_progress
+requirements:
+  - id: safe-simple-formatting
+    statement: Provider invitation descriptions may render a small allowlist of readable text formatting without active or foreign content.
+  - id: inert-untrusted-content
+    statement: Jin shall discard unsafe and unsupported HTML subtrees and shall never copy provider attributes into rendered DOM.
+  - id: read-surface-consistency
+    statement: Event preview and event detail shall use the same safe renderer while plain-text descriptions remain legible.

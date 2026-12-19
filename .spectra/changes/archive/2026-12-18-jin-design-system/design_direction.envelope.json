@@ -1,0 +1,20 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "ignis"
+  },
+  "to": {
+    "eidolon": "ramza"
+  },
+  "performative": "CRITIQUE",
+  "objective": "Ground Jin’s shared system in its existing identity, accessible components and product-specific behavior.",
+  "context_delta": {
+    "decision": "Preserve Jin’s identity, consolidate reusable decisions in code, publish interactive examples and protect adaptive seams.",
+    "risks": [
+      "Document-only drift",
+      "Generic redesign",
+      "New dependencies and style overrides"
+    ],
+    "verdict": "Proceed"
+  }
+}

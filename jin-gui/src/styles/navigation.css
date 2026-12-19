@@ -40,7 +40,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--label);
-  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+  transition: var(--navigation-feedback-transition);
   box-shadow: none;
   font-family: var(--font-text);
   font-size: var(--text-subheadline-size);
@@ -83,7 +83,9 @@
   min-inline-size: var(--icon-size-standard);
   max-inline-size: var(--icon-size-standard);
   flex: none;
+  color: var(--accent-text);
   stroke-width: 1.75;
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .jin-navigation-row__label {
@@ -157,25 +159,12 @@
   }
 }
 
-/* Route icons carry a restrained identity through selection and context changes. */
-.jin-nav-item[data-section='today'] .jin-navigation-row__icon,
-.jin-nav-item[href='#today'] .jin-navigation-row__icon { color: var(--navigation-today); }
-.jin-nav-item[data-section='tasks'] .jin-navigation-row__icon,
-.jin-nav-item[href='#tasks'] .jin-navigation-row__icon { color: var(--navigation-tasks); }
-.jin-nav-item[data-section='notes'] .jin-navigation-row__icon,
-.jin-nav-item[href='#notes'] .jin-navigation-row__icon { color: var(--navigation-notes); }
-.jin-nav-item[data-section='events'] .jin-navigation-row__icon,
-.jin-nav-item[href='#events'] .jin-navigation-row__icon { color: var(--navigation-calendar); }
-
-/* Main destinations get a readable glyph silhouette with a restrained tinted well. */
 .jin-nav .jin-nav-item > .jin-navigation-row__icon {
-  box-sizing: content-box;
   inline-size: 18px;
   block-size: 18px;
   min-inline-size: 18px;
-  max-inline-size: none;
-  padding: 6px;
-  border-radius: 9px;
-  background: color-mix(in srgb, currentColor 9%, transparent);
+  max-inline-size: 18px;
+  padding: 0;
+  background: transparent;
   stroke-width: 1.8;
 }

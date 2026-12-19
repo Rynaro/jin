@@ -373,9 +373,13 @@ export function renderTasksList(
     }
   }
 
-  // P1 S1.4: always-visible add-task row at bottom of list.
+  // A named, flat list uses its established in-place composer as the first
+  // working action. Other projections retain their existing trailing add row:
+  // section composers belong with their section and board composers with Todo.
   if (callbacks?.onCreateTask) {
-    el.list.appendChild(buildAddTaskRow(callbacks.onCreateTask, callbacks.onPickDueForCreate, addTaskOptions));
+    const addRow = buildAddTaskRow(callbacks.onCreateTask, callbacks.onPickDueForCreate, addTaskOptions);
+    if (addTaskOptions?.sectionId === null) el.list.prepend(addRow);
+    else el.list.appendChild(addRow);
     el.list.classList.remove('hidden');
   }
 
@@ -3031,7 +3035,10 @@ function buildAddTaskRow(
 ): HTMLElement {
   const li = document.createElement('li');
   li.className = 'task-add-row';
-  if (options?.sectionId !== undefined) li.dataset.sectionId = options.sectionId ?? '__unsectioned__';
+  if (options?.sectionId !== undefined) {
+    li.dataset.sectionId = options.sectionId ?? '__unsectioned__';
+    if (options.sectionId === null) li.classList.add('task-add-row--flat');
+  }
   // S7: the containing <ul> is role="listbox" (multi-select); this row is an
   // input affordance, not a selectable option — excluded from that role.
   li.setAttribute('role', 'presentation');

@@ -1,0 +1,19 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify event details and Jin tools.",
+  "context_delta": {
+    "evidence": [
+      "Independent final review by Locke accepted event timing, source identity, participant disclosure, menu behavior and focus after the fixes.",
+      "2579 GUI tests, 12 calendar projection tests, CSS lint, typecheck, visual self-test and signed local app build passed.",
+      "Browser fixture, Portuguese and English with widths 320 to 1440. All three actions and keyboard and pointer focus tested. Screenshots under .artifacts/playwright-mcp/event-detail-{final,tools,mobile,participants-dark}.png."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

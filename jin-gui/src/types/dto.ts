@@ -301,6 +301,8 @@ export interface EventBacklinkDto {
   source_kind: string;
   edge_type: string;
   label: string;
+  /** Optional source title supplied by richer provider/fixture projections. */
+  source_title?: string;
 }
 
 export interface EventOrganizerDto {

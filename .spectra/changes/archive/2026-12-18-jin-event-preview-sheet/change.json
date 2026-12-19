@@ -1,0 +1,42 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-event-preview-sheet",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-PREVIEW-01",
+      "given": "a preview opened from Today or Calendar",
+      "when": "the event renders",
+      "then": "Jin SHALL show source identity, title, local time and available primary action on one shared surface without nested gray cards",
+      "verify_method": "Today and Calendar browser screenshots and preview tests"
+    },
+    {
+      "id": "AC-PREVIEW-02",
+      "given": "comparison zones and attendees",
+      "when": "the preview opens or participant list is toggled",
+      "then": "Jin SHALL preserve authoritative timezone data and show available participants without misleading totals",
+      "verify_method": "localized time comparisons, keyboard disclosure and omissions tests"
+    },
+    {
+      "id": "AC-PREVIEW-03",
+      "given": "available visibility controls",
+      "when": "More actions opens",
+      "then": "Jin SHALL expose the existing personal visibility handlers while keeping the details action directly available",
+      "verify_method": "controller, callback and browser interaction tests"
+    },
+    {
+      "id": "AC-PREVIEW-04",
+      "given": "compact, dark, large text and reduced motion preferences",
+      "when": "using event previews at various viewport widths",
+      "then": "Jin SHALL preserve legibility, focus behavior and touch targets",
+      "verify_method": "GUI accessibility tests and Playwright checks"
+    }
+  ],
+  "spec_ref": null,
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-event-preview-sheet",
+  "has_code": true
+}

@@ -23,4 +23,14 @@ The browser is headless, isolated, UTC, `en-US`, fixed at 1280×800, and uses re
 - Treat `Unsupported Jin fixture command` as an explicit harness gap. Do not hide it with a permissive fallback; extend the fixture only when the task requires that command and its deterministic result is known.
 - Save screenshots, traces, and other MCP output under `.artifacts/playwright-mcp/`.
 
+For responsive work, exercise the smallest matrix that covers the changed seam.
+Use 320 or 390 for compact, 760 for the tablet rail, and 1440 for expanded
+navigation. Record an accessibility snapshot and check `scrollWidth` against
+the viewport width at each state. Run `pnpm --dir jin-gui visual:selftest` for
+the existing rendered regression detector when shared styling or route
+geometry changes. `visual:selftest` exercises temporary captures and
+production-DOM contracts. It does not update persisted references.
+`visual:compare` uses persisted images and requires owner review for any changed
+image. Keep browser evidence separate from native Tauri owner sign-off.
+
 This harness validates the web frontend with a mock command bridge. It does not exercise the native Tauri runtime, filesystem, jin-core, OAuth, or platform rendering.

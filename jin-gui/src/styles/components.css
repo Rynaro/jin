@@ -46,6 +46,78 @@
   border-radius: 0;
 }
 
+/* Route identity is deliberately quieter than a document title. It joins a
+ * route name, an optional explanation, and immediately useful actions without
+ * prescribing a product surface or a page layout. */
+.jin-route-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block: var(--route-header-block) var(--space-2);
+  border-block-end: 0.5px solid var(--separator);
+}
+
+.jin-route-header__identity {
+  display: grid;
+  gap: var(--space-half);
+  min-inline-size: 0;
+}
+
+.jin-route-header__title {
+  margin: 0;
+  color: var(--ink-primary);
+  font: var(--workspace-route-title-weight) var(--workspace-route-title-size) / var(--workspace-route-title-line) var(--font-text);
+  letter-spacing: var(--workspace-title-tracking);
+}
+
+.jin-route-header__subtitle {
+  margin: 0;
+  color: var(--label-secondary);
+  font: var(--text-callout-weight) var(--text-callout-size) / var(--text-callout-line) var(--font-text);
+}
+
+.jin-action-group,
+.jin-field-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.jin-route-header__actions,
+.jin-action-group {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.jin-field-group {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--field-group-gap);
+}
+
+.jin-field-group > :is(label, legend) {
+  color: var(--label);
+  font-size: var(--text-footnote-size);
+  font-weight: 600;
+}
+
+.jin-field-group > .jin-field-group__hint {
+  margin: 0;
+  color: var(--label-secondary);
+  font-size: var(--text-footnote-size);
+}
+
+.jin-field-group > .jin-field-group__error {
+  margin: 0;
+  color: var(--feedback-danger-text);
+  font-size: var(--text-footnote-size);
+  font-weight: 600;
+}
+
 /* Reusable pressed choices for route-local view, filter, and preference
  * switches. Consumers retain their own placement and labels; this owns the
  * shared selected, focus, and density language. */
@@ -95,6 +167,60 @@
 .jin-status-message[data-state='error'],
 .jin-status-message[data-state='failed'] { color: var(--feedback-danger-text); font-weight: 600; }
 .jin-status-message[data-state='paused'] { color: var(--feedback-warning-text); font-weight: 600; }
+
+/* A callout carries an explanation with the action that resolves it. The tone
+ * is supplemental to its text, icon, and accessible role. */
+.jin-callout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1);
+  align-items: start;
+  padding: var(--space-2);
+  border: 0.5px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  background: var(--callout-info-wash);
+  color: var(--label);
+}
+
+.jin-callout[data-tone='success'] { background: var(--callout-success-wash); }
+.jin-callout[data-tone='warning'] { background: var(--callout-warning-wash); }
+.jin-callout[data-tone='danger'] { background: var(--callout-danger-wash); border-color: var(--feedback-danger-text); }
+.jin-callout__title { margin: 0; font-size: var(--text-footnote-size); font-weight: 650; }
+.jin-callout__body { margin: var(--space-half) 0 0; color: var(--label-secondary); font-size: var(--text-footnote-size); }
+
+/* Disclosure and popover surfaces are intentionally separate from permanent
+ * panes. Their owners retain placement and closing behavior. */
+.jin-disclosure-menu {
+  display: grid;
+  gap: var(--space-half);
+  min-inline-size: 0;
+  padding: var(--space-half);
+  border: 0.5px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  background: var(--popover-paper);
+  box-shadow: var(--popover-elevation);
+}
+
+.jin-disclosure-menu > :is(button, a) {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--label);
+  text-decoration: none;
+}
+
+.jin-disclosure-menu > :is(button, a):hover { background: var(--workspace-row-hover); }
+
+.jin-popover {
+  max-inline-size: min(24rem, calc(100vw - var(--space-4)));
+  min-inline-size: 0;
+  border: 0.5px solid var(--control-edge);
+  border-radius: var(--radius-lg);
+  background: var(--popover-paper);
+  box-shadow: var(--popover-elevation);
+}
 
 /* A controller adds this only for a mutation that has just settled. The route
  * retains the text and border after the one-shot motion finishes. */
@@ -169,7 +295,7 @@
 .jin-workspace-header--combined > .jin-workspace-header__identity {
   min-block-size: 0;
   margin: 0;
-  padding: var(--space-4) 0 var(--space-2);
+  padding: var(--space-3) 0 var(--space-1);
 }
 
 .jin-workspace-header--combined > .jin-workspace-header__controls {
@@ -192,11 +318,11 @@
 .jin-workspace-header--paired > .jin-workspace-header__identity {
   min-block-size: 0;
   margin-inline: calc(-1 * var(--workspace-header-inline, var(--space-3)));
-  padding: var(--space-3) var(--workspace-header-inline, var(--space-3)) var(--space-1);
+  padding: var(--space-2) var(--workspace-header-inline, var(--space-3)) var(--space-1);
 }
 
 .jin-workspace-header--paired > .jin-workspace-header__controls {
-  min-block-size: var(--toolbar-height);
+  min-block-size: var(--control-height-prominent);
   margin: 0 calc(-1 * var(--workspace-header-inline, var(--space-3))) var(--space-2);
   padding: var(--space-half) var(--workspace-header-inline, var(--space-3));
   border-block-end: 0.5px solid var(--separator);
@@ -560,6 +686,47 @@
 .jin-list-row.task-item--selected {
   background: var(--workspace-row-selected);
 }
+
+/* Shared controls use one quiet interaction language. Route sheets retain
+ * placement and content hierarchy, while focus, press, and elevation stay
+ * consistent wherever a working control appears. */
+.jin-control,
+.jin-segmented-control__item {
+  transition: background-color var(--workspace-transition), border-color var(--workspace-transition),
+    color var(--workspace-transition), transform var(--workspace-transition);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion='1']) .jin-control:not(:disabled):not([aria-disabled='true']):active,
+  :root:not([data-reduce-motion='1']) .jin-segmented-control__item:not(:disabled):not([aria-disabled='true']):active { transform: translateY(1px); }
+}
+
+.jin-control:focus-visible,
+.jin-segmented-control__item:focus-visible {
+  box-shadow: var(--workspace-focus-ring);
+}
+
+.jin-control--secondary,
+.jin-control--icon { box-shadow: none; }
+
+.jin-control--secondary:hover,
+.jin-control--icon:hover { background: var(--workspace-row-hover); }
+
+@media (pointer: coarse) {
+  .jin-control,
+  .jin-segmented-control__item {
+    min-inline-size: var(--coarse-hit-target);
+    min-block-size: var(--coarse-hit-target);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jin-control,
+  .jin-segmented-control__item { transition: none; }
+}
+
+[data-reduce-motion='1'] .jin-control,
+[data-reduce-motion='1'] .jin-segmented-control__item { transition: none; }
 
 
 .jin-section-header {

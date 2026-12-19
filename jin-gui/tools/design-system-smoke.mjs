@@ -1,0 +1,93 @@
+/** Production-browser smoke for the standalone Jin Design System reference. */
+import { chromium } from 'playwright';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const GUI_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const DIST_ROOT = join(GUI_ROOT, 'dist');
+const ORIGIN = 'http://127.0.0.1:1420';
+const MIME = new Map([['.css', 'text/css'], ['.html', 'text/html'], ['.js', 'text/javascript'], ['.webp', 'image/webp'], ['.png', 'image/png'], ['.woff2', 'font/woff2']]);
+
+await stat(join(DIST_ROOT, 'design-system.html')).catch(() => { throw new Error('dist/design-system.html is missing. Run pnpm --dir jin-gui build first.'); });
+
+async function executable() {
+  const configured = chromium.executablePath();
+  if (await stat(configured).then(() => true).catch(() => false)) return configured;
+  const cache = process.platform === 'darwin' ? join(homedir(), 'Library', 'Caches', 'ms-playwright') : join(homedir(), '.cache', 'ms-playwright');
+  const candidates = (await readdir(cache, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory() && entry.name.startsWith('chromium_headless_shell-')).sort((a, b) => b.name.localeCompare(a.name));
+  for (const candidate of candidates) for (const entry of await readdir(join(cache, candidate.name), { withFileTypes: true })) {
+    const path = join(cache, candidate.name, entry.name, process.platform === 'win32' ? 'headless_shell.exe' : 'chrome-headless-shell');
+    if (await stat(path).then(() => true).catch(() => false)) return path;
+  }
+  throw new Error('Playwright Chromium is unavailable.');
+}
+
+const browser = await chromium.launch({ executablePath: await executable() });
+const errors = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, hasTouch: true, isMobile: false });
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    const relative = url.pathname === '/' ? 'design-system.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    const source = normalize(join(DIST_ROOT, relative));
+    if (!source.startsWith(`${DIST_ROOT}/`) && source !== join(DIST_ROOT, 'design-system.html')) return route.abort();
+    try { return route.fulfill({ status: 200, contentType: MIME.get(extname(source)) ?? 'application/octet-stream', body: await readFile(source) }); }
+    catch { return route.fulfill({ status: 404, body: 'Not found' }); }
+  });
+  await page.goto(`${ORIGIN}/design-system.html`);
+  await page.getByRole('heading', { name: /Jin’s Design System/i }).waitFor();
+  if (await page.locator('.ds-component-card').count() < 23) throw new Error('Component catalogue is incomplete.');
+  if (await page.locator('.ds-research tbody tr').count() < 32) throw new Error('Research matrix is incomplete.');
+  const search = page.getByRole('searchbox', { name: /search components/i });
+  await search.fill('checkbox');
+  if (!await page.locator('#component-checkbox').isVisible()) throw new Error('Search did not keep the Checkbox entry visible.');
+  if (await page.locator('#component-route-header').isVisible()) throw new Error('Search left a non-matching component visible.');
+  if (await search.evaluate(element => document.activeElement === element) === false) throw new Error('Search lost focus after filtering.');
+  await search.fill('dialog');
+  if (!await page.locator('#component-dialog').isVisible()) throw new Error('Search did not accept a successive query.');
+  await search.fill('');
+  if (await page.locator('[data-no-results]').isVisible()) throw new Error('Search did not clear its empty state.');
+  const toolbar = page.getByRole('toolbar', { name: 'Writing tools' });
+  const toolbarTools = toolbar.locator(':scope > button');
+  if (await toolbarTools.evaluateAll(buttons => buttons.filter(button => button.tabIndex === 0).length) !== 1) throw new Error('Toolbar does not have one roving tab stop.');
+  await toolbarTools.nth(0).focus();
+  await page.keyboard.press('ArrowRight');
+  if (!await toolbarTools.nth(1).evaluate(element => document.activeElement === element)) throw new Error('Toolbar ArrowRight did not move focus.');
+  await toolbarTools.nth(3).focus();
+  await page.keyboard.press('ArrowDown');
+  const more = page.getByRole('button', { name: /^More/ }).first();
+  const menu = page.getByRole('menu');
+  await menu.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  if (!await more.evaluate(element => document.activeElement === element)) throw new Error('Menu Escape did not return focus to its trigger.');
+  const details = page.getByRole('button', { name: 'Event details' });
+  await details.click();
+  const popover = page.getByRole('dialog', { name: 'Event details' });
+  await popover.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await popover.waitFor({ state: 'hidden' });
+  if (!await details.evaluate(element => document.activeElement === element)) throw new Error('Popover Escape did not return focus to its trigger.');
+  await page.getByRole('button', { name: /Open confirmation/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel('Jump to section').selectOption('#components');
+  await page.waitForFunction(() => location.hash === '#components');
+  const typeSlider = page.locator('[data-text-size]');
+  for (const scale of [1, 1.6]) {
+    await typeSlider.fill(String(scale));
+    const mode = await page.locator('html').getAttribute('data-text-scale');
+    if (mode !== (scale >= 1.25 ? 'accessibility' : 'standard')) throw new Error(`Text preference did not set the expected mode at ${scale}.`);
+    const metrics = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+    if (metrics.scroll > metrics.client + 1) throw new Error(`Guide overflowed at ${scale * 100}% text: ${JSON.stringify(metrics)}`);
+  }
+  if (errors.length) throw new Error(`Guide emitted console errors: ${errors.join('\n')}`);
+  console.log('design-system smoke: pass');
+} finally { await browser.close(); }

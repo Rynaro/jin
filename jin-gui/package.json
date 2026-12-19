@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "dev:agent": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "design-system": "vite --open /design-system.html",
+    "test:design-system": "node tools/design-system-smoke.mjs",
+    "export:design-system": "node tools/export-design-system.mjs",
     "build": "tsc --noEmit && vite build && node tools/gui-build-fingerprint.mjs",
     "icons:generate": "bash tools/generate-app-icons.sh",
     "preview": "vite preview",

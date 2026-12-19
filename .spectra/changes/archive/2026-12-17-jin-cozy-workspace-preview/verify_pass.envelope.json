@@ -1,0 +1,17 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Independent delivery check for approved workspace screenshots.",
+  "context_delta": {
+    "evidence": [
+      "Locke verified 18 preview images and review.html isolated under .artifacts. The user explicitly approved the design for implementation."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

@@ -195,6 +195,45 @@ describe('CalendarViewController safety and mode invariants', () => {
     expect(document.querySelector('[aria-label^="Delete "]')).toBeNull();
   });
 
+  it('anchors Agenda activation to its matching grid occurrence and restores the exact Agenda focus', async () => {
+    controller.selectDate('2026-08-20');
+    const agenda = document.querySelector<HTMLButtonElement>('.calendar-timegrid__agenda-item')!;
+    const grid = document.querySelector<HTMLButtonElement>('.calendar-timegrid__event')!;
+    const openDetail = vi.spyOn(
+      controller as unknown as { openEventDetail: (id: string, anchor: HTMLElement) => void },
+      'openEventDetail',
+    );
+
+    agenda.click();
+    expect(openDetail).toHaveBeenCalledWith(agenda.dataset.eventId, grid, agenda);
+    expect(document.activeElement).toBe(agenda);
+    await flush();
+    await flush();
+
+    const companion = (controller as unknown as { companion?: { close: () => void; invoker?: HTMLElement | null } }).companion;
+    expect(companion).toBeTruthy();
+    expect(companion?.invoker).toBe(agenda);
+    // The companion restores this connected invoker on close. jsdom resets
+    // focus to body when its dialog host is removed, so assert the stored
+    // platform-facing restore target rather than that harness artefact.
+  });
+
+  it('uses the clicked Agenda row when its matching grid occurrence is outside the timeline viewport', () => {
+    controller.selectDate('2026-08-20');
+    const agenda = document.querySelector<HTMLButtonElement>('.calendar-timegrid__agenda-item')!;
+    const grid = document.querySelector<HTMLButtonElement>('.calendar-timegrid__event')!;
+    const scroller = document.querySelector<HTMLElement>('.calendar-timegrid__scroller')!;
+    vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue(new DOMRect(400, -80, 120, 44));
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 100, 900, 600));
+    const openDetail = vi.spyOn(
+      controller as unknown as { openEventDetail: (id: string, anchor: HTMLElement, returnFocus: HTMLElement) => void },
+      'openEventDetail',
+    );
+
+    agenda.click();
+    expect(openDetail).toHaveBeenCalledWith(agenda.dataset.eventId, agenda, agenda);
+  });
+
   it('reloads an initially empty calendar when sync announces imported events', async () => {
     mocks.listEvents.mockResolvedValue([]);
     await controller.loadCalendar();
@@ -804,6 +843,10 @@ describe('CalendarViewController safety and mode invariants', () => {
     expect(agendaOrdinaryHome.classList.contains('calendar-timegrid__agenda-item--working-location')).toBe(false);
     expect(agendaOrdinaryHome.textContent).toContain('Home');
     expect(agendaOrdinaryHome.textContent).not.toContain('Working location');
+    expect(agendaOrdinaryHome.closest('[role="listitem"]')?.classList.contains('calendar-timegrid__agenda-row')).toBe(true);
+    expect(agendaOrdinaryHome.closest('.calendar-timegrid__agenda-group')?.querySelector('.calendar-timegrid__agenda-date')).toBeTruthy();
+    expect(agendaOrdinaryHome.querySelector('.calendar-timegrid__agenda-marker')).toBeTruthy();
+    expect(agendaOrdinaryHome.querySelector('.calendar-timegrid__agenda-identity')?.textContent).toContain('Google');
 
     allDayLocation.click();
     await flush();

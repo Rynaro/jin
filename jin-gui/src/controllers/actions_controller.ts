@@ -399,10 +399,16 @@ export default class ActionsController extends Controller {
     initIcons();
   }
 
-  closeAttach(): void {
+  closeAttach(restoreEventFocus = true): void {
+    const eventId = this.attachContextual ? this.attachTargetIdTarget.value : '';
     this.attachRequestId += 1;
     this.attachSubmitting = false;
     this.attachDialogTarget.close();
+    if (restoreEventFocus && eventId) {
+      window.dispatchEvent(new CustomEvent('jin:event-context-dismissed', {
+        detail: { id: eventId },
+      }));
+    }
   }
 
   async submitAttach(): Promise<void> {
@@ -443,14 +449,15 @@ export default class ActionsController extends Controller {
       await attachNote(payload.note_id, payload.target_id, payload.kind);
       if (requestId !== this.attachRequestId || !this.attachDialogTarget.open) return;
       const fromNote = this.attachNoteEvent;
-      this.closeAttach();
+      const fromEventDetail = this.attachContextual;
+      this.closeAttach(false);
       window.dispatchEvent(new CustomEvent('jin:event-context-attached', {
-        detail: { id: state.targetId },
+        detail: { id: state.targetId, linkedId: state.noteId },
       }));
       // Re-fetch the target (events/tasks) so the prep-for backlink appears (SP3)
       if (fromNote) {
         window.dispatchEvent(new CustomEvent('jin:note-attachment-updated', { detail: { noteId: state.noteId, eventId: state.targetId } }));
-      } else {
+      } else if (!fromEventDetail) {
         this.navigateAfterAction('events', state.targetId);
       }
     } catch (err: unknown) {
@@ -536,9 +543,15 @@ export default class ActionsController extends Controller {
     initIcons();
   }
 
-  closeLink(): void {
+  closeLink(restoreEventFocus = true): void {
+    const eventId = this.linkContextual ? this.contextualRelatedEventId : '';
     this.linkRequestId += 1;
     this.linkDialogTarget.close();
+    if (restoreEventFocus && eventId) {
+      window.dispatchEvent(new CustomEvent('jin:event-context-dismissed', {
+        detail: { id: eventId },
+      }));
+    }
   }
 
   async submitLink(): Promise<void> {
@@ -578,9 +591,12 @@ export default class ActionsController extends Controller {
       const payload = buildLinkPayload(state);
       await linkObjects(payload.source_id, payload.target_id, payload.edge_type);
       if (requestId !== this.linkRequestId || !this.linkDialogTarget.open) return;
-      this.closeLink();
+      this.closeLink(false);
       window.dispatchEvent(new CustomEvent('jin:event-context-attached', {
-        detail: { id: this.linkContextual ? state.targetId : state.sourceId },
+        detail: {
+          id: this.linkContextual ? state.targetId : state.sourceId,
+          linkedId: this.linkContextual ? state.sourceId : undefined,
+        },
       }));
       // Re-fetch the affected objects so backlinks appear from canonical state (SP3).
       this.dispatch('refresh', {

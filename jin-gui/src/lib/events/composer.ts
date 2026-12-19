@@ -423,7 +423,10 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
           comparisonTzs: config.comparison_tzs,
           locale,
         });
-        timeComparison.replaceChildren(renderEventTimeComparison(rows) ?? '');
+        // The composer is deliberately narrow. Compact values avoid repeating
+        // a full date in every row while the accessible label keeps the complete
+        // localized range, timezone identity, and cross-day context.
+        timeComparison.replaceChildren(renderEventTimeComparison(rows, { compact: true }) ?? '');
         refresh();
       })
       .catch(() => {
@@ -455,7 +458,6 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     header.appendChild(changeSummaryEl);
   }
 
-  header.append(timeComparison, temporalNote);
   root.appendChild(header);
 
   const body = document.createElement('div');
@@ -536,6 +538,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     timeRow(eventMessage('start', locale), startDate, startTime, eventMessage('startDate', locale), eventMessage('startTime', locale), 'start'),
     timeRow(eventMessage('end', locale), endDate, endTime, eventMessage('endDate', locale), eventMessage('endTime', locale), 'end'),
   );
+  temporal.append(timeComparison, temporalNote);
   const zoneSection = makeSection(eventMessage('timeZone', locale), false, () => draft.temporal.timezone, section => {
     const timezoneField = labeled(eventMessage('timeZone', locale), timezone, 'event-composer-timezone');
     section.appendChild(timezoneField);

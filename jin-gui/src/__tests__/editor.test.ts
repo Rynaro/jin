@@ -1198,6 +1198,47 @@ describe('G-TOOLBAR-STRUCTURE — toolbar and footer DOM structure is present', 
     handle.destroy();
   });
 
+  it('roves writing tools without losing the editor selection and makes Read mode non-editable', async () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: 'selected text', onSave: async () => {}, onCreateTask: vi.fn() });
+    const view = handle.getView();
+    view.dispatch({ selection: { anchor: 0, head: 8 } });
+    const bold = container.querySelector<HTMLButtonElement>('[aria-label="Bold"]')!;
+    const italic = container.querySelector<HTMLButtonElement>('[aria-label="Italic"]')!;
+    const more = container.querySelector<HTMLDetailsElement>('.cm-toolbar__more')!;
+    const moreTrigger = container.querySelector<HTMLElement>('.cm-toolbar__more-trigger')!;
+    const task = container.querySelector<HTMLButtonElement>('[aria-label="Create task from selection"]')!;
+    const toggle = container.querySelector<HTMLButtonElement>('.cm-toolbar__toggle')!;
+
+    const pointer = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    bold.dispatchEvent(pointer);
+    expect(pointer.defaultPrevented).toBe(true);
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(8);
+    expect(task.disabled).toBe(false);
+    bold.focus();
+    bold.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(italic);
+    moreTrigger.focus();
+    moreTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(more.open).toBe(true);
+    expect(document.activeElement).toBe(more.querySelector('button'));
+
+    toggle.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(bold.disabled).toBe(true);
+    expect(more.hasAttribute('inert')).toBe(true);
+    expect(toggle.textContent).toBe('Edit');
+    expect(Array.from(container.querySelectorAll<HTMLElement>('.cm-toolbar [tabindex="0"]'))).toEqual([toggle]);
+    expect(task.disabled).toBe(true);
+    toggle.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(toggle.textContent).toBe('Read');
+    expect(task.disabled).toBe(false);
+    expect(Array.from(container.querySelectorAll<HTMLElement>('.cm-toolbar [tabindex="0"]'))).toEqual([bold]);
+    handle.destroy();
+  });
+
   it('cm-scroll-region is present inside the parent', () => {
     const container = makeContainer();
     const handle = mountEditor(container, { doc: 'test', onSave: async () => {} });

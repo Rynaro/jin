@@ -16,7 +16,12 @@ import {
   setNotificationRead,
 } from '../invoke';
 import { EventCompanion } from '../lib/ui/companion';
-import { resolveEventLocale } from '../lib/events/locale';
+import {
+  eventMessage,
+  eventMessageFormat,
+  resolveEventLocale,
+  type EventMessageKey,
+} from '../lib/events/locale';
 import { updateSidebarUtilities } from '../lib/sidebar/utilities';
 import { initIcons } from '../lib/icons';
 import {
@@ -46,17 +51,17 @@ type InvitationChoice = 'allow' | 'maybe' | 'refuse';
 type FeedbackTone = 'neutral' | 'pending' | 'success' | 'error';
 
 function invitationResponseSuccessMessage(item: NotificationItemDto): string {
-  if (item.kind !== 'calendar_invitation') return 'Response updated.';
-  const label = item.provider_response_status === 'accepted' ? 'Accepted'
-    : item.provider_response_status === 'tentative' ? 'Maybe'
-      : item.provider_response_status === 'declined' ? 'Declined' : null;
+  if (item.kind !== 'calendar_invitation') return eventMessage('notificationResponseUpdated');
+  const label = item.provider_response_status === 'accepted' ? eventMessage('notificationResponseAccepted')
+    : item.provider_response_status === 'tentative' ? eventMessage('notificationResponseMaybe')
+      : item.provider_response_status === 'declined' ? eventMessage('notificationResponseDeclined') : null;
   if (item.status === 'acted' && item.action_state === 'succeeded' && label) {
-    return `Google confirmed: ${label} for ${item.title}.`;
+    return eventMessageFormat('notificationGoogleConfirmed', { response: label, title: item.title });
   }
   if (item.status === 'action_pending' || item.action_state === 'queued' || item.action_state === 'sending') {
-    return 'Response is pending Google confirmation.';
+    return eventMessage('notificationResponsePending');
   }
-  return 'Response changed. Check the current response before continuing.';
+  return eventMessage('notificationResponseChanged');
 }
 
 function isNotificationError(value: unknown): value is NotificationCommandErrorDto {
@@ -74,17 +79,17 @@ export function validateNotificationDeferTime(
 ): string | null {
   const instant = new Date(result.due);
   const selected = instant.valueOf();
-  if (Number.isNaN(selected)) return 'Choose a future date and time within 30 days.';
+  if (Number.isNaN(selected)) return eventMessage('notificationFutureDateTime');
 
   const localDate = `${instant.getFullYear()}-${String(instant.getMonth() + 1).padStart(2, '0')}-${String(instant.getDate()).padStart(2, '0')}`;
   const localTime = `${String(instant.getHours()).padStart(2, '0')}:${String(instant.getMinutes()).padStart(2, '0')}`;
   if (localDate !== result.date || localTime !== result.time) {
-    return 'That time does not exist in your local time zone because the clocks change then. Choose another time.';
+    return eventMessage('notificationInvalidDstTime');
   }
 
   const maximum = now + 30 * 24 * 60 * 60 * 1000;
   return selected <= now || selected > maximum
-    ? 'Choose a future date and time within 30 days.'
+    ? eventMessage('notificationFutureDateTime')
     : null;
 }
 
@@ -132,6 +137,10 @@ export default class NotificationsController extends Controller {
   private pendingResponseButton: HTMLButtonElement | null = null;
   private timezones: Pick<AppConfigDto, 'display_tz' | 'comparison_tzs'> | null = null;
   private readonly refreshForNotificationPreference = (): void => { void this.refresh(); };
+  private readonly refreshForLocale = (): void => {
+    this.localizeShell();
+    this.render();
+  };
   private readonly handleTimezonesChanged = (event: Event): void => {
     const detail = (event as CustomEvent<AppConfigDto>).detail;
     if (!detail) return;
@@ -140,15 +149,18 @@ export default class NotificationsController extends Controller {
   };
 
   connect(): void {
+    this.localizeShell();
     void this.refresh();
     void this.loadTimezones();
     window.addEventListener('jin:notifications-changed', this.refreshForNotificationPreference);
     window.addEventListener('jin:timezones-changed', this.handleTimezonesChanged);
+    window.addEventListener('jin:event-locale-changed', this.refreshForLocale);
   }
 
   disconnect(): void {
     window.removeEventListener('jin:notifications-changed', this.refreshForNotificationPreference);
     window.removeEventListener('jin:timezones-changed', this.handleTimezonesChanged);
+    window.removeEventListener('jin:event-locale-changed', this.refreshForLocale);
     this.loadGeneration += 1;
     this.eventCompanion?.close(true);
     this.eventCompanion = null;
@@ -350,10 +362,14 @@ export default class NotificationsController extends Controller {
             const updatedTask = await getTaskById(item.task_id);
             const effect = updatedTask.recurrence_effect;
             return effect?.next_occurrence_id && effect.next_due
-              ? `Marked “${item.title}” done. Next: ${formatTaskDue(effect.next_due)}` : `Marked “${item.title}” done.`;
+              ? eventMessageFormat('notificationTaskDoneNext', {
+                title: item.title,
+                due: formatTaskDue(effect.next_due, resolveEventLocale()),
+              })
+              : eventMessageFormat('notificationTaskDone', { title: item.title });
           } catch {
             // Completion succeeded; a read failure must not recast it as an action failure.
-            return `Marked “${item.title}” done.`;
+            return eventMessageFormat('notificationTaskDone', { title: item.title });
           }
         },
         control as HTMLElement,
@@ -365,7 +381,7 @@ export default class NotificationsController extends Controller {
       const read = !item.read_at;
       await this.runMutation(
         () => setNotificationRead({ item_id: item.id, read, expected_version: item.version }),
-        read ? `Marked “${item.title}” as read.` : `Marked “${item.title}” as unread.`,
+        eventMessageFormat(read ? 'notificationMarkedRead' : 'notificationMarkedUnread', { title: item.title }),
         control as HTMLElement,
       );
       return;
@@ -397,9 +413,10 @@ export default class NotificationsController extends Controller {
           visible_after: visibleAfter.toISOString(),
           expected_version: item.version,
         }),
-        action === 'defer-tomorrow'
-          ? `Deferred “${item.title}” until tomorrow morning.`
-          : `Deferred “${item.title}” for one hour.`,
+        eventMessageFormat(
+          action === 'defer-tomorrow' ? 'notificationDeferredTomorrow' : 'notificationDeferredHour',
+          { title: item.title },
+        ),
         control,
       );
       return;
@@ -407,7 +424,7 @@ export default class NotificationsController extends Controller {
     if (action === 'dismiss' && item.status === 'active' && item.capabilities.can_dismiss) {
       await this.runMutation(
         () => dismissNotificationItem({ item_id: item.id, expected_version: item.version }),
-        `Dismissed “${item.title}”.`,
+        eventMessageFormat('notificationDismissed', { title: item.title }),
         control as HTMLElement,
       );
     }
@@ -416,7 +433,7 @@ export default class NotificationsController extends Controller {
   private openCustomDefer(item: NotificationItemDto, control: HTMLElement): void {
     const dialog = document.querySelector<HTMLDialogElement>('#jin-due-date-dialog');
     if (!dialog) {
-      this.announce('The date and time picker is unavailable.');
+      this.announce(eventMessage('notificationDatePickerUnavailable'));
       return;
     }
     const editor = this.application.getControllerForElementAndIdentifier(
@@ -424,7 +441,7 @@ export default class NotificationsController extends Controller {
       'temporal-editor',
     ) as TemporalEditorController | null;
     if (!editor) {
-      this.announce('The date and time picker is unavailable.');
+      this.announce(eventMessage('notificationDatePickerUnavailable'));
       return;
     }
     editor.open({
@@ -443,7 +460,7 @@ export default class NotificationsController extends Controller {
             visible_after: visibleAfter.toISOString(),
             expected_version: item.version,
           }),
-          `Deferred “${item.title}” until the selected time.`,
+          eventMessageFormat('notificationDeferredCustom', { title: item.title }),
           control,
         );
       },
@@ -491,12 +508,12 @@ export default class NotificationsController extends Controller {
     this.pendingInvitationChoice = pendingInvitationChoice;
     this.render();
     this.announce(pendingInvitationChoice === 'allow'
-      ? `Sending your acceptance for ${item.title} to Google Calendar…`
+      ? eventMessageFormat('notificationSendingAccept', { title: item.title })
       : pendingInvitationChoice === 'maybe'
-        ? `Sending your Maybe response for ${item.title} to Google Calendar…`
+        ? eventMessageFormat('notificationSendingMaybe', { title: item.title })
         : pendingInvitationChoice === 'refuse'
-          ? `Sending your decline for ${item.title} to Google Calendar…`
-          : 'Working…', pendingInvitationChoice ? 'pending' : 'neutral');
+          ? eventMessageFormat('notificationSendingDecline', { title: item.title })
+          : eventMessage('notificationWorking'), pendingInvitationChoice ? 'pending' : 'neutral');
     try {
       const updated = await mutate();
       this.replaceItem(updated);
@@ -513,14 +530,20 @@ export default class NotificationsController extends Controller {
     } catch (error: unknown) {
       if (isNotificationError(error) && error.item) this.replaceItem(error.item);
       await this.refresh();
-      const message = isNotificationError(error) ? error.message : 'The action could not be completed.';
-      this.announce(`Action failed for ${item.title}: ${message}`, 'error');
+      const message = isNotificationError(error) ? error.message : eventMessage('notificationActionFailedUnknown');
+      this.announce(eventMessageFormat('notificationActionFailed', { title: item.title, message }), 'error');
     } finally {
       this.busyItemId = null;
       this.pendingInvitationChoice = null;
       this.render();
       const action = focus?.dataset.notificationAction;
       if (this.selectedId === actedItemId) restoreNotificationFocus(this.detailTarget, action ?? null);
+      else if (this.selectedId) {
+        const nextHeading = this.detailTarget.querySelector<HTMLElement>('[data-notification-detail-heading]');
+        const nextRow = Array.from(this.listTarget.querySelectorAll<HTMLElement>('[data-notification-select]'))
+          .find((row) => row.dataset.notificationSelect === this.selectedId) ?? null;
+        (this.isMobile() ? nextHeading : nextRow ?? nextHeading)?.focus({ preventScroll: true });
+      }
       else if (this.selectedId === null && this.isMobile()) this.activeFilterControl()?.focus();
     }
   }
@@ -547,6 +570,21 @@ export default class NotificationsController extends Controller {
       timezones: this.timezones,
     });
     initIcons(this.element);
+  }
+
+  private localizeShell(): void {
+    this.element.setAttribute('aria-label', eventMessage('notificationCenter'));
+    this.element.querySelectorAll<HTMLElement>('[data-notification-copy]').forEach((target) => {
+      const key = target.dataset.notificationCopy as EventMessageKey | undefined;
+      if (key) target.textContent = eventMessage(key);
+    });
+    const filters = this.element.querySelector<HTMLElement>('[data-notification-filter-group]');
+    if (filters) filters.setAttribute('aria-label', eventMessage('notificationFilter'));
+    const unreadFilter = this.filterTargets.find((target) => target.dataset.notificationFilter === 'unread');
+    if (unreadFilter) unreadFilter.textContent = eventMessage('notificationUnreadFilter');
+    const cancel = this.scopeDialogTarget.querySelector<HTMLButtonElement>('[data-action*="cancelScope"]');
+    if (cancel) cancel.textContent = eventMessage('cancel');
+    this.scopeConfirmTarget.textContent = eventMessage('notificationConfirm');
   }
 
   private async loadTimezones(): Promise<void> {
@@ -656,8 +694,10 @@ export default class NotificationsController extends Controller {
   ): void {
     this.pendingResponse = response;
     this.pendingResponseButton = button;
-    const responseLabel = response === 'allow' ? 'accept' : response === 'maybe' ? 'mark maybe' : 'decline';
-    this.scopeTitleTarget.textContent = `Choose where to ${responseLabel}`;
+    const responseLabel = response === 'allow'
+      ? eventMessage('notificationScopeAccept')
+      : response === 'maybe' ? eventMessage('notificationScopeMaybe') : eventMessage('notificationScopeDecline');
+    this.scopeTitleTarget.textContent = eventMessageFormat('notificationScopeTitle', { action: responseLabel });
 
     const supported = scopes.filter(
       (scope): scope is 'this_occurrence' | 'entire_series' =>
@@ -667,7 +707,7 @@ export default class NotificationsController extends Controller {
       scopes: supported,
       value: 'this_occurrence',
       name: 'notification-recurrence-scope',
-      legend: 'Recurring invitation scope',
+      legend: eventMessage('notificationScopeLegend'),
       className: 'notification-scope-dialog__choices',
       inputAttributes: (scope) =>
         scope === 'this_occurrence'
@@ -686,7 +726,7 @@ export default class NotificationsController extends Controller {
 
     if (typeof this.scopeDialogTarget.showModal === 'function') this.scopeDialogTarget.showModal();
     else this.scopeDialogTarget.setAttribute('open', '');
-    this.announce(`Choose whether to ${responseLabel} this occurrence or the entire series.`);
+    this.announce(eventMessageFormat('notificationScopePrompt', { action: responseLabel }));
     const focusInput =
       fieldset.querySelector<HTMLInputElement>('input[value="this_occurrence"]')
       ?? this.scopeThisTarget;
@@ -708,7 +748,7 @@ export default class NotificationsController extends Controller {
         ),
       });
     } catch {
-      announceNotification(this.liveTarget, 'Could not open this event.');
+      announceNotification(this.liveTarget, eventMessage('notificationOpenEventFailed'));
     }
   }
 

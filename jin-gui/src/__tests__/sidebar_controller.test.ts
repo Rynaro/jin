@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { Application, defaultSchema } from '@hotwired/stimulus';
@@ -70,6 +70,23 @@ describe('one adaptive SidebarController', () => {
     expect(sidebar().querySelector('[data-section="events"]')?.getAttribute('aria-label')).toBe('Calendar');
   });
 
+  it('keeps compact primary navigation on the same router targets as the sidebar', async () => {
+    await mount(759);
+    const tabbar = document.querySelector<HTMLElement>('.jin-mobile-tabbar')!;
+    expect(tabbar.getAttribute('aria-label')).toBe('Primary navigation');
+    expect(Array.from(tabbar.querySelectorAll<HTMLElement>('[data-section]'), item => item.dataset.section))
+      .toEqual(['today', 'tasks', 'notes', 'events']);
+    expect(tabbar.querySelector('[data-action="click->capture#open"]')).toBeTruthy();
+    for (const item of tabbar.querySelectorAll<HTMLElement>('[data-section]')) {
+      expect(item.getAttribute('data-router-target')).toBe('mobileNavItem');
+    }
+    expect(document.querySelectorAll('[aria-label="Quick capture"]')).toHaveLength(1);
+    reveal().click();
+    expect(tabbar.hasAttribute('inert')).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(tabbar.hasAttribute('inert')).toBe(false);
+  });
+
   it('keeps one notification link and settings link beside the brand with the live badge hooks', async () => {
     await mount();
     const header = sidebar().querySelector('.jin-sidebar-header')!;
@@ -84,8 +101,25 @@ describe('one adaptive SidebarController', () => {
     expect(shell().style.getPropertyValue('--sidebar-body-bottom')).toBe('0px');
   });
 
+  it('reserves the persistent utility footer from every contextual rail', async () => {
+    await mount();
+    const utilities = sidebar().querySelector<HTMLElement>('.jin-sidebar-utilities')!;
+    vi.spyOn(shell(), 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 960 } as DOMRect);
+    vi.spyOn(utilities, 'getBoundingClientRect').mockReturnValue({ top: 880, bottom: 952, height: 72 } as DOMRect);
+    const controller = app.getControllerForElementAndIdentifier(shell(), 'sidebar') as unknown as {
+      updateHeaderGeometry(): void;
+    };
+
+    controller.updateHeaderGeometry();
+
+    expect(shell().style.getPropertyValue('--sidebar-body-bottom')).toBe('88px');
+    for (const route of ['notes', 'tasks', 'events', 'settings']) {
+      expect(document.querySelector(`[data-sidebar-context="${route}"]`)).toBeTruthy();
+    }
+  });
+
   it('commits either header utility through the same drawer navigation lifecycle', async () => {
-    await mount(760);
+    await mount(759);
     for (const section of ['notifications', 'settings']) {
       reveal().click();
       const link = sidebar().querySelector<HTMLAnchorElement>(`[data-section="${section}"]`)!;
@@ -137,7 +171,7 @@ describe('one adaptive SidebarController', () => {
   });
 
   it('wraps keyboard focus through the persistent routes and utilities in the drawer', async () => {
-    await mount(760);
+    await mount(759);
     shell().hidden = false;
     reveal().click();
     const last = sidebar().querySelector<HTMLAnchorElement>('[data-section="settings"]')!;
@@ -240,8 +274,8 @@ describe('one adaptive SidebarController', () => {
     expect(contextReveal().getAttribute('aria-label')).toBe('Calendários');
   });
 
-  it('uses one transient drawer below 960px and returns focus after selection', async () => {
-    await mount(760);
+  it('uses one transient drawer below the compact seam and returns focus after selection', async () => {
+    await mount(759);
     expect(shell().dataset.navPresentation).toBe('drawer');
     expect(shell().dataset.navVisible).toBe('false');
     reveal().focus();
@@ -254,8 +288,21 @@ describe('one adaptive SidebarController', () => {
     expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBeNull();
   });
 
+  it('returns touch-originated drawer focus to the reveal control after Escape', async () => {
+    await mount(759);
+    expect(document.activeElement).toBe(document.body);
+    reveal().click();
+    await tick();
+    expect(shell().dataset.navVisible).toBe('true');
+    expect(document.activeElement).toBe(toggle());
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    expect(shell().dataset.navVisible).toBe('false');
+    expect(document.activeElement).toBe(reveal());
+  });
+
   it('does not close the drawer for a folder chevron or a rejected route intent', async () => {
-    await mount(760);
+    await mount(759);
     reveal().click();
     document.querySelector<HTMLElement>('[data-section="tasks"]')!.click();
     expect(shell().dataset.activeSection).toBe('today');
@@ -265,7 +312,7 @@ describe('one adaptive SidebarController', () => {
   });
 
   it('lets an open folder action menu handle the first Escape before closing the drawer', async () => {
-    await mount(760);
+    await mount(759);
     window.dispatchEvent(new CustomEvent('jin:route-committed', { detail: { section: 'notes' } }));
     reveal().focus();
     reveal().click();
@@ -281,7 +328,7 @@ describe('one adaptive SidebarController', () => {
   });
 
   it('skips past route context into working content and dismisses an open drawer', async () => {
-    await mount(760);
+    await mount(759);
     window.dispatchEvent(new CustomEvent('jin:route-committed', { detail: { section: 'notes' } }));
     reveal().focus();
     reveal().click();
@@ -293,7 +340,7 @@ describe('one adaptive SidebarController', () => {
   });
 
   it('traps the Events drawer and skips to its visible workspace', async () => {
-    await mount(959);
+    await mount(759);
     shell().hidden = false;
     window.dispatchEvent(new CustomEvent('jin:route-committed', { detail: { section: 'events' } }));
     document.querySelector<HTMLElement>('[data-section-name="events"]')!.classList.remove('hidden');
@@ -307,7 +354,7 @@ describe('one adaptive SidebarController', () => {
   });
 
   it('keeps the first rapid Tab in the reopened drawer while context visibility settles', async () => {
-    await mount(760);
+    await mount(759);
     shell().hidden = false; // App boot normally reveals the shell.
     window.dispatchEvent(new CustomEvent('jin:route-committed', { detail: { section: 'settings' } }));
     document.querySelector<HTMLElement>('[data-section-name="settings"]')!.hidden = false;
@@ -322,5 +369,19 @@ describe('one adaptive SidebarController', () => {
     document.body.focus();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(sidebar().querySelector('[data-section="notifications"]'));
+  });
+
+  it('uses direct primary destinations in a medium-width rail without persisting a layout change', async () => {
+    await mount(760);
+    expect(shell().dataset.navPresentation).toBe('desktop');
+    expect(shell().dataset.adaptiveNav).toBe('medium');
+    expect(shell().dataset.navVisible).toBe('false');
+    for (const section of ['today', 'tasks', 'notes', 'events']) {
+      const destination = sidebar().querySelector<HTMLElement>(`[data-section="${section}"]`)!;
+      expect(destination.closest('[inert]')).toBeNull();
+    }
+    expect(sidebar().querySelector('.jin-capture-btn')?.closest('[inert]')).toBeNull();
+    expect(sidebar().querySelector('.jin-find-trigger')?.closest('[inert]')).toBeNull();
+    expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBeNull();
   });
 });

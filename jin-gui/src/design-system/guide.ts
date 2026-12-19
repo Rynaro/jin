@@ -1,0 +1,210 @@
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/600.css';
+import '../styles/main.css';
+import '../styles/design-system.css';
+import { components, references } from './catalogue';
+import { mountTokenReference } from './token-reference';
+
+type Preference = 'light' | 'dark' | 'auto';
+
+const root = document.querySelector<HTMLElement>('#design-system-root');
+
+if (!root) throw new Error('Jin Design System root was not found.');
+const guideRoot = root;
+
+function clean(text: string): string {
+  return text.replace(/[<>&]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[char] ?? char));
+}
+
+function chip(text: string): string {
+  return `<span class="ds-chip">${clean(text)}</span>`;
+}
+
+function specimen(component: typeof components[number]): string {
+  const controls: Record<string, string> = {
+    'route-header': '<header class="jin-route-header ds-demo-route"><div class="jin-route-header__identity"><small>Workspace</small><strong class="jin-route-header__title">Weekly planning</strong><span class="jin-route-header__subtitle">Monday · 3 open tasks</span></div><div class="jin-route-header__actions"><button class="jin-control jin-control--primary" type="button" data-demo="status">New task</button></div></header>',
+    toolbar: '<div class="jin-toolbar-strip ds-demo-toolbar" role="toolbar" aria-label="Writing tools"><button type="button" class="jin-control jin-control--icon" aria-label="Bold"><b>B</b></button><button type="button" class="jin-control jin-control--icon" aria-label="Italic"><i>I</i></button><button type="button" class="jin-control jin-control--icon" aria-label="List">☷</button><button type="button" class="jin-control jin-control--secondary" data-demo="menu" aria-expanded="false">More ⌄</button><span class="ds-demo-menu" role="menu" hidden><button type="button" role="menuitem" data-demo="status">Heading 2</button><button type="button" role="menuitem" data-demo="status">Insert link</button></span></div>',
+    'action-group': '<div class="jin-action-group ds-demo-actions"><button class="jin-control jin-control--primary" type="button" data-demo="status">Save changes</button><button class="jin-control jin-control--secondary" type="button" data-demo="status">Preview</button></div>',
+    button: '<div class="ds-demo-actions"><button class="jin-control jin-control--primary" type="button" data-demo="status">Create note</button><button class="jin-control jin-control--secondary" type="button" data-demo="status">View calendar</button><button class="jin-control" type="button" disabled>Unavailable</button></div>',
+    'icon-button': '<div class="ds-demo-actions"><button class="jin-control jin-control--icon" type="button" aria-label="Add to calendar" data-demo="status">＋</button><button class="jin-control jin-control--icon" type="button" aria-label="Pin item" aria-pressed="false" data-demo="pressed">⌖</button><button class="jin-control jin-control--icon" type="button" aria-label="Delete item" data-demo="status">⌫</button></div>',
+    'segmented-control': '<div class="jin-segmented-control" role="group" aria-label="Calendar view"><button class="jin-segmented-control__item" type="button" aria-pressed="true" data-demo="segment">Month</button><button class="jin-segmented-control__item" type="button" aria-pressed="false" data-demo="segment">Week</button><button class="jin-segmented-control__item" type="button" aria-pressed="false" data-demo="segment">Day</button></div>',
+    field: '<label class="ds-demo-field">Task title <input class="form-input" type="text" placeholder="Write a clear next step" /><small>A useful title starts with an action.</small></label>',
+    'field-group': '<fieldset class="jin-field-group ds-demo-fieldset"><legend>Event time</legend><label>Starts <input class="form-input" type="time" value="09:00" /></label><label>Ends <input class="form-input" type="time" value="10:00" /></label></fieldset>',
+    checkbox: '<label class="ds-demo-check"><input type="checkbox" /> Include completed tasks</label>',
+    switch: '<label class="ds-demo-switch"><span>Reduce motion</span><input type="checkbox" role="switch" /></label>',
+    select: '<label class="ds-demo-field">Calendar <select class="form-input"><option>Personal</option><option>Work</option><option>Family</option></select></label>',
+    range: '<label class="ds-demo-field">Text size <input class="ds-demo-range" type="range" min="80" max="160" value="100" data-demo="range" /><output>100%</output></label>',
+    list: '<ul class="jin-list ds-demo-list"><li><b>Prepare planning notes</b><span>Today · Work</span></li><li><b>Review response</b><span>Tomorrow · Personal</span></li></ul>',
+    'selectable-row': '<button class="jin-list-row ds-demo-row" type="button" data-demo="pressed" aria-pressed="false"><span><b>Design review</b><small>Thursday · 10:00</small></span><span class="jin-badge">Work</span></button>',
+    badge: '<div class="ds-demo-actions"><span class="jin-badge">• Jin</span><span class="jin-badge">• Work</span><span class="jin-badge">Due today</span></div>',
+    'status-message': '<div class="ds-demo-actions"><span class="jin-status-message" data-state="pending">◌ Saving</span><span class="jin-status-message" data-state="success">✓ Saved</span><span class="jin-status-message" data-state="error">! Needs attention</span></div>',
+    callout: '<aside class="ds-demo-callout" data-tone="warning"><b>Calendar sync needs attention</b><span>Reconnect Google Calendar to refresh invitations.</span><button type="button" data-demo="status">Review connection</button></aside>',
+    'empty-state': '<div class="ds-demo-empty"><span aria-hidden="true">⌁</span><b>No saved views yet</b><p>Save a filter when it helps you return to this work.</p><button class="jin-control jin-control--primary" type="button" data-demo="status">Save current view</button></div>',
+    'disclosure-menu': '<details class="ds-demo-disclosure"><summary class="jin-control jin-control--secondary">Note actions</summary><div><button type="button" data-demo="status">Add tags</button><button type="button" data-demo="status">Attach to event</button><button type="button" data-demo="status">Archive</button><button type="button" data-demo="status">Delete</button></div></details>',
+    popover: '<div class="jin-popover ds-demo-popover"><button class="jin-control jin-control--secondary" type="button" data-demo="popover" aria-expanded="false">Event details</button><div role="dialog" aria-label="Event details" hidden><b>Weekly planning</b><span>Thursday · 10:00–10:30</span><button type="button" data-demo="status">Open event</button></div></div>',
+    dialog: '<button class="jin-control jin-control--secondary" type="button" data-demo="dialog">Open confirmation</button><dialog class="ds-demo-dialog"><h4>Archive this note?</h4><p>It will remain available in Archive.</p><form method="dialog"><button class="jin-control jin-control--secondary" value="cancel">Cancel</button><button class="jin-control jin-control--primary" value="confirm">Archive</button></form></dialog>',
+    'list-detail-workspace': '<div class="jin-split-view ds-demo-list-detail"><ul><li aria-current="true">Today</li><li>Tomorrow</li><li>Later</li></ul><div><small>Today</small><b>Three commitments need your attention.</b><button type="button" data-demo="status">Review agenda</button></div></div>',
+    'navigation-row': '<nav class="ds-demo-nav" aria-label="Example navigation"><a href="#overview" aria-current="page">⌂ Today</a><a href="#components">☑ Tasks</a><a href="#patterns">▤ Notes</a></nav>',
+  };
+  const example = controls[component.id] ?? `<div class="${component.selector.replace(/^\./, '')}">${clean(component.name)}</div>`;
+  const markup = example.replaceAll(' data-demo="status"', '').replaceAll(' data-demo="pressed"', '').replaceAll(' data-demo="segment"', '').replaceAll(' data-demo="menu"', '').replaceAll(' data-demo="popover"', '').replaceAll(' data-demo="dialog"', '').replaceAll(' data-demo="range"', '');
+  return `<div class="ds-component-card__specimen" data-component="${clean(component.id)}"><span class="ds-demo-caption">Live specimen</span>${example}</div><div class="ds-code"><code>${clean(markup)}</code><button type="button" data-copy aria-label="Copy ${clean(component.name)} markup">Copy</button></div>`;
+}
+
+function componentCard(component: typeof components[number]): string {
+  const tokens = component.tokens.slice(0, 3).map(chip).join('');
+  const states = component.states.slice(0, 4).map(chip).join('');
+  return `<article class="ds-component-card" id="component-${component.id}" data-search="${clean([component.name, component.purpose, component.useWhen, component.avoidWhen, ...component.anatomy, ...component.variants, ...component.states].join(' ')).toLowerCase()}">
+    <div class="ds-component-card__topline"><span class="ds-component-card__id">${clean(component.id)}</span><a href="#component-${component.id}" aria-label="Link to ${clean(component.name)}">#</a></div>
+    <h3>${clean(component.name)}</h3><p>${clean(component.purpose)}</p>${specimen(component)}
+    <div class="ds-component-card__facts"><div><span>Use</span><strong>${clean(component.useWhen)}</strong></div><div><span>Avoid</span><strong>${clean(component.avoidWhen)}</strong></div></div>
+    <details><summary>Implementation details</summary><dl class="ds-definition-list"><dt>Anatomy</dt><dd>${component.anatomy.map(clean).join(' · ')}</dd><dt>Keyboard</dt><dd>${clean(component.keyboard)}</dd><dt>Responsive</dt><dd>${clean(component.responsive)}</dd><dt>Accessibility</dt><dd>${clean(component.accessibility)}</dd><dt>Tokens</dt><dd class="ds-chip-row">${tokens}</dd><dt>States</dt><dd class="ds-chip-row">${states}</dd><dt>Owner</dt><dd><code>${clean(component.owner)}</code></dd></dl></details>
+  </article>`;
+}
+
+function referenceRows(): string {
+  return references.map(reference => `<tr data-search="${clean([reference.name, reference.lesson, reference.decision, reference.application].join(' ')).toLowerCase()}"><th scope="row"><a href="${clean(reference.url)}" target="_blank" rel="noreferrer">${clean(reference.name)} <span aria-hidden="true">↗</span></a></th><td><span class="ds-decision ds-decision--${reference.decision.toLowerCase()}">${clean(reference.decision)}</span></td><td>${clean(reference.lesson)}</td><td>${clean(reference.application)}</td></tr>`).join('');
+}
+
+function render(): void {
+  guideRoot.innerHTML = `<header class="ds-topbar"><a class="ds-brand" href="#overview"><img src="/jin-logo.png" alt="" /><span>Jin</span><em>Design System</em></a><nav aria-label="Design system"><a href="#foundations">Foundations</a><a href="#components">Components</a><a href="#patterns">Patterns</a><a href="#references">Research</a><a href="#governance">Governance</a></nav><button class="jin-control jin-control--secondary ds-topbar__button" type="button" data-action="jump-components">Explore components <span aria-hidden="true">↓</span></button></header>
+  <main id="main-content" class="ds-main">
+    <section class="ds-hero" id="overview" aria-labelledby="ds-title"><div class="ds-hero__copy"><p class="ds-kicker">A living product system</p><h1 id="ds-title">Jin’s <span>Design System.</span></h1><p class="ds-hero__lede">The practical language that keeps Jin calm, clear, and useful across planning, writing, time, and settings.</p><div class="ds-hero__actions"><a class="jin-control jin-control--primary" href="#components">Browse components <span aria-hidden="true">→</span></a><a class="jin-control jin-control--secondary" href="#foundations">Read the foundations</a></div></div><div class="ds-hero__art" aria-hidden="true"><img src="/jin-landscape.webp" alt="" /><p>Shared decisions.<br>Thoughtful work.</p></div></section>
+    <section class="ds-principles" aria-label="Jin principles"><article><span>01</span><h2>Calm hierarchy</h2><p>Make the next useful action easy to find. Let space, type, and a small number of strong controls establish order.</p></article><article><span>02</span><h2>Truthful state</h2><p>Show the actual source, progress, availability, and outcome. Never use visual confidence to imply an unverified result.</p></article><article><span>03</span><h2>Local continuity</h2><p>Keep context near the work that produced it. Previews, menus, and feedback return people to a familiar place.</p></article></section>
+    <section class="ds-section ds-foundations" id="foundations" aria-labelledby="foundations-title"><div class="ds-section__intro"><p class="ds-kicker">Foundations</p><h2 id="foundations-title">Foundations</h2><p>Jin’s foundations create a steady interface across high-attention planning, low-attention capture, and long-form thinking.</p></div><div class="ds-foundation-grid"><article class="ds-panel ds-color-panel"><span class="ds-panel__eyebrow">Color roles</span><h3>Meaning carries through every appearance.</h3><div class="ds-swatches"><div class="ds-swatch ds-swatch--canvas"><span>Canvas</span><code>--workspace-canvas</code></div><div class="ds-swatch ds-swatch--indigo"><span>Action</span><code>--accent</code></div><div class="ds-swatch ds-swatch--vermilion"><span>Capture</span><code>--capture-vermilion</code></div><div class="ds-swatch ds-swatch--danger"><span>Danger</span><code>--action-danger-fill</code></div></div></article><article class="ds-panel ds-type-panel"><span class="ds-panel__eyebrow">Typography</span><h3>Operational work stays legible. Authored thought may breathe.</h3><p class="ds-type-panel__route">A route title clarifies the place.</p><p class="ds-type-panel__body">System type carries controls, time, and metadata in a steady rhythm.</p><p class="ds-type-panel__note">Notes use a literary voice only for the document itself.</p></article><article class="ds-panel ds-space-panel"><span class="ds-panel__eyebrow">Rhythm</span><h3>Four and eight keep the canvas coherent.</h3><div class="ds-space-scale"><span style="--step:1">4</span><span style="--step:2">8</span><span style="--step:3">16</span><span style="--step:4">24</span><span style="--step:5">32</span></div><p>Use the spacing scale to relate controls, rows, and sections without turning the workspace into a grid of boxes.</p></article></div></section>
+    <section class="ds-preferences" aria-labelledby="preview-title"><div><p class="ds-kicker">Preview</p><h2 id="preview-title">See the same system under real preferences.</h2></div><div class="ds-preferences__controls"><fieldset><legend>Appearance</legend><div class="jin-segmented-control" role="group" aria-label="Appearance preview"><button class="jin-segmented-control__item" type="button" data-appearance="light" aria-pressed="true">Light</button><button class="jin-segmented-control__item" type="button" data-appearance="dark" aria-pressed="false">Dark</button><button class="jin-segmented-control__item" type="button" data-appearance="auto" aria-pressed="false">Auto</button></div></fieldset><label class="ds-range">Text size <input data-text-size type="range" min="1" max="1.6" step=".1" value="1" /><output data-text-output>100%</output></label><label class="ds-switch"><input type="checkbox" data-contrast /> <span>Increased contrast</span></label><label class="ds-switch"><input type="checkbox" data-motion /> <span>Reduce motion</span></label></div></section><div data-token-reference-host></div>
+    <section class="ds-section" id="components" aria-labelledby="components-title"><div class="ds-section__intro ds-section__intro--components"><div><p class="ds-kicker">Components</p><h2 id="components-title">Components</h2><p>Each entry names its purpose, limits, implementation owner, responsive behavior, and accessibility contract.</p></div><label class="ds-search"><span class="visually-hidden">Search components and research</span><span aria-hidden="true">⌕</span><input type="search" placeholder="Search the system" data-search autocomplete="off" /><output data-results aria-live="polite"></output></label></div><div class="ds-live-strip" aria-label="Live component specimens"><button class="jin-control jin-control--primary" type="button">Create note</button><button class="jin-control jin-control--secondary" type="button">View details</button><button class="jin-control jin-control--danger" type="button">Delete</button><span class="jin-status-message" data-state="success">✓ Saved</span><span class="jin-badge">Team calendar</span></div><div class="ds-component-grid" data-component-grid>${components.map(componentCard).join('')}</div><p class="ds-no-results" data-no-results hidden>No entries match that search. Try a component, state, token, or pattern.</p></section>
+    <section class="ds-section ds-patterns" id="patterns" aria-labelledby="patterns-title"><div class="ds-section__intro"><p class="ds-kicker">Product patterns</p><h2 id="patterns-title">Shared language, specific work.</h2><p>Jin avoids generic dashboard cards. Product geometry stays close to the job, while controls, feedback, and meaning retain a consistent voice.</p></div><div class="ds-pattern-grid"><article class="ds-pattern ds-pattern--today"><span class="ds-pattern__route">Today</span><h3>See time and attention together.</h3><p>One continuous agenda rail keeps events tied to their time. Related focus appears beside the work rather than competing with it.</p><div class="ds-mini-agenda"><span>09:00</span><strong>Design review</strong><small>Now · 35 min left</small></div></article><article class="ds-pattern ds-pattern--notes"><span class="ds-pattern__route">Notes</span><h3>Writing remains the center.</h3><p>Editorial type is reserved for authored content. Document actions group together and return focus predictably.</p><blockquote>“A useful note leaves room for the next thought.”</blockquote></article><article class="ds-pattern ds-pattern--events"><span class="ds-pattern__route">Calendar & notifications</span><h3>State is local and recoverable.</h3><p>Event source, time zone, response, and recovery actions live where a decision is made.</p><div class="ds-mini-response"><b>Project review</b><span>Thu · 10:00</span><button class="jin-control jin-control--secondary" type="button">Respond</button></div></article></div></section>
+    <section class="ds-section ds-research" id="references" aria-labelledby="research-title"><div class="ds-section__intro"><p class="ds-kicker">Research</p><h2 id="research-title">Learn broadly. Borrow deliberately.</h2><p>The system studies established work without losing Jin’s character. Each source has a specific decision and application.</p></div><div class="ds-table-wrap" tabindex="0"><table><thead><tr><th>System</th><th>Decision</th><th>Useful principle</th><th>How Jin applies it</th></tr></thead><tbody data-reference-body>${referenceRows()}</tbody></table></div></section>
+    <section class="ds-governance" id="governance" aria-labelledby="governance-title"><div><p class="ds-kicker">Governance</p><h2 id="governance-title">A system is a promise to future work.</h2><p>Start with a real task, select a semantic role, use the existing primitive, and protect its behavior with a focused test. Promote a new rule only after it works across more than one surface.</p></div><ol><li><b>Observe</b><span>Check the current product surface and the relevant adaptive seam.</span></li><li><b>Use</b><span>Prefer a token and component contract already owned in Jin.</span></li><li><b>Prove</b><span>Test keyboard, preference, responsive, and truthful-state behavior.</span></li><li><b>Record</b><span>Update the component contract and guide when a rule becomes shared.</span></li></ol></section>
+  </main><footer class="ds-footer"><a class="ds-brand" href="#overview"><img src="/jin-logo.png" alt="" /><span>Jin</span></a><p>Living interface guidance for the work that matters.</p><a href="#overview">Back to top ↑</a></footer>`;
+}
+
+function selectAll<T extends Element>(selector: string): T[] { return Array.from(guideRoot.querySelectorAll<T>(selector)); }
+
+function setAppearance(preference: Preference): void {
+  document.documentElement.dataset.appearance = preference;
+  selectAll<HTMLButtonElement>('[data-appearance]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.appearance === preference));
+  });
+}
+
+function setTextScale(value: string): void {
+  document.documentElement.style.setProperty('--dynamic-type-scale', value);
+  document.documentElement.dataset.textScale = Number(value) >= 1.25 ? 'accessibility' : 'standard';
+  const output = guideRoot.querySelector<HTMLOutputElement>('[data-text-output]');
+  if (output) output.value = `${Math.round(Number(value) * 100)}%`;
+}
+
+function filter(query: string): void {
+  const value = query.trim().toLowerCase();
+  const candidates = selectAll<HTMLElement>('.ds-component-card, .ds-research tbody tr');
+  let count = 0;
+  candidates.forEach(element => {
+    const match = !value || (element.dataset.search ?? '').includes(value);
+    element.hidden = !match;
+    if (match) count += 1;
+  });
+  const output = guideRoot.querySelector<HTMLOutputElement>('[data-results]');
+  const empty = guideRoot.querySelector<HTMLElement>('[data-no-results]');
+  if (output) output.value = value ? `${count} match${count === 1 ? '' : 'es'}` : '';
+  if (empty) empty.hidden = count > 0;
+}
+
+render();
+const tokenReferenceHost = guideRoot.querySelector<HTMLElement>('[data-token-reference-host]');
+if (tokenReferenceHost) mountTokenReference(tokenReferenceHost);
+selectAll<HTMLElement>('.ds-demo-toolbar[role="toolbar"]').forEach(toolbar => {
+  const tools = Array.from(toolbar.querySelectorAll<HTMLButtonElement>(':scope > button'));
+  tools.forEach((tool, index) => { tool.tabIndex = index === 0 ? 0 : -1; });
+  toolbar.addEventListener('keydown', event => {
+    const current = document.activeElement as HTMLButtonElement | null;
+    if (!current) return;
+    const index = tools.indexOf(current);
+    if (index < 0) return;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tools.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : tools.length - 1)) % tools.length;
+      tools.forEach((tool, toolIndex) => { tool.tabIndex = toolIndex === next ? 0 : -1; });
+      tools[next]?.focus();
+    }
+    if (event.key === 'ArrowDown' && current.dataset.demo === 'menu') {
+      event.preventDefault();
+      current.click();
+    }
+  });
+});
+function moveToHash(hash: string): void {
+  if (!hash.startsWith('#')) return;
+  requestAnimationFrame(() => document.querySelector(hash)?.scrollIntoView({ behavior: 'auto', block: 'start' }));
+}
+moveToHash(location.hash);
+const mobileJump = document.createElement('label');
+mobileJump.className = 'ds-mobile-jump';
+mobileJump.innerHTML = '<span>Jump to</span><select aria-label="Jump to section"><option value="#overview">Overview</option><option value="#foundations">Foundations</option><option value="#components">Components</option><option value="#patterns">Patterns</option><option value="#references">Research</option><option value="#governance">Governance</option></select>';
+guideRoot.querySelector('.ds-main')?.before(mobileJump);
+mobileJump.querySelector('select')?.addEventListener('change', event => {
+  const target = event.target as HTMLSelectElement;
+  history.replaceState(null, '', target.value);
+  document.querySelector(target.value)?.scrollIntoView({ behavior: 'smooth' });
+});
+guideRoot.addEventListener('click', event => {
+  const target = event.target as HTMLElement;
+  const anchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
+  if (anchor) moveToHash(anchor.hash);
+  const appearance = target.closest<HTMLButtonElement>('[data-appearance]');
+  if (appearance?.dataset.appearance) setAppearance(appearance.dataset.appearance as Preference);
+  if (target.closest('[data-action="jump-components"]')) document.querySelector('#components')?.scrollIntoView({ behavior: 'smooth' });
+  const demo = target.closest<HTMLElement>('[data-demo]');
+  if (demo) {
+    const action = demo.dataset.demo;
+    if (action === 'status') {
+      const specimen = demo.closest<HTMLElement>('.ds-component-card__specimen');
+      const note = document.createElement('span');
+      note.className = 'ds-demo-feedback';
+      note.textContent = '✓ Action complete';
+      specimen?.append(note);
+      window.setTimeout(() => note.remove(), 1800);
+    }
+    if (action === 'segment') demo.parentElement?.querySelectorAll<HTMLButtonElement>('[data-demo="segment"]').forEach(button => button.setAttribute('aria-pressed', String(button === demo)));
+    if (action === 'pressed') demo.setAttribute('aria-pressed', String(demo.getAttribute('aria-pressed') !== 'true'));
+    if (action === 'menu') { const menu = demo.parentElement?.querySelector<HTMLElement>('.ds-demo-menu'); if (menu) { menu.hidden = !menu.hidden; demo.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); } }
+    if (action === 'popover') { const panel = demo.parentElement?.querySelector<HTMLElement>('[role="dialog"]'); if (panel) { panel.hidden = !panel.hidden; demo.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) panel.querySelector<HTMLElement>('button')?.focus(); } }
+    if (action === 'dialog') demo.parentElement?.querySelector<HTMLDialogElement>('dialog')?.showModal();
+  }
+  const copy = target.closest<HTMLButtonElement>('[data-copy]');
+  const markup = copy?.closest('.ds-code')?.querySelector('code')?.textContent;
+  if (copy && markup) { void navigator.clipboard?.writeText(markup); copy.textContent = 'Copied'; window.setTimeout(() => { copy.textContent = 'Copy'; }, 1200); }
+});
+function closeTransient(target?: EventTarget | null): void {
+  const element = target instanceof Element ? target : null;
+  selectAll<HTMLElement>('.ds-demo-menu:not([hidden]), .ds-demo-popover > [role="dialog"]:not([hidden])').forEach(panel => {
+    if (element && panel.parentElement?.contains(element)) return;
+    panel.hidden = true;
+    panel.parentElement?.querySelector<HTMLButtonElement>('[data-demo="menu"], [data-demo="popover"]')?.setAttribute('aria-expanded', 'false');
+  });
+  selectAll<HTMLDetailsElement>('.ds-demo-disclosure[open]').forEach(disclosure => {
+    if (!element || !disclosure.contains(element)) disclosure.open = false;
+  });
+}
+document.addEventListener('pointerdown', event => closeTransient(event.target));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const active = document.activeElement;
+  const panel = active?.closest<HTMLElement>('.ds-demo-menu, .ds-demo-popover > [role="dialog"]');
+  const disclosure = active?.closest<HTMLDetailsElement>('.ds-demo-disclosure');
+  closeTransient();
+  if (panel) panel.parentElement?.querySelector<HTMLElement>('[data-demo="menu"], [data-demo="popover"]')?.focus();
+  if (disclosure) disclosure.querySelector<HTMLElement>('summary')?.focus();
+});
+guideRoot.addEventListener('input', event => {
+  const target = event.target as HTMLInputElement;
+  if (target.matches('[data-search]')) filter(target.value);
+  if (target.matches('[data-text-size]')) setTextScale(target.value);
+  if (target.matches('[data-demo="range"]')) target.parentElement?.querySelector('output')?.replaceChildren(`${target.value}%`);
+});
+guideRoot.addEventListener('change', event => {
+  const target = event.target as HTMLInputElement;
+  if (target.matches('[data-contrast]')) document.documentElement.dataset.increaseContrast = target.checked ? '1' : '0';
+  if (target.matches('[data-motion]')) document.documentElement.dataset.reduceMotion = target.checked ? '1' : '0';
+});
