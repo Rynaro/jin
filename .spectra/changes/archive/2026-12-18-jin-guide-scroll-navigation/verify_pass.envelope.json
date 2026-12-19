@@ -1,0 +1,18 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify native guide scrolling and section navigation on desktop, tablet, and phone.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted guide-only scroll restoration, navigation state, and regression checks.",
+      "Production build, design-system smoke, CSS, token and responsive browser checks passed."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-guide-scroll-navigation",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "document-scroll",
+      "given": "The standalone guide exceeds its viewport height",
+      "when": "A person scrolls by wheel, touch, or keyboard",
+      "then": "The document moves and the governance section is reachable",
+      "verify_method": "pnpm --dir jin-gui test:design-system"
+    },
+    {
+      "id": "section-navigation",
+      "given": "A section link or compact Jump to control",
+      "when": "A section is selected",
+      "then": "The target remains visible below sticky navigation without horizontal overflow",
+      "verify_method": "pnpm --dir jin-gui test:design-system"
+    },
+    {
+      "id": "compact-search",
+      "given": "Compact or enlarged-text guide content",
+      "when": "Searching and navigating",
+      "then": "Search focus and results remain usable",
+      "verify_method": "pnpm --dir jin-gui test:design-system"
+    },
+    {
+      "id": "active-section-navigation",
+      "given": "A manually scrolled or enlarged-text guide",
+      "when": "The visible section changes",
+      "then": "Section controls identify it without rewriting the URL or crowding desktop navigation",
+      "verify_method": "pnpm --dir jin-gui test:design-system"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-18-jin-guide-scroll-navigation",
+  "has_code": true
+}

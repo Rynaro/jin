@@ -67,7 +67,7 @@ function referenceRows(): string {
 }
 
 function render(): void {
-  guideRoot.innerHTML = `<header class="ds-topbar"><a class="ds-brand" href="#overview"><img src="/jin-logo.png" alt="" /><span>Jin</span><em>Design System</em></a><nav aria-label="Design system"><a href="#foundations">Foundations</a><a href="#components">Components</a><a href="#patterns">Patterns</a><a href="#references">Research</a><a href="#governance">Governance</a></nav><button class="jin-control jin-control--secondary ds-topbar__button" type="button" data-action="jump-components">Explore components <span aria-hidden="true">↓</span></button></header>
+  guideRoot.innerHTML = `<header class="ds-topbar"><a class="ds-brand" href="#overview"><img src="/jin-logo.png" alt="" /><span>Jin</span><em>Design System</em></a><nav aria-label="Design system"><a href="#foundations" data-section-navigation>Foundations</a><a href="#components" data-section-navigation>Components</a><a href="#patterns" data-section-navigation>Patterns</a><a href="#references" data-section-navigation>Research</a><a href="#governance" data-section-navigation>Governance</a></nav><button class="jin-control jin-control--secondary ds-topbar__button" type="button" data-action="jump-components">Explore components <span aria-hidden="true">↓</span></button></header>
   <main id="main-content" class="ds-main">
     <section class="ds-hero" id="overview" aria-labelledby="ds-title"><div class="ds-hero__copy"><p class="ds-kicker">A living product system</p><h1 id="ds-title">Jin’s <span>Design System.</span></h1><p class="ds-hero__lede">The practical language that keeps Jin calm, clear, and useful across planning, writing, time, and settings.</p><div class="ds-hero__actions"><a class="jin-control jin-control--primary" href="#components">Browse components <span aria-hidden="true">→</span></a><a class="jin-control jin-control--secondary" href="#foundations">Read the foundations</a></div></div><div class="ds-hero__art" aria-hidden="true"><img src="/jin-landscape.webp" alt="" /><p>Shared decisions.<br>Thoughtful work.</p></div></section>
     <section class="ds-principles" aria-label="Jin principles"><article><span>01</span><h2>Calm hierarchy</h2><p>Make the next useful action easy to find. Let space, type, and a small number of strong controls establish order.</p></article><article><span>02</span><h2>Truthful state</h2><p>Show the actual source, progress, availability, and outcome. Never use visual confidence to imply an unverified result.</p></article><article><span>03</span><h2>Local continuity</h2><p>Keep context near the work that produced it. Previews, menus, and feedback return people to a familiar place.</p></article></section>
@@ -136,25 +136,80 @@ selectAll<HTMLElement>('.ds-demo-toolbar[role="toolbar"]').forEach(toolbar => {
 });
 function moveToHash(hash: string): void {
   if (!hash.startsWith('#')) return;
+  syncSectionNavigation();
   requestAnimationFrame(() => document.querySelector(hash)?.scrollIntoView({ behavior: 'auto', block: 'start' }));
 }
-moveToHash(location.hash);
 const mobileJump = document.createElement('label');
 mobileJump.className = 'ds-mobile-jump';
 mobileJump.innerHTML = '<span>Jump to</span><select aria-label="Jump to section"><option value="#overview">Overview</option><option value="#foundations">Foundations</option><option value="#components">Components</option><option value="#patterns">Patterns</option><option value="#references">Research</option><option value="#governance">Governance</option></select>';
 guideRoot.querySelector('.ds-main')?.before(mobileJump);
-mobileJump.querySelector('select')?.addEventListener('change', event => {
+const guideSections = ['overview', 'foundations', 'components', 'patterns', 'references', 'governance']
+  .map(id => document.getElementById(id))
+  .filter((section): section is HTMLElement => section instanceof HTMLElement);
+const sectionJump = mobileJump.querySelector<HTMLSelectElement>('select');
+function guideChromeEnd(): number {
+  return [...document.querySelectorAll<HTMLElement>('.ds-topbar, .ds-mobile-jump')]
+    .filter(element => getComputedStyle(element).display !== 'none')
+    .reduce((end, element) => Math.max(end, element.getBoundingClientRect().bottom), 0);
+}
+function syncGuideChrome(): void {
+  const topbar = document.querySelector<HTMLElement>('.ds-topbar');
+  if (topbar) document.documentElement.style.setProperty('--ds-topbar-height', `${Math.ceil(topbar.getBoundingClientRect().height)}px`);
+  document.documentElement.style.setProperty('--ds-section-offset', `${Math.ceil(guideChromeEnd())}px`);
+}
+function activeGuideSection(): string | null {
+  const documentScroller = document.scrollingElement;
+  if (documentScroller && documentScroller.scrollTop + documentScroller.clientHeight >= documentScroller.scrollHeight - 1) {
+    return guideSections.at(-1)?.id ?? null;
+  }
+  const anchorLine = guideChromeEnd();
+  return guideSections.filter(section => section.getBoundingClientRect().top <= anchorLine + 1).at(-1)?.id
+    ?? guideSections[0]?.id
+    ?? null;
+}
+let activeSectionId: string | null = null;
+function setActiveSectionNavigation(active: string | null): void {
+  if (!active || active === activeSectionId) return;
+  activeSectionId = active;
+  if (sectionJump) sectionJump.value = `#${active}`;
+  selectAll<HTMLAnchorElement>('[data-section-navigation]').forEach(link => {
+    if (link.hash === `#${active}`) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  });
+}
+function syncSectionNavigation(): void {
+  syncGuideChrome();
+  setActiveSectionNavigation(activeGuideSection());
+}
+let navigationSyncScheduled = false;
+function scheduleSectionNavigationSync(): void {
+  if (navigationSyncScheduled) return;
+  navigationSyncScheduled = true;
+  requestAnimationFrame(() => {
+    navigationSyncScheduled = false;
+    syncSectionNavigation();
+  });
+}
+const chromeResizeObserver = new ResizeObserver(scheduleSectionNavigationSync);
+document.querySelectorAll<HTMLElement>('.ds-topbar, .ds-mobile-jump').forEach(element => chromeResizeObserver.observe(element));
+window.addEventListener('scroll', scheduleSectionNavigationSync, { passive: true });
+window.addEventListener('scrollend', syncSectionNavigation);
+syncSectionNavigation();
+moveToHash(location.hash);
+sectionJump?.addEventListener('change', event => {
   const target = event.target as HTMLSelectElement;
   history.replaceState(null, '', target.value);
-  document.querySelector(target.value)?.scrollIntoView({ behavior: 'smooth' });
+  setActiveSectionNavigation(target.value.slice(1));
+  document.querySelector(target.value)?.scrollIntoView({ behavior: 'auto', block: 'start' });
+  scheduleSectionNavigationSync();
 });
 guideRoot.addEventListener('click', event => {
   const target = event.target as HTMLElement;
   const anchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
-  if (anchor) moveToHash(anchor.hash);
+  if (anchor) { setActiveSectionNavigation(anchor.hash.slice(1)); moveToHash(anchor.hash); }
   const appearance = target.closest<HTMLButtonElement>('[data-appearance]');
   if (appearance?.dataset.appearance) setAppearance(appearance.dataset.appearance as Preference);
-  if (target.closest('[data-action="jump-components"]')) document.querySelector('#components')?.scrollIntoView({ behavior: 'smooth' });
+  if (target.closest('[data-action="jump-components"]')) moveToHash('#components');
   const demo = target.closest<HTMLElement>('[data-demo]');
   if (demo) {
     const action = demo.dataset.demo;
