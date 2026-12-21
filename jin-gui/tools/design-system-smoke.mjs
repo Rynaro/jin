@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const GUI_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DIST_ROOT = join(GUI_ROOT, 'dist');
@@ -40,6 +40,61 @@ try {
   });
   await page.goto(`${ORIGIN}/design-system.html`);
   await page.getByRole('heading', { name: /Jin’s Design System/i }).waitFor();
+  const documentMetrics = () => page.evaluate(() => ({
+    clientHeight: document.documentElement.clientHeight,
+    scrollHeight: document.documentElement.scrollHeight,
+    scrollTop: document.scrollingElement?.scrollTop ?? window.scrollY,
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  const initialDocument = await documentMetrics();
+  if (initialDocument.scrollHeight <= initialDocument.clientHeight) {
+    throw new Error(`Guide did not create a document scroll range: ${JSON.stringify(initialDocument)}`);
+  }
+  await page.mouse.wheel(0, Math.max(320, Math.floor(initialDocument.clientHeight * .75)));
+  await page.waitForFunction(() => (document.scrollingElement?.scrollTop ?? window.scrollY) > 0);
+  const afterWheel = await documentMetrics();
+  await page.keyboard.press('PageDown');
+  await page.waitForFunction(previous => (document.scrollingElement?.scrollTop ?? window.scrollY) > previous, afterWheel.scrollTop);
+  const governanceLink = page.locator('.ds-topbar').getByRole('link', { name: 'Governance', exact: true });
+  await governanceLink.click();
+  await page.waitForFunction(() => location.hash === '#governance');
+  await page.waitForFunction(() => document.querySelector('.ds-topbar [href="#governance"]')?.getAttribute('aria-current') === 'location');
+  if (await governanceLink.getAttribute('aria-current') !== 'location') {
+    throw new Error('Desktop section navigation did not identify the current section.');
+  }
+  const governanceOffset = await page.locator('#governance').evaluate(section => {
+    const topbar = document.querySelector('.ds-topbar')?.getBoundingClientRect();
+    return { sectionTop: section.getBoundingClientRect().top, stickyEnd: topbar?.bottom ?? 0 };
+  });
+  if (governanceOffset.sectionTop < governanceOffset.stickyEnd - 1) {
+    throw new Error(`Governance anchor was hidden behind sticky navigation: ${JSON.stringify(governanceOffset)}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const researchLink = page.locator('.ds-topbar').getByRole('link', { name: 'Research', exact: true });
+  await researchLink.click();
+  await page.waitForFunction(() => document.querySelector('.ds-topbar [href="#references"]')?.getAttribute('aria-current') === 'location');
+  await page.waitForFunction(() => {
+    const section = document.querySelector('#references');
+    if (!section) return false;
+    const rect = section.getBoundingClientRect();
+    return rect.top < innerHeight && rect.bottom > 0;
+  });
+  await page.evaluate(() => new Promise(resolve => {
+    let stableFrames = 0;
+    let previous = document.scrollingElement?.scrollTop ?? window.scrollY;
+    const settle = () => {
+      const current = document.scrollingElement?.scrollTop ?? window.scrollY;
+      stableFrames = current === previous ? stableFrames + 1 : 0;
+      previous = current;
+      if (stableFrames === 3) resolve(undefined);
+      else requestAnimationFrame(settle);
+    };
+    requestAnimationFrame(settle);
+  }));
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('.ds-topbar [href="#governance"]')?.getAttribute('aria-current') === 'location');
   if (await page.locator('.ds-component-card').count() < 23) throw new Error('Component catalogue is incomplete.');
   if (await page.locator('.ds-research tbody tr').count() < 32) throw new Error('Research matrix is incomplete.');
   const search = page.getByRole('searchbox', { name: /search components/i });
@@ -60,7 +115,7 @@ try {
   await toolbarTools.nth(3).focus();
   await page.keyboard.press('ArrowDown');
   const more = page.getByRole('button', { name: /^More/ }).first();
-  const menu = page.getByRole('menu');
+  const menu = page.getByRole('menu', { name: 'Writing tools actions' });
   await menu.waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
@@ -77,6 +132,104 @@ try {
   await dialog.waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
+  const checkbox = page.getByLabel('Include completed tasks');
+  const checkboxBounds = await checkbox.evaluate(input => {
+    const label = input.closest('label');
+    const mark = label?.querySelector('.jin-checkbox__mark');
+    const text = [...(label?.querySelectorAll('span') ?? [])].find(span => span.textContent?.trim() === 'Include completed tasks');
+    return {
+      gap: mark && text && typeof mark.getBoundingClientRect === 'function' && typeof text.getBoundingClientRect === 'function'
+        ? text.getBoundingClientRect().left - mark.getBoundingClientRect().right : Infinity,
+      width: text && typeof text.getBoundingClientRect === 'function' ? text.getBoundingClientRect().width : 0,
+    };
+  });
+  if (checkboxBounds.gap > 24 || checkboxBounds.width < 80) throw new Error(`Checkbox mark and text are not adjacent: ${JSON.stringify(checkboxBounds)}`);
+  await checkbox.locator('xpath=..').click();
+  if (!await checkbox.isChecked()) throw new Error('Checkbox specimen did not change its native state.');
+  const noteActions = page.getByRole('button', { name: 'Note actions' });
+  await noteActions.click();
+  const noteMenu = page.getByRole('menu', { name: 'Note actions' });
+  await noteMenu.waitFor({ state: 'visible' });
+  const noteMenuGeometry = await page.evaluate(() => {
+    const menu = document.querySelector('[role="menu"][aria-label="Note actions"]');
+    const code = menu?.closest('.ds-component-card')?.querySelector('.ds-code');
+    if (!menu || !code) return null;
+    const menuBox = menu.getBoundingClientRect();
+    const codeBox = code.getBoundingClientRect();
+    return { menuBottom: menuBox.bottom, codeTop: codeBox.top };
+  });
+  if (!noteMenuGeometry || noteMenuGeometry.menuBottom > noteMenuGeometry.codeTop) {
+    throw new Error(`Note-actions menu collided with the markup block: ${JSON.stringify(noteMenuGeometry)}`);
+  }
+  await page.keyboard.press('Escape');
+  await noteMenu.waitFor({ state: 'hidden' });
+  if (!await noteActions.evaluate(element => document.activeElement === element)) throw new Error('Note actions Escape did not return focus to its trigger.');
+  const temporalTrigger = page.locator('[data-demo="temporal"]');
+  await temporalTrigger.click();
+  const temporalDialog = page.locator('#ds-temporal-editor-dialog');
+  await temporalDialog.waitFor({ state: 'visible' });
+  await temporalDialog.locator('[data-temporal-editor-target="natural"]').fill('2026-12-24 14:00');
+  await temporalDialog.locator('[data-temporal-editor-target="naturalUse"]').click();
+  const dueTime = temporalDialog.getByRole('textbox', { name: 'Due time (optional)' });
+  if ((await dueTime.inputValue()) !== '14:00') throw new Error('Temporal editor did not apply natural-language time.');
+  await temporalDialog.getByRole('button', { name: 'Set Date' }).click();
+  await temporalDialog.waitFor({ state: 'hidden' });
+  if (!await temporalTrigger.evaluate(element => document.activeElement === element)) throw new Error('Temporal editor did not restore focus to its trigger.');
+  await temporalTrigger.click();
+  if ((await temporalDialog.getByRole('textbox', { name: 'Due time (optional)' }).inputValue()) !== '14:00') throw new Error('Temporal editor did not retain its committed local example state.');
+  await temporalDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await temporalDialog.waitFor({ state: 'hidden' });
+  if (!await temporalTrigger.evaluate(element => document.activeElement === element)) throw new Error('Temporal editor Cancel did not restore focus to its trigger.');
+  const eventRange = page.locator('#component-field-group .ds-demo-event-range');
+  await eventRange.getByLabel('Start date').fill('2026-09-24');
+  await eventRange.getByLabel('End date').fill('2026-09-23');
+  await eventRange.getByLabel('End time').fill('10:00');
+  await eventRange.getByLabel('End time').blur();
+  await eventRange.getByText('The end must be after the start.').waitFor();
+  await eventRange.getByLabel('End date').fill('2026-09-24');
+  await eventRange.getByLabel('End time').fill('12:00');
+  await eventRange.getByLabel('End time').blur();
+  if (!await eventRange.locator('[data-event-time-comparison] dd').filter({ hasText: /UTC/ }).isVisible()) throw new Error('Event range specimen did not render its UTC preview.');
+  await eventRange.getByRole('checkbox', { name: /all day/i }).locator('xpath=..').click();
+  if (!await eventRange.getByLabel('Start time').isDisabled()) throw new Error('All-day state did not preserve real disabled time controls.');
+  await page.setViewportSize({ width: 900, height: 700 });
+  if (await page.locator('.ds-topbar nav').isVisible()) throw new Error('Tablet guide kept desktop-only section navigation visible.');
+  const tabletJump = page.getByLabel('Jump to section');
+  if (!await tabletJump.isVisible()) throw new Error('Tablet guide left no section navigation between desktop and mobile layouts.');
+  await tabletJump.selectOption('#overview');
+  await page.waitForFunction(() => location.hash === '#overview');
+  const overviewBeforeManualScroll = await documentMetrics();
+  await page.mouse.wheel(0, Math.max(960, Math.floor(overviewBeforeManualScroll.clientHeight * 1.5)));
+  await page.waitForFunction(() => (document.querySelector('[aria-label="Jump to section"]') instanceof HTMLSelectElement)
+    && document.querySelector('[aria-label="Jump to section"]').value !== '#overview');
+  if (await page.evaluate(() => location.hash) !== '#overview') {
+    throw new Error('Manual scrolling rewrote the guide URL instead of only synchronizing navigation state.');
+  }
+  await tabletJump.selectOption('#references');
+  await page.waitForFunction(() => location.hash === '#references');
+  if (await tabletJump.inputValue() !== '#references') throw new Error('Compact section navigation did not retain its selected destination.');
+  const referenceOffset = await page.locator('#references').evaluate(section => {
+    const chrome = [...document.querySelectorAll('.ds-topbar, .ds-mobile-jump')]
+      .map(element => element.getBoundingClientRect().bottom)
+      .reduce((largest, bottom) => Math.max(largest, bottom), 0);
+    return { sectionTop: section.getBoundingClientRect().top, stickyEnd: chrome };
+  });
+  if (referenceOffset.sectionTop < referenceOffset.stickyEnd - 1) {
+    throw new Error(`Research anchor was hidden behind compact navigation: ${JSON.stringify(referenceOffset)}`);
+  }
+  const sectionInsets = await page.locator('.ds-section').evaluateAll(sections => sections.map(section => Number.parseFloat(getComputedStyle(section).paddingBlockStart)));
+  if (sectionInsets.some(inset => !Number.isFinite(inset) || inset < 32)) {
+    throw new Error(`Guide sections lost their intended breathing room: ${JSON.stringify(sectionInsets)}`);
+  }
+  const tabletMetrics = await documentMetrics();
+  if (tabletMetrics.scrollWidth > tabletMetrics.clientWidth + 1) throw new Error(`Guide overflowed at tablet width: ${JSON.stringify(tabletMetrics)}`);
+  await page.setViewportSize({ width: 1090, height: 700 });
+  const wideTextSlider = page.locator('[data-text-size]');
+  await wideTextSlider.fill('1.6');
+  if (await page.locator('.ds-topbar nav').isVisible() || !await tabletJump.isVisible()) {
+    throw new Error('Enlarged text left crowded desktop navigation instead of the compact section jump.');
+  }
+  await wideTextSlider.fill('1');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel('Jump to section').selectOption('#components');
   await page.waitForFunction(() => location.hash === '#components');
@@ -88,6 +241,20 @@ try {
     const metrics = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
     if (metrics.scroll > metrics.client + 1) throw new Error(`Guide overflowed at ${scale * 100}% text: ${JSON.stringify(metrics)}`);
   }
+  const beforeLargeTextScroll = await documentMetrics();
+  await page.mouse.wheel(0, Math.max(320, Math.floor(beforeLargeTextScroll.clientHeight * .75)));
+  await page.waitForFunction(previous => (document.scrollingElement?.scrollTop ?? window.scrollY) > previous, beforeLargeTextScroll.scrollTop);
   if (errors.length) throw new Error(`Guide emitted console errors: ${errors.join('\n')}`);
+  const offline = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const offlineErrors = [];
+  offline.on('console', message => { if (message.type() === 'error') offlineErrors.push(message.text()); });
+  offline.on('pageerror', error => offlineErrors.push(error.message));
+  await offline.goto(pathToFileURL(join(GUI_ROOT, '..', '.artifacts', 'design-system', 'design-system.html')).href);
+  await offline.getByRole('heading', { name: /Jin’s Design System/i }).waitFor();
+  const offlineRange = offline.locator('[data-event-time-comparison] dd').filter({ hasText: /UTC/ });
+  await offlineRange.waitFor();
+  if (!(await offlineRange.textContent())?.trim()) throw new Error('Offline file export did not mount the event range specimen.');
+  if (offlineErrors.length) throw new Error(`Offline file export emitted console errors: ${offlineErrors.join('\n')}`);
+  await offline.close();
   console.log('design-system smoke: pass');
 } finally { await browser.close(); }
