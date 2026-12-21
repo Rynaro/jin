@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "kupo"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Independent acceptance of the Jin component guide and offline working preview.",
+  "context_delta": {
+    "evidence": [
+      "24 components, 320, 390, 760, 1280, 1440 CSS pixels and forced colors at 160% text. No document overflow or caption collisions.",
+      "Production and offline Chromium smoke passed three consecutive times, independently repeated three times. Menu, checkbox, due-date commit and cancel, event range validation, and navigation covered.",
+      "2611 frontend tests, 12 calendar projection tests, CSS lint, production build and visual:selftest passed. Saved references unchanged.",
+      "Standalone SHA-256 11908352ce1a6ab110167ba049815b2a679d24cd52efa922ae23d26057679a33, local working preview only. Offline event example is UTC only.",
+      "Native Tauri visual sign-off remains separate."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

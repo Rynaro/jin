@@ -20,7 +20,7 @@ function ruleUsesToken(css: string, selector: string, token: string): boolean {
 describe('design system contracts', () => {
   it('keeps the shared component vocabulary complete and token-backed', () => {
     expect(Object.keys(adaptiveWorkspaceContracts.components)).toEqual([
-      'routeHeader', 'toolbar', 'actionGroup', 'button', 'iconButton', 'field', 'fieldGroup',
+      'routeHeader', 'toolbar', 'actionGroup', 'button', 'iconButton', 'field', 'fieldGroup', 'temporalEditor',
       'segmented', 'row', 'badge', 'status', 'callout', 'emptyState', 'disclosureMenu', 'popover',
       'dialog', 'navigation',
     ]);

@@ -2,6 +2,7 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rollup } from 'rollup';
 
 const GUI_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const source = join(GUI_ROOT, 'dist');
@@ -31,26 +32,38 @@ await stat(sourceHtml).catch(() => { throw new Error('dist/design-system.html is
 const html = await readFile(sourceHtml, 'utf8');
 const cssReferences = [...html.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)].map((match) => match[1]);
 const scriptReferences = [...html.matchAll(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g)].map((match) => match[1]);
+if (scriptReferences.length !== 1) throw new Error(`Expected one design-system module entry, found ${scriptReferences.length}.`);
 
 const styles = await Promise.all(cssReferences.map(async (reference) => {
   const file = join(source, reference);
   return `<style>${await inlineCss(await readFile(file, 'utf8'), dirname(file))}</style>`;
 }));
-const scripts = await Promise.all(scriptReferences.map((reference) => readFile(join(source, reference), 'utf8')));
 const logo = await dataUrl(join(source, 'jin-logo.png'));
 const landscape = await dataUrl(join(source, 'jin-landscape.webp'));
-const program = scripts
-  .join('\n')
-  .replace(/import["']\.\/main-[^"']+\.js["'];?\s*/, '')
+const entry = join(source, scriptReferences[0]);
+const bundle = await rollup({ input: entry, onwarn: warning => { if (warning.code !== 'CIRCULAR_DEPENDENCY') console.warn(warning.message); } });
+let generated;
+try {
+  generated = await bundle.generate({ format: 'es', inlineDynamicImports: true });
+} finally {
+  await bundle.close();
+}
+const unresolvedImports = generated.output
+  .filter(output => output.type === 'chunk')
+  .flatMap(output => output.imports);
+if (unresolvedImports.length) throw new Error(`Standalone export left unresolved imports: ${unresolvedImports.join(', ')}`);
+const program = generated.output.map(chunk => chunk.type === 'chunk' ? chunk.code : '').join('\n')
   .replaceAll('/jin-logo.png', logo)
-  .replaceAll('/jin-landscape.webp', landscape);
+  .replaceAll('/jin-landscape.webp', landscape)
+  // Escape any template closing tag before embedding this module in the publication.
+  .replaceAll('</script', '<\\/script');
 
 const standalone = html
   .replace(/\s*<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/g, '')
   .replace(/\s*<link rel="modulepreload"[^>]*>/g, '')
   .replace(/\s*<link rel="stylesheet"[^>]*>/g, '')
-  .replace('</head>', `\n    ${styles.join('\n    ')}\n  </head>`)
-  .replace('</body>', `\n    <script type="module">${program}</script>\n  </body>`);
+  .replace('</head>', () => `\n    ${styles.join('\n    ')}\n  </head>`)
+  .replace('</body>', () => `\n    <script type="module">${program}</script>\n  </body>`);
 
 await mkdir(destination, { recursive: true });
 const output = join(destination, 'design-system.html');

@@ -1,0 +1,140 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-design-system-fidelity",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "kupo",
+  "acceptance_checks": [
+    {
+      "id": "AC-DS-001",
+      "given": "the typed catalogue is the published inventory",
+      "when": "the catalogue contract suite enumerates component entries",
+      "then": "every published component has one rendered specimen with source owner metadata",
+      "verify_method": "design_system_contract catalogue-to-specimen completeness"
+    },
+    {
+      "id": "AC-DS-002",
+      "given": "the guide renders a foundation or component section",
+      "when": "outer geometry is measured at a supported viewport",
+      "then": "section boundaries use the shared inset rhythm without an unintended empty strip",
+      "verify_method": "Playwright section geometry at 390 and 1440 pixels"
+    },
+    {
+      "id": "AC-DS-003",
+      "given": "a specimen contains adjacent labels, controls, captions, or code",
+      "when": "it is viewed at normal or 160 percent text",
+      "then": "related content remains grouped through existing spacing tokens",
+      "verify_method": "specimen geometry and token-discipline tests"
+    },
+    {
+      "id": "AC-DS-004",
+      "given": "the checkbox specimen is rendered",
+      "when": "its label wraps or the specimen narrows",
+      "then": "the checkbox remains adjacent to its label inside one clickable label target",
+      "verify_method": "Playwright checkbox proximity and click-target assertion"
+    },
+    {
+      "id": "AC-DS-005",
+      "given": "a disclosure menu or popover specimen is closed",
+      "when": "a keyboard or pointer opens it",
+      "then": "the open surface remains visible without colliding with the specimen code row",
+      "verify_method": "Playwright overlay containment and intersection assertions"
+    },
+    {
+      "id": "AC-DS-006",
+      "given": "a guide overlay is open",
+      "when": "the owner dismisses it",
+      "then": "focus returns to the control that opened the overlay",
+      "verify_method": "overlay keyboard and focus-return tests"
+    },
+    {
+      "id": "AC-DS-007",
+      "given": "the guide demonstrates task, Capture, or defer due-date editing",
+      "when": "the temporal specimen opens",
+      "then": "it uses the shared TemporalEditor presentation states",
+      "verify_method": "temporal specimen parity with tasks_lists_modal_wiring.test.ts"
+    },
+    {
+      "id": "AC-DS-008",
+      "given": "the guide demonstrates event creation or editing",
+      "when": "the temporal specimen renders",
+      "then": "it preserves event range and all-day semantics",
+      "verify_method": "event specimen parity with focused event composer tests"
+    },
+    {
+      "id": "AC-DS-009",
+      "given": "both temporal reference workflows are present",
+      "when": "metadata and examples are evaluated",
+      "then": "the guide does not describe the due-date editor as an event range control",
+      "verify_method": "catalogue temporal distinction assertion"
+    },
+    {
+      "id": "AC-DS-010",
+      "given": "a component or guide-only surface is styled",
+      "when": "CSS token discipline is checked",
+      "then": "the implementation uses semantic tokens without raw component colors",
+      "verify_method": "CSS lint and token discipline tests"
+    },
+    {
+      "id": "AC-DS-011",
+      "given": "the guide is rendered at a supported matrix width",
+      "when": "page geometry is measured",
+      "then": "document scroll width does not exceed viewport width",
+      "verify_method": "Playwright viewport containment matrix"
+    },
+    {
+      "id": "AC-DS-012",
+      "given": "an adaptive preference is active",
+      "when": "semantic roles and focus are inspected",
+      "then": "each role remains distinguishable without relying on color alone",
+      "verify_method": "preference accessibility matrix"
+    },
+    {
+      "id": "AC-DS-013",
+      "given": "a reader uses every interactive specimen by keyboard",
+      "when": "focus moves through enabled controls",
+      "then": "each control exposes truthful accessibility state and visible focus",
+      "verify_method": "accessibility snapshots and keyboard traversal tests"
+    },
+    {
+      "id": "AC-DS-014",
+      "given": "specimens use deterministic example data",
+      "when": "they are exercised in the local guide",
+      "then": "they do not invoke Tauri, providers, user data, or product persistence",
+      "verify_method": "standalone command-boundary test"
+    },
+    {
+      "id": "AC-DS-015",
+      "given": "working source passes design-system checks",
+      "when": "the standalone guide is exported",
+      "then": "the publication records its exact Jin source revision",
+      "verify_method": "export command and SOURCE_COMMIT check"
+    },
+    {
+      "id": "AC-DS-016",
+      "given": "the generated publication is opened standalone",
+      "when": "its interactions are exercised",
+      "then": "it remains operable without console errors",
+      "verify_method": "exported-guide Playwright smoke suite"
+    },
+    {
+      "id": "AC-DS-017",
+      "given": "a shared primitive or token changes",
+      "when": "focused and neighboring tests run",
+      "then": "existing Jin route behavior remains unchanged",
+      "verify_method": "focused tests, visual:selftest, and production build"
+    },
+    {
+      "id": "AC-DS-018",
+      "given": "browser verification is complete",
+      "when": "final acceptance is requested",
+      "then": "native status remains unapproved pending owner Tauri sign-off",
+      "verify_method": "CI status report retains the native verification boundary"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-21-jin-design-system-fidelity",
+  "has_code": true
+}

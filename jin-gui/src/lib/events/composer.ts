@@ -3,7 +3,7 @@
  * Does not own submit routing or create a second role=status live region.
  */
 
-import type { EventAttendeeDto, EventConferenceDataDto, EventTemporalPreviewDto } from '../../types/dto';
+import type { AppConfigDto, EventAttendeeDto, EventConferenceDataDto, EventTemporalPreviewDto, EventTemporalPreviewInput } from '../../types/dto';
 import type { JinColor } from '../ui/color_picker';
 import { createJinCheckbox } from '../ui/checkbox';
 import { applyCalendarColor } from '../calendar/colors';
@@ -78,6 +78,10 @@ export interface ComposerRenderOptions {
   changeSummary?: ComposerChangeSummary | null;
   operationState?: EventOperationState;
   locale?: EventLocaleKey;
+  /** Optional local adapter for hosts that cannot invoke the Tauri preview bridge. */
+  temporalPreview?: (input: EventTemporalPreviewInput) => Promise<EventTemporalPreviewDto>;
+  /** Optional local display-zone adapter paired with temporalPreview. */
+  timezoneConfig?: () => Promise<Pick<AppConfigDto, 'display_tz' | 'comparison_tzs'>>;
   onCancel?: () => void;
   onSave?: () => void;
   onDraftChange?: () => void;
@@ -379,7 +383,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
   // Several hosts intentionally do not expose configuration (and test doubles
   // may leave this invoke unset). Start it behind a promise boundary so the
   // optional enhancement can never break the composer itself.
-  const timezoneConfig = Promise.resolve().then(() => appConfig()).catch(() => null);
+  const timezoneConfig = Promise.resolve().then(() => options.timezoneConfig?.() ?? appConfig()).catch(() => null);
   const refreshTimeComparison = (): void => {
     const generation = ++temporalPreviewGeneration;
     if (draft.temporal.is_all_day || draft.temporal.floating) {
@@ -395,7 +399,7 @@ export function renderEventComposer(options: ComposerRenderOptions): ComposerVie
     try {
       // Keep the pending gate synchronous for a genuine bridge request, while
       // still failing open when an older host/mock has no such command.
-      previewRequest = eventTemporalPreview(temporalPreviewInputFromDraft(draft));
+      previewRequest = (options.temporalPreview ?? eventTemporalPreview)(temporalPreviewInputFromDraft(draft));
       if (!previewRequest || typeof previewRequest.then !== 'function') throw new Error('temporal preview unavailable');
       temporalPreviewPending = true;
       refresh();

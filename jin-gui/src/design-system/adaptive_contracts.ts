@@ -23,6 +23,7 @@ export const adaptiveWorkspaceContracts = {
     iconButton: { selector: '.jin-control--icon', owner: 'styles/components.css', states: ['default', 'hover', 'active', 'focus-visible', 'disabled'], token: '--control-surface' },
     field: { selector: '.form-input', owner: 'styles/forms.css', states: ['default', 'focus-visible', 'disabled', 'error'], token: '--control-edge' },
     fieldGroup: { selector: '.jin-field-group', owner: 'styles/components.css', states: ['default', 'hint', 'error'], token: '--field-group-gap' },
+    temporalEditor: { selector: '.calendar-dialog', owner: 'styles/calendar.css', states: ['default', 'closed', 'open', 'validation'], token: '--dialog-paper' },
     segmented: { selector: '.jin-segmented-control__item', owner: 'styles/components.css', states: ['default', 'hover', 'active', 'focus-visible', 'disabled', 'selected'], token: '--control-track' },
     row: { selector: '.jin-list-row', owner: 'styles/components.css', states: ['default', 'hover', 'focus-visible', 'selected'], token: '--workspace-row-selected' },
     badge: { selector: '.jin-badge', owner: 'styles/components.css', states: ['default', 'informational'], token: '--control-track' },
