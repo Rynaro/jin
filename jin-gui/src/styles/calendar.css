@@ -361,6 +361,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
 }
 
 .event-when__natural {
@@ -382,7 +384,32 @@
 }
 
 .event-when__preview[data-state="error"] {
-  color: var(--system-red);
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-block-size: calc(var(--text-caption1-line) + var(--space-2));
+  padding: var(--space-half) var(--space-1);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-sm);
+  background: var(--state-danger-wash);
+  color: var(--label);
+}
+
+.event-when__preview[data-state="error"]::before {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-block-start: 1px;
+  border-radius: 50%;
+  background: var(--system-red);
+  color: var(--ink-on);
+  content: '!';
+  font-size: .6875rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .event-when__summary {
@@ -558,12 +585,48 @@
   .calendar-widget {
     min-inline-size: 0;
   }
+
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__header {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__month-label {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-inline-size: 0;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__year-prev { grid-column: 1; grid-row: 2; }
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__month-prev { grid-column: 2; grid-row: 2; }
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__month-next { grid-column: 3; grid-row: 2; }
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__year-next { grid-column: 4; grid-row: 2; }
+
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__weekday {
+    font-size: 0;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  :root[data-text-scale='accessibility'] .calendar-dialog .calendar-widget__weekday::after {
+    content: attr(data-narrow-label);
+    font-size: var(--text-caption2-size);
+    line-height: var(--text-caption2-line);
+  }
 }
 
 /* ── Due-date dialog specifics ───────────────────────────────────────────── */
 
 .calendar-dialog {
-  min-inline-size: min(92vw, 340px);
+  /* Natural-language feedback varies by locale. Keep the picker on one calm,
+   * deliberate measure so a parse error never narrows the calendar under it. */
+  box-sizing: border-box;
+  inline-size: min(92vw, 400px);
+  min-inline-size: min(92vw, 400px);
   max-block-size: calc(100dvh - var(--space-3));
   overflow: hidden;
 }

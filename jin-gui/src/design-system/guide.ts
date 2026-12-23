@@ -10,6 +10,7 @@ import TemporalEditorController from '../controllers/temporal_editor_controller'
 import { draftFromSlot } from '../lib/events/draft';
 import { renderEventComposer } from '../lib/events/composer';
 import { initIcons } from '../lib/icons';
+import { ConfirmDialog } from '../lib/ui/confirm_dialog';
 import type { EventTemporalPreviewDto, EventTemporalPreviewInput } from '../types/dto';
 import { calendarTemplate, temporalEditorDialogTemplate } from 'virtual:jin-temporal-editor-template';
 
@@ -81,7 +82,7 @@ function chip(text: string): string {
 function specimen(component: typeof components[number]): string {
   const controls: Record<string, string> = {
     'route-header': '<header class="jin-route-header ds-demo-route"><div class="jin-route-header__identity"><small>Workspace</small><strong class="jin-route-header__title">Weekly planning</strong><span class="jin-route-header__subtitle">Monday · 3 open tasks</span></div><div class="jin-route-header__actions"><button class="jin-control jin-control--primary" type="button" data-demo="status">New task</button></div></header>',
-    toolbar: `<div class="jin-toolbar-strip ds-demo-toolbar" role="toolbar" aria-label="Writing tools"><button type="button" class="jin-control jin-control--icon" aria-label="Bold"><b>B</b></button><button type="button" class="jin-control jin-control--icon" aria-label="Italic"><i>I</i></button><button type="button" class="jin-control jin-control--icon" aria-label="List">☷</button><button type="button" class="jin-control jin-control--secondary" data-demo="menu" aria-expanded="false">More <span class="jin-ellipsis" aria-hidden="true">•••</span></button><span class="ds-demo-menu" role="menu" aria-label="Writing tools actions" hidden><button type="button" role="menuitem" data-demo="status">Heading 2</button><button type="button" role="menuitem" data-demo="status">Insert link</button></span></div>`,
+    toolbar: `<div class="jin-toolbar-strip ds-demo-toolbar" role="toolbar" aria-label="Writing tools"><button type="button" class="jin-control jin-control--icon" aria-label="Bold"><b>B</b></button><button type="button" class="jin-control jin-control--icon" aria-label="Italic"><i>I</i></button><button type="button" class="jin-control jin-control--icon" aria-label="List">☷</button><details class="cm-toolbar__more ds-demo-toolbar-more"><summary class="cm-toolbar__more-trigger" aria-label="More writing tools"><span>More</span><i data-lucide="ellipsis-vertical" aria-hidden="true"></i></summary><div class="cm-toolbar__more-panel" role="menu" aria-label="Writing tools actions"><div class="cm-toolbar__group" role="group" aria-label="Text"><button type="button" class="cm-toolbar__btn cm-toolbar__btn--labelled" role="menuitem" data-demo="status"><i data-lucide="heading-2" aria-hidden="true"></i><span class="cm-toolbar__btn-label">Heading 2</span></button><button type="button" class="cm-toolbar__btn cm-toolbar__btn--labelled" role="menuitem" data-demo="status"><i data-lucide="link" aria-hidden="true"></i><span class="cm-toolbar__btn-label">Insert link</span></button></div></div></details></div>`,
     'action-group': '<div class="jin-action-group ds-demo-actions"><button class="jin-control jin-control--primary" type="button" data-demo="status">Save changes</button><button class="jin-control jin-control--secondary" type="button" data-demo="status">Preview</button></div>',
     button: '<div class="ds-demo-actions"><button class="jin-control jin-control--primary" type="button" data-demo="status">Create note</button><button class="jin-control jin-control--secondary" type="button" data-demo="status">View calendar</button><button class="jin-control" type="button" disabled>Unavailable</button></div>',
     'icon-button': '<div class="ds-demo-actions"><button class="jin-control jin-control--icon" type="button" aria-label="Add to calendar" data-demo="status"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button><button class="jin-control jin-control--icon" type="button" aria-label="Pin item" aria-pressed="false" data-demo="pressed"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 8 4-3 2v4l-2 3-2-3V9L4 7l2-4Z" /></svg></button><button class="jin-control jin-control--icon" type="button" aria-label="Delete item" data-demo="status"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2m-6 0 1 10h6l1-10" /></svg></button></div>',
@@ -107,8 +108,8 @@ function specimen(component: typeof components[number]): string {
         <div class="notes-detail__action-menu-group" role="group" aria-label="Manage">${noteActionItem('history', 'History')}${noteActionItem('archive', 'Archive')}${noteActionItem('trash-2', 'Delete', true)}</div>
       </div>
     </details>`,
-    popover: '<div class="jin-popover ds-demo-popover"><button class="jin-control jin-control--secondary" type="button" data-demo="popover" aria-expanded="false">Event details</button><div role="dialog" aria-label="Event details" hidden><b>Weekly planning</b><span>Thursday · 10:00–10:30</span><button type="button" data-demo="status">Open event</button></div></div>',
-    dialog: '<button class="jin-control jin-control--secondary" type="button" data-demo="dialog">Open confirmation</button><dialog class="ds-demo-dialog"><h4>Archive this note?</h4><p>It will remain available in Archive.</p><form method="dialog"><button class="jin-control jin-control--secondary" value="cancel">Cancel</button><button class="jin-control jin-control--primary" value="confirm">Archive</button></form></dialog>',
+    popover: '<div class="ds-demo-popover"><button class="jin-control jin-control--secondary" type="button" data-demo="popover" aria-expanded="false" aria-haspopup="dialog">Event details</button><div class="jin-popover ds-demo-popover__panel" role="dialog" aria-label="Event details" hidden><b>Weekly planning</b><span>Thursday · 10:00–10:30</span><button type="button" data-demo="status">Open event <i data-lucide="chevron-right" aria-hidden="true"></i></button></div></div>',
+    dialog: '<div class="ds-demo-confirmations"><p>Archive keeps the note. Discard removes unsaved edits.</p><div class="ds-demo-actions"><button class="jin-control jin-control--secondary" type="button" data-demo="confirm-archive">Archive note</button><button class="jin-control jin-control--danger" type="button" data-demo="confirm-delete">Discard changes</button></div></div>',
     'list-detail-workspace': '<div class="jin-split-view ds-demo-list-detail"><ul><li aria-current="true">Today</li><li>Tomorrow</li><li>Later</li></ul><div><small>Today</small><b>Three commitments need your attention.</b><button type="button" data-demo="status">Review agenda</button></div></div>',
     'navigation-row': '<div class="ds-demo-settings"><details open><summary aria-label="Settings categories"><span>Settings categories</span>' + chevron('right', 'disclosure') + '</summary><nav aria-label="Settings categories"><button type="button" data-demo="settings-choice">General</button><button type="button" data-demo="settings-choice">Calendar</button><button type="button" data-demo="settings-choice" aria-current="page">Calendar connections</button><button type="button" data-demo="settings-choice">Notifications</button><button type="button" data-demo="settings-choice">Files &amp; backups</button><button type="button" data-demo="settings-choice">Database health</button></nav></details><p>Use medium weight for the trigger, regular weight for choices, and semibold weight for the current page.</p></div>',
   };
@@ -245,14 +246,47 @@ function mountTemporalSpecimens(): void {
   });
 }
 mountTemporalSpecimens();
+
+function showGuideFeedback(trigger: HTMLElement, message: string): void {
+  const specimen = trigger.closest<HTMLElement>('.ds-component-card__specimen');
+  const note = document.createElement('span');
+  note.className = 'ds-demo-feedback';
+  note.textContent = message;
+  specimen?.append(note);
+  window.setTimeout(() => note.remove(), 1800);
+}
+
+function openGuideConfirmation(trigger: HTMLButtonElement, kind: 'archive' | 'delete'): void {
+  const archive = kind === 'archive';
+  let dialog: ConfirmDialog | null = null;
+  dialog = new ConfirmDialog({
+    title: archive ? 'Archive this note?' : 'Discard unsaved changes?',
+    ariaLabel: archive ? 'Archive this note confirmation' : 'Discard unsaved changes confirmation',
+    message: archive
+      ? 'You can find this note in Archive.'
+      : 'The edits in this note will be lost and cannot be recovered.',
+    cancelLabel: archive ? 'Keep note' : 'Keep editing',
+    confirmLabel: archive ? 'Archive note' : 'Discard changes',
+    variant: archive ? 'default' : 'danger',
+    icon: archive ? 'archive' : 'alert-triangle',
+    closeOnBackdrop: archive,
+    closeOnEscape: true,
+    className: 'ds-guide-confirmation',
+    onConfirm: () => showGuideFeedback(trigger, archive ? '✓ Note archived' : '✓ Changes discarded'),
+    onClose: () => window.queueMicrotask(() => dialog?.destroy()),
+  });
+  trigger.focus({ preventScroll: true });
+  dialog.open();
+}
+
 selectAll<HTMLDetailsElement>('details').forEach(details => {
   details.addEventListener('toggle', () => details.querySelector('summary')?.setAttribute('aria-expanded', String(details.open)));
 });
 selectAll<HTMLElement>('.ds-demo-toolbar[role="toolbar"]').forEach(toolbar => {
-  const tools = Array.from(toolbar.querySelectorAll<HTMLButtonElement>(':scope > button'));
+  const tools = Array.from(toolbar.querySelectorAll<HTMLElement>(':scope > button, :scope > details > summary'));
   tools.forEach((tool, index) => { tool.tabIndex = index === 0 ? 0 : -1; });
   toolbar.addEventListener('keydown', event => {
-    const current = document.activeElement as HTMLButtonElement | null;
+    const current = document.activeElement as HTMLElement | null;
     if (!current) return;
     const index = tools.indexOf(current);
     if (index < 0) return;
@@ -262,9 +296,13 @@ selectAll<HTMLElement>('.ds-demo-toolbar[role="toolbar"]').forEach(toolbar => {
       tools.forEach((tool, toolIndex) => { tool.tabIndex = toolIndex === next ? 0 : -1; });
       tools[next]?.focus();
     }
-    if (event.key === 'ArrowDown' && current.dataset.demo === 'menu') {
+    if (event.key === 'ArrowDown' && current.matches('.cm-toolbar__more-trigger')) {
       event.preventDefault();
-      current.click();
+      const more = current.closest<HTMLDetailsElement>('.cm-toolbar__more');
+      if (more) {
+        more.open = true;
+        more.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+      }
     }
   });
 });
@@ -369,7 +407,7 @@ guideRoot.addEventListener('click', event => {
     if (action === 'picker') togglePicker(demo as HTMLButtonElement);
     if (action === 'picker-option') choosePickerOption(demo as HTMLButtonElement);
     if (action === 'popover') { const panel = demo.parentElement?.querySelector<HTMLElement>('[role="dialog"]'); if (panel) { panel.hidden = !panel.hidden; demo.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) panel.querySelector<HTMLElement>('button')?.focus(); } }
-    if (action === 'dialog') demo.parentElement?.querySelector<HTMLDialogElement>('dialog')?.showModal();
+    if (action === 'confirm-archive' || action === 'confirm-delete') openGuideConfirmation(demo as HTMLButtonElement, action === 'confirm-archive' ? 'archive' : 'delete');
   }
   const copy = target.closest<HTMLButtonElement>('[data-copy]');
   const markup = copy?.closest('.ds-code')?.querySelector('pre code')?.textContent;
@@ -390,6 +428,12 @@ guideRoot.addEventListener('click', event => {
     const trigger = noteActions.querySelector<HTMLElement>('[data-note-actions-trigger]');
     trigger?.setAttribute('aria-expanded', 'false');
     trigger?.focus();
+    return;
+  }
+  const toolbarMore = menu.closest<HTMLDetailsElement>('.cm-toolbar__more');
+  if (toolbarMore) {
+    toolbarMore.open = false;
+    toolbarMore.querySelector<HTMLElement>('summary')?.focus();
     return;
   }
   menu.hidden = true;
@@ -481,6 +525,9 @@ function closeTransient(target?: EventTarget | null): void {
       menu.querySelector<HTMLElement>('[data-note-actions-trigger]')?.setAttribute('aria-expanded', 'false');
     }
   });
+  selectAll<HTMLDetailsElement>('.ds-demo-toolbar-more[open]').forEach(menu => {
+    if (!target || !menu.contains(target as Node)) menu.open = false;
+  });
   selectAll<HTMLElement>('.ds-demo-picker [role="listbox"]:not([hidden])').forEach(panel => {
     if (!element || !panel.parentElement?.contains(element)) {
       panel.hidden = true;
@@ -492,12 +539,13 @@ document.addEventListener('pointerdown', event => closeTransient(event.target));
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   const active = document.activeElement;
-  const panel = active?.closest<HTMLElement>('.ds-demo-menu, .ds-demo-popover > [role="dialog"]');
+  const panel = active?.closest<HTMLElement>('.ds-demo-menu, .ds-demo-popover > [role="dialog"], .cm-toolbar__more-panel');
   const noteActions = active?.closest<HTMLDetailsElement>('.ds-demo-note-actions');
   const picker = active?.closest<HTMLElement>('.ds-demo-picker');
   closeTransient();
   if (panel) panel.parentElement?.querySelector<HTMLElement>('[data-demo="menu"], [data-demo="popover"]')?.focus();
   if (noteActions) noteActions.querySelector<HTMLElement>('[data-note-actions-trigger]')?.focus();
+  if (panel?.matches('.cm-toolbar__more-panel')) panel.closest<HTMLDetailsElement>('.cm-toolbar__more')?.querySelector<HTMLElement>('summary')?.focus();
   if (picker) picker.querySelector<HTMLElement>('[data-demo="picker"]')?.focus();
 });
 guideRoot.addEventListener('input', event => {

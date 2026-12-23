@@ -237,7 +237,21 @@ describe('Continuous Ink Workspace', () => {
     expect(components).toMatch(/\.jin-check::before \{[\s\S]*?width: var\(--check-visual-size\);[\s\S]*?height: var\(--check-visual-size\);/);
     expect(components).toMatch(/\.jin-switch__track \{[\s\S]*?width: var\(--switch-track-width\);[\s\S]*?height: var\(--switch-track-height\);/);
     expect(components).toMatch(/\.jin-switch__track::after \{[\s\S]*?width: var\(--switch-thumb-size\);[\s\S]*?height: var\(--switch-thumb-size\);/);
+    expect(components).toMatch(/\.jin-switch__track::after \{[\s\S]*?inset-block-start: 50%;[\s\S]*?transform: translateY\(-50%\);/);
+    expect(components).toMatch(/\.jin-switch__track::after \{[\s\S]*?inset-inline-start: calc\(50% - 14px\);/);
+    expect(components).toMatch(/\.jin-switch > input:checked \+ \.jin-switch__track::after \{[\s\S]*?transform: translate\(12px, -50%\);/);
+    expect(settings).toMatch(/\.settings-view \.jin-switch__track::after \{[\s\S]*?inset-inline-start: calc\(50% - 17px\);/);
+    expect(settings).toMatch(/\.settings-view \.jin-switch > input:checked \+ \.jin-switch__track::after \{[\s\S]*?inset-inline-start: calc\(50% - 1px\);[\s\S]*?transform: translateY\(-50%\);/);
     expect(markup).not.toMatch(/<(?:input|select|textarea)[^>]*class="[^"]*tap-target/);
+  });
+
+  it('keeps natural-date feedback stable, associated, and readable in every locale', () => {
+    expect(calendar).toMatch(/\.calendar-dialog \{[\s\S]*?inline-size: min\(92vw, 400px\);[\s\S]*?min-inline-size: min\(92vw, 400px\);/);
+    expect(calendar).toMatch(/\.event-when__preview\[data-state="error"\] \{[\s\S]*?display: flex;[\s\S]*?border: 0\.5px solid[\s\S]*?background:/);
+    expect(calendar).toContain('.event-when__preview[data-state="error"]::before');
+    expect(calendar).toContain(".calendar-dialog .calendar-widget__header");
+    expect(calendar).toContain("content: attr(data-narrow-label);");
+    expect(markup).toMatch(/id="jin-due-natural"[\s\S]*?aria-describedby="jin-due-natural-preview jin-due-summary"/);
   });
 
   it('uses accessible action fills and lets native switches own their hit area', () => {

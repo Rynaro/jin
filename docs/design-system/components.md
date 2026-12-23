@@ -74,6 +74,28 @@ full route. A dialog contains a decision, confirmation, creation step, or
 preview that needs to hold focus. It has an accessible title, constrained visual
 viewport, and clear exit.
 
+### Confirmations and dialogs
+
+Use a confirmation only when an action is destructive, hard to reverse, or
+needs a final decision. The title names the action and object. Its supporting
+sentence names the consequence or recovery path. Use action-specific labels
+such as **Archive note**, **Keep note**, or **Discard changes**. Avoid generic
+confirmation labels.
+
+Jin confirmations use the shared `ConfirmDialog` anatomy. They have a bounded
+warm surface, an optional quiet action glyph aligned with the title, one short
+message, and a calm footer. The secondary action comes first and receives
+initial focus. Escape and Cancel restore focus to the initiating control. A
+caller can disable backdrop dismissal when its decision must stay explicit.
+Destructive variants use the semantic danger role only for the action that
+causes loss.
+
+Archive is recoverable and uses the standard action role with clear recovery
+copy. A destructive confirmation names what cannot be recovered. This follows
+[WAI-ARIA’s modal dialog guidance](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/),
+[Fluent’s dialog guidance](https://fluent2.microsoft.design/components/web/react/core/dialog/usage),
+and [Carbon’s modal guidance](https://carbondesignsystem.com/components/modal/usage/).
+
 ## Navigation and composition
 
 Use a navigation row for a stable destination. It is a link, has an accessible

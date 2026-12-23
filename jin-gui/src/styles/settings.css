@@ -750,15 +750,14 @@
 }
 
 .settings-view .jin-switch__track::after {
-  inset-block-start: 3px;
-  inset-inline-start: 3px;
-  transform: none;
+  inset-inline-start: calc(50% - 17px);
+  transform: translateY(-50%);
   transition: none;
 }
 
 .settings-view .jin-switch > input:checked + .jin-switch__track::after {
-  inset-inline-start: 19px;
-  transform: none;
+  inset-inline-start: calc(50% - 1px);
+  transform: translateY(-50%);
 }
 
 .settings-text-size__default::before {

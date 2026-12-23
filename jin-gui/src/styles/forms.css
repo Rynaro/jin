@@ -70,6 +70,14 @@ dialog::backdrop {
           backdrop-filter: none;
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  dialog::backdrop {
+    background: var(--modal-scrim-contrast);
+    -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+  }
+}
+
 /* ── Capture modal — quick-capture + tabbed create forms ─────────────────── */
 
 .capture-modal {
@@ -569,6 +577,118 @@ dialog::backdrop {
   color: var(--label);
   margin: 0;
   padding: 0;
+}
+
+/* ── Confirm dialog — a brief, deliberate decision ──────────────────────── */
+
+/*
+ * Confirmations are deliberately more spacious than generic action dialogs.
+ * The hierarchy comes from the title, message, and one optional context glyph,
+ * while the footer stays quiet enough for the decision to remain primary.
+ */
+.confirm-dialog {
+  inline-size: min(30rem, calc(100vw - var(--space-3)));
+  min-inline-size: 0;
+  max-inline-size: calc(100vw - var(--space-3));
+  max-block-size: calc(100dvh - var(--space-3));
+}
+
+.confirm-dialog .action-dialog__inner {
+  max-block-size: inherit;
+  overflow: auto;
+}
+
+.confirm-dialog .action-dialog__header {
+  align-items: flex-start;
+  border-bottom: 0;
+  gap: var(--space-2);
+  min-block-size: 0;
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.confirm-dialog .action-dialog__title {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.confirm-dialog .action-dialog__title {
+  font-size: var(--text-title2-size);
+  line-height: var(--text-title2-line);
+}
+
+.confirm-dialog .action-dialog__body {
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.confirm-dialog__content {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.confirm-dialog__icon {
+  align-items: center;
+  block-size: 2.25rem;
+  border-radius: var(--radius-md);
+  color: var(--accent-text);
+  display: flex;
+  flex: 0 0 auto;
+  inline-size: 2.25rem;
+  justify-content: center;
+  background: var(--operational-wash);
+}
+
+.confirm-dialog__icon svg {
+  block-size: 1.125rem;
+  inline-size: 1.125rem;
+}
+
+.confirm-dialog--danger .confirm-dialog__icon {
+  background: var(--state-danger-wash);
+  color: var(--feedback-danger-text);
+}
+
+.confirm-dialog .action-dialog__message {
+  color: var(--label-secondary);
+  max-inline-size: 42ch;
+}
+
+.confirm-dialog .action-dialog__footer {
+  border-top: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.confirm-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  inline-size: 100%;
+}
+
+.confirm-dialog__actions > button {
+  min-block-size: var(--control-height-prominent);
+}
+
+@media (pointer: coarse) {
+  .confirm-dialog__actions > button { min-block-size: var(--coarse-hit-target); }
+}
+
+@media (max-width: 420px) {
+  .confirm-dialog .action-dialog__header { padding: var(--space-2) var(--space-2) 0; }
+  .confirm-dialog .action-dialog__body { padding: var(--space-2) var(--space-2) 0; }
+  .confirm-dialog .action-dialog__footer { padding: var(--space-2); }
+  .confirm-dialog__actions { flex-direction: column; }
+  .confirm-dialog__actions > button { inline-size: 100%; }
+}
+
+:root[data-text-scale="accessibility"] .confirm-dialog__actions {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+:root[data-text-scale="accessibility"] .confirm-dialog__actions > button {
+  inline-size: 100%;
 }
 
 /* ── Edge type select: vocabulary choices ────────────────────────────────── */

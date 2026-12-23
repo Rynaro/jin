@@ -156,16 +156,39 @@ try {
     throw new Error(`List title typography drifted: ${JSON.stringify(listTitleStyle)}`);
   }
   const toolbar = page.getByRole('toolbar', { name: 'Writing tools' });
-  const toolbarTools = toolbar.locator(':scope > button');
+  const toolbarTools = toolbar.locator(':scope > button, :scope > details > summary');
   if (await toolbarTools.evaluateAll(buttons => buttons.filter(button => button.tabIndex === 0).length) !== 1) throw new Error('Toolbar does not have one roving tab stop.');
   await toolbarTools.nth(0).focus();
   await page.keyboard.press('ArrowRight');
   if (!await toolbarTools.nth(1).evaluate(element => document.activeElement === element)) throw new Error('Toolbar ArrowRight did not move focus.');
   await toolbarTools.nth(3).focus();
   await page.keyboard.press('ArrowDown');
-  const more = page.getByRole('button', { name: /^More/ }).first();
+  const more = toolbar.locator('.cm-toolbar__more-trigger');
   const menu = page.getByRole('menu', { name: 'Writing tools actions' });
   await menu.waitFor({ state: 'visible' });
+  const toolbarMenuMetrics = await menu.evaluate(element => {
+    const panel = element.getBoundingClientRect();
+    const trigger = element.closest('details')?.querySelector('summary')?.getBoundingClientRect();
+    const rows = [...element.querySelectorAll('[role="menuitem"]')];
+    return {
+      gap: trigger ? panel.top - trigger.bottom : 0,
+      rows: rows.map(row => {
+        const style = getComputedStyle(row);
+        return { color: style.color, height: row.getBoundingClientRect().height, icon: row.querySelector('svg')?.getBoundingClientRect().width ?? 0 };
+      }),
+      contained: (() => {
+        const stage = element.closest('.ds-demo-stage');
+        if (!stage) return false;
+        const stageBox = stage.getBoundingClientRect();
+        return panel.left >= stageBox.left && panel.right <= stageBox.right;
+      })(),
+      coarse: matchMedia('(pointer: coarse)').matches,
+    };
+  });
+  const toolbarTarget = toolbarMenuMetrics.coarse ? 44 : 30;
+  if (toolbarMenuMetrics.gap < 3 || !toolbarMenuMetrics.contained || toolbarMenuMetrics.rows.some(row => row.icon !== 16 || row.height < toolbarTarget)) {
+    throw new Error(`Toolbar More menu lost its command-row geometry: ${JSON.stringify(toolbarMenuMetrics)}`);
+  }
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
   if (!await more.evaluate(element => document.activeElement === element)) throw new Error('Menu Escape did not return focus to its trigger.');
@@ -173,14 +196,33 @@ try {
   await details.click();
   const popover = page.getByRole('dialog', { name: 'Event details' });
   await popover.waitFor({ state: 'visible' });
+  const popoverGeometry = await popover.evaluate(element => {
+    const trigger = element.parentElement?.querySelector('button')?.getBoundingClientRect();
+    const panel = element.getBoundingClientRect();
+    const specimen = element.closest('.ds-component-card__specimen')?.getBoundingClientRect();
+    return { gap: trigger ? panel.top - trigger.bottom : 0, contained: Boolean(specimen && panel.left >= specimen.left && panel.right <= specimen.right) };
+  });
+  if (popoverGeometry.gap < 3 || !popoverGeometry.contained) throw new Error(`Popover lost its separated anchored surface: ${JSON.stringify(popoverGeometry)}`);
   await page.keyboard.press('Escape');
   await popover.waitFor({ state: 'hidden' });
   if (!await details.evaluate(element => document.activeElement === element)) throw new Error('Popover Escape did not return focus to its trigger.');
-  await page.getByRole('button', { name: /Open confirmation/ }).click();
-  const dialog = page.getByRole('dialog');
+  const archiveTrigger = page.getByRole('button', { name: 'Archive note' });
+  await archiveTrigger.click();
+  const dialog = page.getByRole('dialog', { name: /Archive this note/i });
   await dialog.waitFor({ state: 'visible' });
+  if (!await dialog.getByRole('button', { name: 'Keep note' }).evaluate(element => document.activeElement === element)) throw new Error('Archive confirmation did not focus its safe action.');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
+  if (!await archiveTrigger.evaluate(element => document.activeElement === element)) throw new Error('Archive confirmation did not return focus to its trigger.');
+  const discardTrigger = page.getByRole('button', { name: 'Discard changes' });
+  await discardTrigger.click();
+  const dangerDialog = page.getByRole('dialog', { name: /Discard unsaved changes/i });
+  await dangerDialog.waitFor({ state: 'visible' });
+  const dangerButton = dangerDialog.getByRole('button', { name: 'Discard changes' });
+  const keepButton = dangerDialog.getByRole('button', { name: 'Keep editing' });
+  if (await dangerButton.evaluate(element => getComputedStyle(element).backgroundColor) === await keepButton.evaluate(element => getComputedStyle(element).backgroundColor)) throw new Error('Destructive confirmation lost its danger action fill.');
+  await page.keyboard.press('Escape');
+  await dangerDialog.waitFor({ state: 'hidden' });
   const checkbox = page.getByLabel('Include completed tasks');
   const checkboxBounds = await checkbox.evaluate(input => {
     const label = input.closest('label');
@@ -195,6 +237,44 @@ try {
   if (checkboxBounds.gap > 24 || checkboxBounds.width < 80) throw new Error(`Checkbox mark and text are not adjacent: ${JSON.stringify(checkboxBounds)}`);
   await checkbox.locator('xpath=..').click();
   if (!await checkbox.isChecked()) throw new Error('Checkbox specimen did not change its native state.');
+  const demoSwitch = page.getByRole('switch', { name: 'Reduce motion' });
+  const switchThumb = () => demoSwitch.evaluate(input => {
+    const track = input.parentElement?.querySelector('.jin-switch__track');
+    if (!track) return null;
+    const box = track.getBoundingClientRect();
+    const style = getComputedStyle(track);
+    const thumb = getComputedStyle(track, '::after');
+    const matrix = new DOMMatrixReadOnly(thumb.transform === 'none' ? undefined : thumb.transform);
+    const left = Number.parseFloat(thumb.left) + matrix.m41 + Number.parseFloat(style.borderLeftWidth);
+    const top = Number.parseFloat(thumb.top) + matrix.m42 + Number.parseFloat(style.borderTopWidth);
+    const width = Number.parseFloat(thumb.width);
+    const height = Number.parseFloat(thumb.height);
+    return {
+      checked: input.checked,
+      border: Number.parseFloat(style.borderLeftWidth),
+      insets: { left, top, right: box.width - left - width, bottom: box.height - top - height },
+      transform: { x: matrix.m41, y: matrix.m42 },
+      size: { width: box.width, height: box.height, thumbWidth: width, thumbHeight: height },
+    };
+  });
+  const assertSwitchThumb = (metrics, checked) => metrics && metrics.border > 0
+    && Math.abs(metrics.transform.y + metrics.size.thumbHeight / 2) <= 1
+    && Math.abs(metrics.insets.top - 2) <= 1
+    && Math.abs(metrics.insets.bottom - 2) <= 1
+    && Math.abs((checked ? metrics.insets.right : metrics.insets.left) - 2) <= 1
+    && Math.abs((checked ? metrics.insets.left : metrics.insets.right) - 14) <= 1;
+  const uncheckedSwitch = await switchThumb();
+  await demoSwitch.check({ force: true });
+  await page.waitForFunction(() => document.querySelector('[role="switch"][aria-label="Reduce motion"]')?.checked === true);
+  await page.waitForFunction(() => {
+    const track = document.querySelector('[role="switch"][aria-label="Reduce motion"]')?.parentElement?.querySelector('.jin-switch__track');
+    if (!track) return false;
+    return Math.abs(new DOMMatrixReadOnly(getComputedStyle(track, '::after').transform).m41 - 12) < .1;
+  });
+  const checkedSwitch = await switchThumb();
+  if (uncheckedSwitch?.checked || !checkedSwitch?.checked || !assertSwitchThumb(uncheckedSwitch, false) || !assertSwitchThumb(checkedSwitch, true)) {
+    throw new Error(`Switch thumb lost its 2px centered inset: ${JSON.stringify({ uncheckedSwitch, checkedSwitch })}`);
+  }
   const nativeCalendar = page.getByLabel('Native calendar');
   const nativeChevron = await nativeCalendar.evaluate(select => ({
     hasWrapper: Boolean(select.closest('.jin-select')),
@@ -314,22 +394,41 @@ try {
   await page.keyboard.press('Escape');
   await noteMenu.waitFor({ state: 'hidden' });
   if (!await noteActions.evaluate(element => document.activeElement === element)) throw new Error('Note actions Escape did not return focus to its trigger.');
-  const temporalTrigger = page.locator('[data-demo="temporal"]');
+  const temporalSpecimen = page.locator('[data-component="temporal-editor"]');
+  const temporalTrigger = temporalSpecimen.getByRole('button', { name: 'Choose date and time' });
+  const persistentTemporalTrigger = page.locator('[data-demo="temporal"]');
   await temporalTrigger.click();
-  const temporalDialog = page.locator('#ds-temporal-editor-dialog');
+  const temporalDialog = page.locator('.calendar-dialog[open]');
   await temporalDialog.waitFor({ state: 'visible' });
-  await temporalDialog.locator('[data-temporal-editor-target="natural"]').fill('2026-12-24 14:00');
-  await temporalDialog.locator('[data-temporal-editor-target="naturalUse"]').click();
+  const temporalWidth = () => temporalDialog.evaluate(dialog => dialog.getBoundingClientRect().width);
+  const initialTemporalWidth = await temporalWidth();
+  const natural = temporalDialog.locator('.event-when__natural');
+  const useNatural = temporalDialog.locator('.event-when__use');
+  await natural.fill('not a date');
+  await useNatural.click();
+  const naturalError = temporalDialog.locator('.event-when__preview[data-state="error"]');
+  await naturalError.waitFor();
+  const errorTemporalWidth = await temporalWidth();
+  await natural.fill('2026-12-24 14:00');
+  await useNatural.click();
+  await page.waitForFunction(() => !document.querySelector('.calendar-dialog[open] .event-when__natural')?.hasAttribute('aria-invalid'));
+  const recoveredTemporalWidth = await temporalWidth();
+  if ([errorTemporalWidth, recoveredTemporalWidth].some(width => Math.abs(width - initialTemporalWidth) > 1)) {
+    throw new Error(`Temporal editor width changed across error recovery: ${JSON.stringify({ initialTemporalWidth, errorTemporalWidth, recoveredTemporalWidth })}`);
+  }
+  await natural.fill('2026-12-24 14:00');
+  await useNatural.click();
   const dueTime = temporalDialog.getByRole('textbox', { name: 'Due time (optional)' });
   if ((await dueTime.inputValue()) !== '14:00') throw new Error('Temporal editor did not apply natural-language time.');
   await temporalDialog.getByRole('button', { name: 'Set Date' }).click();
   await temporalDialog.waitFor({ state: 'hidden' });
-  if (!await temporalTrigger.evaluate(element => document.activeElement === element)) throw new Error('Temporal editor did not restore focus to its trigger.');
-  await temporalTrigger.click();
+  if (!await persistentTemporalTrigger.evaluate(element => document.activeElement === element)) throw new Error('Temporal editor did not restore focus to its trigger.');
+  await persistentTemporalTrigger.click();
+  await temporalDialog.waitFor({ state: 'visible' });
   if ((await temporalDialog.getByRole('textbox', { name: 'Due time (optional)' }).inputValue()) !== '14:00') throw new Error('Temporal editor did not retain its committed local example state.');
   await temporalDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await temporalDialog.waitFor({ state: 'hidden' });
-  if (!await temporalTrigger.evaluate(element => document.activeElement === element)) throw new Error('Temporal editor Cancel did not restore focus to its trigger.');
+  if (!await persistentTemporalTrigger.evaluate(element => document.activeElement === element)) throw new Error('Temporal editor Cancel did not restore focus to its trigger.');
   const eventRange = page.locator('#component-field-group .ds-demo-event-range');
   await eventRange.getByLabel('Start date').fill('2026-09-24');
   await eventRange.getByLabel('End date').fill('2026-09-23');

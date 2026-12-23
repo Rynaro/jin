@@ -145,17 +145,14 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
     if (result.ok) {
       if (this.isBeforeMinimum(result.date)) {
         this.naturalResult = null;
-        this.naturalPreviewTarget.textContent = 'Choose today or a future date for check back.';
-        this.naturalPreviewTarget.dataset.state = 'error';
+        this.setNaturalFeedback('Choose today or a future date for check back.', 'error');
         return;
       }
       this.naturalResult = result;
-      this.naturalPreviewTarget.textContent = formatNaturalDateResult(result, locale);
-      this.naturalPreviewTarget.dataset.state = 'valid';
+      this.setNaturalFeedback(formatNaturalDateResult(result, locale), 'valid');
     } else {
       this.naturalResult = null;
-      this.naturalPreviewTarget.textContent = naturalDateErrorMessage(result.code, locale);
-      this.naturalPreviewTarget.dataset.state = 'error';
+      this.setNaturalFeedback(naturalDateErrorMessage(result.code, locale), 'error');
     }
   }
 
@@ -330,17 +327,22 @@ export default class TemporalEditorController extends Controller<HTMLDialogEleme
       this.naturalLabelTarget.textContent = eventMessage('date', locale);
       this.naturalTarget.placeholder = portuguese ? 'Amanhã' : 'Tomorrow';
       this.naturalUseTarget.textContent = eventMessage('use', locale);
-      this.naturalPreviewTarget.textContent = portuguese
+      this.setNaturalFeedback(portuguese
         ? 'Digite uma data naturalmente ou escolha uma data abaixo.'
-        : 'Type a date naturally, or choose a date below.';
-      this.naturalPreviewTarget.dataset.state = '';
+        : 'Type a date naturally, or choose a date below.');
       return;
     }
     this.naturalLabelTarget.textContent = eventMessage('dateTime', locale);
     this.naturalTarget.placeholder = eventMessage('relativePlaceholder', locale);
     this.naturalUseTarget.textContent = eventMessage('use', locale);
-    this.naturalPreviewTarget.textContent = eventMessage('relativeHint', locale);
-    this.naturalPreviewTarget.dataset.state = '';
+    this.setNaturalFeedback(eventMessage('relativeHint', locale));
+  }
+
+  private setNaturalFeedback(message: string, state: 'error' | 'valid' | '' = ''): void {
+    this.naturalPreviewTarget.textContent = message;
+    this.naturalPreviewTarget.dataset.state = state;
+    if (state === 'error') this.naturalTarget.setAttribute('aria-invalid', 'true');
+    else this.naturalTarget.removeAttribute('aria-invalid');
   }
 
   private todayIso(): string {

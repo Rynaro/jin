@@ -1,0 +1,84 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-control-and-dialog-parity",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-CTRL-01",
+      "given": "the Event details specimen is closed",
+      "when": "the owner opens its popover",
+      "then": "the popover is visually separated from its trigger, contained in its specimen, and returns focus after dismissal",
+      "verify_method": "Playwright geometry, keyboard dismissal, and focus-return checks"
+    },
+    {
+      "id": "AC-CTRL-02",
+      "given": "a shared switch is rendered in either state",
+      "when": "its track and thumb geometry are measured",
+      "then": "the thumb is optically centered with equal block-axis insets and a truthful checked state",
+      "verify_method": "shared switch contract test and light/dark browser captures"
+    },
+    {
+      "id": "AC-CTRL-03",
+      "given": "the calendar date and time field changes from valid to invalid",
+      "when": "validation guidance appears",
+      "then": "the field group preserves its usable inline width and neighboring control alignment",
+      "verify_method": "TemporalEditor layout test at valid and invalid states"
+    },
+    {
+      "id": "AC-CTRL-04",
+      "given": "a temporal value is invalid",
+      "when": "Jin presents recovery guidance",
+      "then": "the field exposes a concise humane message, error icon, semantic state, and programmatic description without relying on color alone",
+      "verify_method": "accessibility snapshot and invalid-field contract test"
+    },
+    {
+      "id": "AC-CTRL-05",
+      "given": "the toolbar More menu is opened",
+      "when": "its commands are rendered",
+      "then": "the menu uses Jin command-row typography, icon alignment, grouping, focus, and danger roles instead of link styling",
+      "verify_method": "menu parity test against the Notes action-menu contract"
+    },
+    {
+      "id": "AC-CTRL-06",
+      "given": "a confirmation dialog is required for a destructive or hard-to-reverse action",
+      "when": "the dialog opens",
+      "then": "it uses the shared Jin modal anatomy with a specific title, named consequence, safe initial focus, action-specific labels, focus containment, Escape handling, and focus restoration",
+      "verify_method": "native-dialog semantics, keyboard cycle, and responsive geometry tests"
+    },
+    {
+      "id": "AC-CTRL-07",
+      "given": "the guide demonstrates confirmation behavior",
+      "when": "the example action is reversible Archive",
+      "then": "the guide distinguishes Archive from destructive confirmation without adding product behavior or a fictional undo handler",
+      "verify_method": "guide copy contract and deterministic specimen action test"
+    },
+    {
+      "id": "AC-CTRL-08",
+      "given": "the changed controls render at compact, medium, and expanded widths",
+      "when": "normal and 160 percent text are applied",
+      "then": "content remains readable, targets remain usable, and neither the control nor page introduces unintended overflow",
+      "verify_method": "Playwright matrix at 320, 390, 760, and 1440 pixels"
+    },
+    {
+      "id": "AC-CTRL-09",
+      "given": "shared component styling is changed",
+      "when": "the implementation is verified",
+      "then": "semantic tokens, dark appearance, increased contrast, reduced transparency, reduced motion, and existing handlers remain intact",
+      "verify_method": "CSS lint, token tests, focused behavior tests, visual:selftest, and production build"
+    },
+    {
+      "id": "AC-CTRL-10",
+      "given": "the guide source passes acceptance",
+      "when": "the standalone guide is exported",
+      "then": "the generated publication matches the tested Jin source and remains operable without console errors",
+      "verify_method": "standalone export smoke test and SOURCE_COMMIT check"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-23-jin-control-and-dialog-parity",
+  "has_code": true
+}

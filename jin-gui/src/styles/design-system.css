@@ -101,7 +101,17 @@ body:has(#design-system-root) { block-size: auto; min-block-size: 100dvh; overfl
 .ds-demo-empty { display: grid; gap: var(--space-half); justify-items: center; text-align: center; }
 .ds-demo-empty > span { color: var(--accent); font-size: var(--text-title1-size); }
 .ds-demo-empty p { color: var(--label-secondary); font-size: var(--text-caption1-size); margin: 0; }
-.ds-demo-disclosure, .ds-demo-popover { position: relative; }.ds-demo-disclosure > div, .ds-demo-popover > div { border-radius: var(--radius-md); display: grid; gap: var(--space-half); inset-block-start: calc(100% + var(--space-half)); inset-inline-start: 0; max-block-size: min(16rem, 45vh); max-inline-size: min(17rem, calc(100vw - var(--space-6))); overflow: auto; padding: var(--space-1); position: absolute; }.ds-demo-disclosure > div button { min-block-size: var(--control-height); padding-inline: var(--space-half); }.ds-demo-disclosure > div button[data-danger='true'] { border-block-start: 1px solid var(--separator); color: var(--feedback-danger-text); margin-block-start: var(--space-half); }.ds-demo-popover > div { font-size: var(--text-footnote-size); padding: var(--space-2); }.ds-demo-dialog { background: var(--workspace-transient); border: 1px solid var(--separator); border-radius: var(--radius-lg); box-shadow: var(--dialog-elevation); color: var(--label); inline-size: min(20rem, calc(100vw - var(--space-6))); }.ds-demo-dialog::backdrop { background: color-mix(in srgb, var(--label) 35%, transparent); }.ds-demo-dialog h4 { font-size: var(--text-title3-size); margin: 0; }.ds-demo-dialog p { color: var(--label-secondary); font-size: var(--text-footnote-size); }.ds-demo-dialog form { display: flex; gap: var(--space-half); justify-content: end; }
+.ds-demo-disclosure { position: relative; }.ds-demo-disclosure > div { border-radius: var(--radius-md); display: grid; gap: var(--space-half); inset-block-start: calc(100% + var(--space-half)); inset-inline-start: 0; max-block-size: min(16rem, 45vh); max-inline-size: min(17rem, calc(100vw - var(--space-6))); overflow: auto; padding: var(--space-1); position: absolute; }.ds-demo-disclosure > div button { min-block-size: var(--control-height); padding-inline: var(--space-half); }.ds-demo-disclosure > div button[data-danger='true'] { border-block-start: 1px solid var(--separator); color: var(--feedback-danger-text); margin-block-start: var(--space-half); }
+.ds-demo-popover { position: relative; }
+.ds-demo-popover:has(.ds-demo-popover__panel:not([hidden])) { align-self: stretch; display: grid; gap: var(--space-1); inline-size: min(17rem, 100%); justify-items: start; }
+.ds-demo-popover__panel { display: grid; gap: var(--space-half); inline-size: 100%; max-block-size: min(16rem, 45vh); overflow: auto; padding: var(--space-2); }
+.ds-demo-popover__panel[hidden] { display: none; }
+.ds-demo-popover__panel b { font-size: var(--text-subheadline-size); }
+.ds-demo-popover__panel span { color: var(--label-secondary); font-size: var(--text-footnote-size); }
+.ds-demo-popover .jin-popover.ds-demo-popover__panel > button { align-items: center; align-self: start; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--accent-text); cursor: pointer; display: inline-flex; font-family: var(--font-text); font-size: var(--text-footnote-size); font-weight: 500; gap: 2px; line-height: var(--text-footnote-line); min-block-size: var(--control-height); padding: var(--space-half); text-align: start; }
+.ds-demo-popover .jin-popover.ds-demo-popover__panel > button:focus-visible { outline: 2px solid var(--workspace-focus-ring); outline-offset: 2px; }
+.ds-demo-popover .jin-popover.ds-demo-popover__panel > button svg { block-size: var(--icon-size-small); inline-size: var(--icon-size-small); }
+.ds-demo-confirmations { display: grid; gap: var(--space-2); max-inline-size: 28rem; }.ds-demo-confirmations p { color: var(--label-secondary); font-size: var(--text-footnote-size); line-height: var(--text-footnote-line); margin: 0; }.ds-guide-confirmation .action-dialog__message { max-inline-size: 36ch; }.ds-guide-confirmation .confirm-dialog__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-end; }
 .ds-demo-note-actions { position: relative; }
 .ds-demo-note-actions[open] {
   align-self: stretch;
@@ -116,8 +126,21 @@ body:has(#design-system-root) { block-size: auto; min-block-size: 100dvh; overfl
   max-inline-size: 100%;
   position: static;
 }
-.ds-demo-disclosure:has([role='menu']:not([hidden])), .ds-demo-popover:has([role='dialog']:not([hidden])) { align-self: stretch; display: grid; gap: var(--space-1); }
-.ds-demo-disclosure:has([role='menu']:not([hidden])) > div, .ds-demo-popover:has([role='dialog']:not([hidden])) > div { inline-size: auto; max-inline-size: 100%; position: static; }
+.ds-demo-disclosure:has([role='menu']:not([hidden])) { align-self: stretch; display: grid; gap: var(--space-1); }
+.ds-demo-disclosure:has([role='menu']:not([hidden])) > div { inline-size: auto; max-inline-size: 100%; position: static; }
+.jin-toolbar-strip.ds-demo-toolbar { align-content: flex-start; min-block-size: 0; }
+.ds-demo-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1); inline-size: fit-content; max-inline-size: 100%; }
+.ds-demo-toolbar-more { position: relative; }
+.ds-demo-toolbar-more > summary { list-style: none; }
+.ds-demo-toolbar-more > summary::-webkit-details-marker { display: none; }
+.ds-demo-toolbar-more[open], .ds-demo-toolbar-more[open]::details-content { display: contents; }
+.ds-demo-toolbar-more .cm-toolbar__more-panel { flex: 0 0 100%; grid-template-columns: minmax(0, 1fr); inline-size: 100%; gap: 0; position: static; transform: none; }
+.ds-demo-toolbar-more .cm-toolbar__group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-block: var(--space-half); }
+.ds-demo-toolbar-more .cm-toolbar__btn--labelled { align-items: center; color: var(--label); display: inline-flex; min-block-size: var(--control-height); }
+.ds-demo-toolbar-more .cm-toolbar__btn--labelled > svg { color: var(--label-secondary); flex: 0 0 var(--icon-size-standard); inline-size: var(--icon-size-standard); block-size: var(--icon-size-standard); }
+.ds-demo-toolbar-more .cm-toolbar__btn-label { color: inherit; font-size: var(--text-footnote-size); font-weight: 500; line-height: var(--text-footnote-line); }
+.ds-component-card__specimen:has(.ds-demo-toolbar-more), .ds-component-card__specimen:has(.ds-demo-popover) { align-content: start; }
+.ds-component-card__specimen:has(.ds-demo-toolbar-more) .ds-demo-stage, .ds-component-card__specimen:has(.ds-demo-popover) .ds-demo-stage { align-items: flex-start; justify-content: flex-start; }
 .ds-demo-list-detail { border: 1px solid var(--separator); display: grid; grid-template-columns: 6rem minmax(0, 1fr); min-block-size: 7rem; }
 .ds-demo-list-detail ul { border-inline-end: 1px solid var(--separator); font-size: var(--text-subheadline-size); list-style: none; margin: 0; padding: var(--space-half); }
 .ds-demo-list-detail li { padding: var(--space-half); }
@@ -145,6 +168,7 @@ body:has(#design-system-root) { block-size: auto; min-block-size: 100dvh; overfl
 @media (max-width: 68rem) { .ds-mobile-jump { font-size: var(--text-subheadline-size); font-weight: 500; line-height: var(--text-subheadline-line); } }
 @media (max-width: 75rem) { :root[data-text-scale='accessibility'] .ds-mobile-jump { font-size: var(--text-subheadline-size); font-weight: 500; line-height: var(--text-subheadline-line); } }
 @media (pointer: coarse), (max-width: 48rem) { .ds-demo-settings :is(a, button) { min-block-size: var(--coarse-hit-target); } }
+@media (pointer: coarse), (max-width: 48rem) { .ds-demo-toolbar-more > summary, .ds-demo-toolbar-more .cm-toolbar__btn--labelled, .ds-demo-popover .jin-popover.ds-demo-popover__panel > button, .ds-demo-confirmations .jin-control { min-block-size: var(--coarse-hit-target); } }
 .ds-demo-menu button, .ds-demo-disclosure [role='menuitem'], .ds-demo-picker .jin-select-field__trigger, .ds-demo-picker .jin-select-field__option, .ds-native-select select, .ds-demo-row { font-family: var(--font-text); font-size: var(--text-subheadline-size); font-weight: 400; line-height: var(--text-subheadline-line); }
 .ds-demo-disclosure > .jin-control { font-size: var(--text-subheadline-size); font-weight: 500; line-height: var(--text-subheadline-line); }
 .ds-demo-picker .jin-select-field__option[aria-selected='true'], .ds-demo-row b { font-weight: 600; }
