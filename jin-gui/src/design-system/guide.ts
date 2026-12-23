@@ -9,6 +9,7 @@ import CalendarController from '../controllers/calendar_controller';
 import TemporalEditorController from '../controllers/temporal_editor_controller';
 import { draftFromSlot } from '../lib/events/draft';
 import { renderEventComposer } from '../lib/events/composer';
+import { initIcons } from '../lib/icons';
 import type { EventTemporalPreviewDto, EventTemporalPreviewInput } from '../types/dto';
 import { calendarTemplate, temporalEditorDialogTemplate } from 'virtual:jin-temporal-editor-template';
 
@@ -69,6 +70,10 @@ function nativeSelectChevron(): string {
   return '<span class="jin-select__chevron jin-chevron jin-chevron--input" data-direction="down" aria-hidden="true"></span>';
 }
 
+function noteActionItem(icon: string, label: string, danger = false): string {
+  return `<button class="notes-detail__action-menu-item${danger ? ' notes-detail__action-menu-item--danger' : ''}" type="button" role="menuitem" data-demo="status"><i data-lucide="${icon}" aria-hidden="true"></i><span>${label}</span></button>`;
+}
+
 function chip(text: string): string {
   return `<span class="ds-chip">${clean(text)}</span>`;
 }
@@ -94,7 +99,14 @@ function specimen(component: typeof components[number]): string {
     'status-message': '<div class="ds-demo-actions"><span class="jin-status-message" data-state="pending">◌ Saving</span><span class="jin-status-message" data-state="success">✓ Saved</span><span class="jin-status-message" data-state="error">! Needs attention</span></div>',
     callout: '<aside class="ds-demo-callout" data-tone="warning"><b>Calendar sync needs attention</b><span>Reconnect Google Calendar to refresh invitations.</span><button type="button" data-demo="status">Review connection</button></aside>',
     'empty-state': '<div class="ds-demo-empty"><span aria-hidden="true">⌁</span><b>No saved views yet</b><p>Save a filter when it helps you return to this work.</p><button class="jin-control jin-control--primary" type="button" data-demo="status">Save current view</button></div>',
-    'disclosure-menu': `<div class="ds-demo-disclosure"><button class="jin-control jin-control--secondary" type="button" data-demo="disclosure" aria-expanded="false" aria-haspopup="menu">Note actions ${chevron('down', 'disclosure')}</button><div role="menu" aria-label="Note actions" hidden><button type="button" role="menuitem" data-demo="status">Add tags</button><button type="button" role="menuitem" data-demo="status">Attach to event</button><button type="button" role="menuitem" data-demo="status">Archive</button><button type="button" role="menuitem" data-demo="status" data-danger="true">Delete</button></div></div>`,
+    'disclosure-menu': `<details class="notes-detail__action-menu ds-demo-note-actions">
+      <summary class="notes-detail__action-menu-trigger" data-note-actions-trigger aria-label="Note actions" aria-haspopup="menu" title="Note actions"><i data-lucide="ellipsis-vertical" aria-hidden="true"></i><span>Actions</span></summary>
+      <div class="notes-detail__action-menu-panel" role="menu" aria-label="Note actions">
+        <div class="notes-detail__action-menu-group" role="group" aria-label="Organize">${noteActionItem('tag', 'Tags')}</div>
+        <div class="notes-detail__action-menu-group" role="group" aria-label="Connect">${noteActionItem('link', 'Attach to event')}${noteActionItem('git-branch', 'Connect note')}</div>
+        <div class="notes-detail__action-menu-group" role="group" aria-label="Manage">${noteActionItem('history', 'History')}${noteActionItem('archive', 'Archive')}${noteActionItem('trash-2', 'Delete', true)}</div>
+      </div>
+    </details>`,
     popover: '<div class="jin-popover ds-demo-popover"><button class="jin-control jin-control--secondary" type="button" data-demo="popover" aria-expanded="false">Event details</button><div role="dialog" aria-label="Event details" hidden><b>Weekly planning</b><span>Thursday · 10:00–10:30</span><button type="button" data-demo="status">Open event</button></div></div>',
     dialog: '<button class="jin-control jin-control--secondary" type="button" data-demo="dialog">Open confirmation</button><dialog class="ds-demo-dialog"><h4>Archive this note?</h4><p>It will remain available in Archive.</p><form method="dialog"><button class="jin-control jin-control--secondary" value="cancel">Cancel</button><button class="jin-control jin-control--primary" value="confirm">Archive</button></form></dialog>',
     'list-detail-workspace': '<div class="jin-split-view ds-demo-list-detail"><ul><li aria-current="true">Today</li><li>Tomorrow</li><li>Later</li></ul><div><small>Today</small><b>Three commitments need your attention.</b><button type="button" data-demo="status">Review agenda</button></div></div>',
@@ -170,6 +182,7 @@ function filter(query: string): void {
 }
 
 render();
+initIcons(guideRoot);
 const tokenReferenceHost = guideRoot.querySelector<HTMLElement>('[data-token-reference-host]');
 if (tokenReferenceHost) mountTokenReference(tokenReferenceHost);
 
@@ -353,7 +366,6 @@ guideRoot.addEventListener('click', event => {
       else button.removeAttribute('aria-current');
     });
     if (action === 'menu') { const menu = demo.parentElement?.querySelector<HTMLElement>('.ds-demo-menu'); if (menu) { menu.hidden = !menu.hidden; demo.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); } }
-    if (action === 'disclosure') { const menu = demo.parentElement?.querySelector<HTMLElement>('[role="menu"]'); if (menu) { menu.hidden = !menu.hidden; demo.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); } }
     if (action === 'picker') togglePicker(demo as HTMLButtonElement);
     if (action === 'picker-option') choosePickerOption(demo as HTMLButtonElement);
     if (action === 'popover') { const panel = demo.parentElement?.querySelector<HTMLElement>('[role="dialog"]'); if (panel) { panel.hidden = !panel.hidden; demo.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) panel.querySelector<HTMLElement>('button')?.focus(); } }
@@ -372,8 +384,16 @@ guideRoot.addEventListener('click', event => {
   const item = (event.target as HTMLElement).closest<HTMLElement>('[role="menuitem"]');
   const menu = item?.closest<HTMLElement>('[role="menu"]');
   if (!item || !menu) return;
+  const noteActions = menu.closest<HTMLDetailsElement>('.ds-demo-note-actions');
+  if (noteActions) {
+    noteActions.open = false;
+    const trigger = noteActions.querySelector<HTMLElement>('[data-note-actions-trigger]');
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger?.focus();
+    return;
+  }
   menu.hidden = true;
-  const trigger = menu.parentElement?.querySelector<HTMLButtonElement>('[data-demo="menu"], [data-demo="disclosure"]');
+  const trigger = menu.parentElement?.querySelector<HTMLButtonElement>('[data-demo="menu"]');
   trigger?.setAttribute('aria-expanded', 'false');
   trigger?.focus();
 });
@@ -399,6 +419,18 @@ function choosePickerOption(option: HTMLButtonElement): void {
   trigger.focus();
 }
 guideRoot.addEventListener('keydown', event => {
+  const noteActionTrigger = (event.target as HTMLElement).closest<HTMLElement>('[data-note-actions-trigger]');
+  if (noteActionTrigger && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    event.preventDefault();
+    const noteActions = noteActionTrigger.closest<HTMLDetailsElement>('.ds-demo-note-actions');
+    const menu = noteActions?.querySelector<HTMLElement>('[role="menu"]');
+    if (!noteActions || !menu) return;
+    noteActions.open = true;
+    noteActionTrigger.setAttribute('aria-expanded', 'true');
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    (event.key === 'ArrowDown' ? items[0] : items.at(-1))?.focus();
+    return;
+  }
   const item = (event.target as HTMLElement).closest<HTMLElement>('[role="menuitem"]');
   const menu = item?.closest<HTMLElement>('[role="menu"]');
   if (!item || !menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -443,8 +475,11 @@ function closeTransient(target?: EventTarget | null): void {
     panel.hidden = true;
     panel.parentElement?.querySelector<HTMLButtonElement>('[data-demo="menu"], [data-demo="popover"]')?.setAttribute('aria-expanded', 'false');
   });
-  selectAll<HTMLElement>('.ds-demo-disclosure [role="menu"]:not([hidden])').forEach(menu => {
-    if (!element || !menu.parentElement?.contains(element)) { menu.hidden = true; menu.parentElement?.querySelector<HTMLButtonElement>('[data-demo="disclosure"]')?.setAttribute('aria-expanded', 'false'); }
+  selectAll<HTMLDetailsElement>('.ds-demo-note-actions[open]').forEach(menu => {
+    if (!target || !menu.contains(target as Node)) {
+      menu.open = false;
+      menu.querySelector<HTMLElement>('[data-note-actions-trigger]')?.setAttribute('aria-expanded', 'false');
+    }
   });
   selectAll<HTMLElement>('.ds-demo-picker [role="listbox"]:not([hidden])').forEach(panel => {
     if (!element || !panel.parentElement?.contains(element)) {
@@ -458,11 +493,11 @@ document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   const active = document.activeElement;
   const panel = active?.closest<HTMLElement>('.ds-demo-menu, .ds-demo-popover > [role="dialog"]');
-  const disclosure = active?.closest<HTMLElement>('.ds-demo-disclosure');
+  const noteActions = active?.closest<HTMLDetailsElement>('.ds-demo-note-actions');
   const picker = active?.closest<HTMLElement>('.ds-demo-picker');
   closeTransient();
   if (panel) panel.parentElement?.querySelector<HTMLElement>('[data-demo="menu"], [data-demo="popover"]')?.focus();
-  if (disclosure) disclosure.querySelector<HTMLElement>('[data-demo="disclosure"]')?.focus();
+  if (noteActions) noteActions.querySelector<HTMLElement>('[data-note-actions-trigger]')?.focus();
   if (picker) picker.querySelector<HTMLElement>('[data-demo="picker"]')?.focus();
 });
 guideRoot.addEventListener('input', event => {

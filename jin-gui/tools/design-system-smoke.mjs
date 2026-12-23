@@ -222,26 +222,93 @@ try {
   await page.keyboard.press('Escape');
   await calendarOptions.waitFor({ state: 'hidden' });
   if (!await calendarPicker.evaluate(element => document.activeElement === element)) throw new Error('Custom picker Escape did not restore trigger focus.');
-  const noteActions = page.getByRole('button', { name: 'Note actions' });
+  const noteActions = page.locator('[data-note-actions-trigger]');
   await noteActions.click();
   const noteMenu = page.getByRole('menu', { name: 'Note actions' });
   await noteMenu.waitFor({ state: 'visible' });
-  const noteMenuItemStyle = await noteMenu.getByRole('menuitem', { name: 'Add tags' }).evaluate(element => {
-    const style = getComputedStyle(element);
-    return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight };
+  const noteMenuContract = await noteMenu.evaluate(menu => {
+    const actions = [...menu.querySelectorAll('[role="menuitem"]')];
+    const metrics = (element) => {
+      const style = getComputedStyle(element);
+      const icon = element.querySelector('svg');
+      const label = element.querySelector('[data-note-menu-label]') ?? element.lastElementChild;
+      const itemBox = element.getBoundingClientRect();
+      const iconBox = icon?.getBoundingClientRect();
+      const labelBox = label?.getBoundingClientRect();
+      return {
+        label: element.textContent?.trim(),
+        size: style.fontSize,
+        line: style.lineHeight,
+        weight: style.fontWeight,
+        color: style.color,
+        minBlockSize: style.minBlockSize,
+        icon: icon ? { width: getComputedStyle(icon).width, height: getComputedStyle(icon).height, beforeLabel: Boolean(iconBox && labelBox && iconBox.left <= labelBox.left), contained: Boolean(iconBox && iconBox.left >= itemBox.left && iconBox.right <= itemBox.right) } : null,
+      };
+    };
+    const labelProbe = document.createElement('span');
+    labelProbe.style.color = 'var(--label)';
+    menu.append(labelProbe);
+    const labelColor = getComputedStyle(labelProbe).color;
+    labelProbe.remove();
+    const regular = actions.filter(action => !action.classList.contains('notes-detail__action-menu-item--danger'));
+    const danger = actions.filter(action => action.classList.contains('notes-detail__action-menu-item--danger'));
+    return {
+      actions: actions.map(metrics),
+      groups: [...menu.querySelectorAll('[role="group"]')].map(group => ({ label: group.getAttribute('aria-label'), border: getComputedStyle(group).borderBlockStartWidth })),
+      labelColor,
+      regularColors: regular.map(action => getComputedStyle(action).color),
+      danger: danger.map(metrics),
+      coarse: matchMedia('(pointer: coarse)').matches,
+    };
   });
-  if (JSON.stringify(noteMenuItemStyle) !== JSON.stringify(expectedRow)) {
-    throw new Error(`Disclosure menu typography drifted: ${JSON.stringify(noteMenuItemStyle)}`);
+  const expectedNoteActions = ['Tags', 'Attach to event', 'Connect note', 'History', 'Archive', 'Delete'];
+  const expectedGroups = ['Organize', 'Connect', 'Manage'];
+  const expectedNoteActionTypography = { size: '13px', line: '18px', weight: '500', minBlockSize: noteMenuContract.coarse ? '44px' : '34px' };
+  const noteActionsAreCompact = noteMenuContract.actions.every(action => JSON.stringify({ size: action.size, line: action.line, weight: action.weight, minBlockSize: action.minBlockSize }) === JSON.stringify(expectedNoteActionTypography));
+  const neutralRowsMatch = noteMenuContract.regularColors.every(color => color === noteMenuContract.labelColor);
+  const iconsAlign = noteMenuContract.actions.every(action => action.icon?.width === '16px' && action.icon?.height === '16px' && action.icon.beforeLabel && action.icon.contained);
+  const [deleteAction] = noteMenuContract.danger;
+  if (JSON.stringify(noteMenuContract.actions.map(action => action.label)) !== JSON.stringify(expectedNoteActions)
+    || JSON.stringify(noteMenuContract.groups.map(group => group.label)) !== JSON.stringify(expectedGroups)
+    || noteMenuContract.groups.slice(1).some(group => !['0.5px', '1px'].includes(group.border))
+    || !noteActionsAreCompact
+    || !neutralRowsMatch
+    || !iconsAlign
+    || noteMenuContract.danger.length !== 1
+    || deleteAction?.label !== 'Delete'
+    || deleteAction.color === noteMenuContract.regularColors[0]) {
+    throw new Error(`Note-actions menu drifted from Jin’s grouped command menu: ${JSON.stringify(noteMenuContract)}`);
+  }
+  const firstNoteAction = noteMenu.getByRole('menuitem', { name: 'Tags' });
+  await firstNoteAction.focus();
+  await page.keyboard.press('ArrowDown');
+  if (!await noteMenu.getByRole('menuitem', { name: 'Attach to event' }).evaluate(element => document.activeElement === element)) {
+    throw new Error('Note actions ArrowDown did not keep focus within the ordered command rows.');
   }
   const noteMenuGeometry = await page.evaluate(() => {
     const menu = document.querySelector('[role="menu"][aria-label="Note actions"]');
+    const actionMenu = menu?.closest('.ds-demo-note-actions');
+    const stage = menu?.closest('.ds-demo-stage');
     const code = menu?.closest('.ds-component-card')?.querySelector('.ds-code');
-    if (!menu || !code) return null;
+    if (!menu || !actionMenu || !stage || !code) return null;
     const menuBox = menu.getBoundingClientRect();
+    const actionMenuBox = actionMenu.getBoundingClientRect();
+    const stageBox = stage.getBoundingClientRect();
     const codeBox = code.getBoundingClientRect();
-    return { menuBottom: menuBox.bottom, codeTop: codeBox.top };
+    return {
+      menuBottom: menuBox.bottom,
+      codeTop: codeBox.top,
+      menuWidth: menuBox.width,
+      actionMenuWidth: actionMenuBox.width,
+      stageWidth: stageBox.width,
+      contained: menuBox.left >= stageBox.left - 1 && menuBox.right <= stageBox.right + 1,
+    };
   });
-  if (!noteMenuGeometry || noteMenuGeometry.menuBottom > noteMenuGeometry.codeTop) {
+  const fullWidthMenu = noteMenuGeometry && noteMenuGeometry.stageWidth >= 287;
+  const correctPanelWidth = noteMenuGeometry && Math.abs(noteMenuGeometry.menuWidth - noteMenuGeometry.actionMenuWidth) <= 1
+    && (fullWidthMenu ? Math.abs(noteMenuGeometry.menuWidth - 288) <= 1 : noteMenuGeometry.menuWidth <= noteMenuGeometry.stageWidth + 1)
+    && noteMenuGeometry.contained;
+  if (!noteMenuGeometry || noteMenuGeometry.menuBottom > noteMenuGeometry.codeTop || !correctPanelWidth) {
     throw new Error(`Note-actions menu collided with the markup block: ${JSON.stringify(noteMenuGeometry)}`);
   }
   await page.keyboard.press('Escape');

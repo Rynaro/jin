@@ -1,0 +1,17 @@
+{
+  "esl_version": "1.1",
+  "change_id": "guide-note-menu-parity",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    "AC-NOTE-MENU-001: production Notes action-menu anatomy, grouped boundaries, actions, and Lucide glyphs are present in the guide specimen",
+    "AC-NOTE-MENU-002: guide menu preserves production visual roles and responsive containment",
+    "AC-NOTE-MENU-003: keyboard navigation and focus restoration work for the guide menu"
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-23-guide-note-menu-parity",
+  "has_code": true
+}
