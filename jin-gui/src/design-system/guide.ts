@@ -98,7 +98,7 @@ function specimen(component: typeof components[number]): string {
     popover: '<div class="jin-popover ds-demo-popover"><button class="jin-control jin-control--secondary" type="button" data-demo="popover" aria-expanded="false">Event details</button><div role="dialog" aria-label="Event details" hidden><b>Weekly planning</b><span>Thursday · 10:00–10:30</span><button type="button" data-demo="status">Open event</button></div></div>',
     dialog: '<button class="jin-control jin-control--secondary" type="button" data-demo="dialog">Open confirmation</button><dialog class="ds-demo-dialog"><h4>Archive this note?</h4><p>It will remain available in Archive.</p><form method="dialog"><button class="jin-control jin-control--secondary" value="cancel">Cancel</button><button class="jin-control jin-control--primary" value="confirm">Archive</button></form></dialog>',
     'list-detail-workspace': '<div class="jin-split-view ds-demo-list-detail"><ul><li aria-current="true">Today</li><li>Tomorrow</li><li>Later</li></ul><div><small>Today</small><b>Three commitments need your attention.</b><button type="button" data-demo="status">Review agenda</button></div></div>',
-    'navigation-row': '<nav class="ds-demo-nav" aria-label="Example navigation"><a href="#overview" aria-current="page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 9 7-6 7 6v8H3V9Zm5 8v-5h4v5" /></svg>Today</a><a href="#components"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12v14H4zM7 7l2 2 4-4M7 13h6" /></svg>Tasks</a><a href="#patterns"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14H5zM7 7h6M7 10h6M7 13h4" /></svg>Notes</a></nav>',
+    'navigation-row': '<div class="ds-demo-settings"><details open><summary aria-label="Settings categories"><span>Settings categories</span>' + chevron('right', 'disclosure') + '</summary><nav aria-label="Settings categories"><button type="button" data-demo="settings-choice">General</button><button type="button" data-demo="settings-choice">Calendar</button><button type="button" data-demo="settings-choice" aria-current="page">Calendar connections</button><button type="button" data-demo="settings-choice">Notifications</button><button type="button" data-demo="settings-choice">Files &amp; backups</button><button type="button" data-demo="settings-choice">Database health</button></nav></details><p>Use medium weight for the trigger, regular weight for choices, and semibold weight for the current page.</p></div>',
   };
   const example = controls[component.id] ?? `<div class="${component.selector.replace(/^\./, '')}">${clean(component.name)}</div>`;
   const markup = ({
@@ -348,6 +348,10 @@ guideRoot.addEventListener('click', event => {
     }
     if (action === 'segment') demo.parentElement?.querySelectorAll<HTMLButtonElement>('[data-demo="segment"]').forEach(button => button.setAttribute('aria-pressed', String(button === demo)));
     if (action === 'pressed') demo.setAttribute('aria-pressed', String(demo.getAttribute('aria-pressed') !== 'true'));
+    if (action === 'settings-choice') demo.parentElement?.querySelectorAll<HTMLButtonElement>('[data-demo="settings-choice"]').forEach(button => {
+      if (button === demo) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
     if (action === 'menu') { const menu = demo.parentElement?.querySelector<HTMLElement>('.ds-demo-menu'); if (menu) { menu.hidden = !menu.hidden; demo.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); } }
     if (action === 'disclosure') { const menu = demo.parentElement?.querySelector<HTMLElement>('[role="menu"]'); if (menu) { menu.hidden = !menu.hidden; demo.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); } }
     if (action === 'picker') togglePicker(demo as HTMLButtonElement);

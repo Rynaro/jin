@@ -82,6 +82,18 @@ A list-detail workspace keeps one collection and its current detail connected
 only while both panes are readable. On compact space, detail replaces the list
 and supplies a Back action that restores focus.
 
+### Context scopes and menu rows
+
+A compact scope control names the collection that can open beside the current
+work. It uses the same 15px system type as the rows it reveals, at medium
+weight and neutral label ink. It is context, so it does not borrow the weight
+or color of a primary action. The rows carry the destination state instead.
+
+Menu, navigation, and continuous-list rows use 15px system type with a 20px
+line height. Default rows use weight 400. The selected or current row uses
+weight 600 with the selected wash. On touch and compact screens, scope controls
+and category rows retain a 44px target.
+
 ## Component catalogue
 
 | Component | Use for | Avoid for |

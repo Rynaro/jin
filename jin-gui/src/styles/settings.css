@@ -75,6 +75,10 @@
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .settings-workspace {
   padding-block-start: var(--compact-context-block-start);
 }
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .settings-pane__title-row {
+  column-gap: var(--space-1);
+  row-gap: var(--space-half);
+}
 
 .settings-pane[hidden] {
   display: none;
@@ -1325,6 +1329,10 @@
   :root[data-text-scale="accessibility"] .sync-summary__grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .settings-nav__item { min-block-size: var(--coarse-hit-target); }
 }
 
 .settings-pane,

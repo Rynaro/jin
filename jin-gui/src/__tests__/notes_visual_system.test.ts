@@ -118,7 +118,7 @@ describe('Continuous Ink Workspace', () => {
     expect(navigation).toMatch(/\.jin-navigation-rail \{[\s\S]*?inline-size: var\(--navigation-rail-width\);/);
     expect(navigation).toMatch(/\.jin-navigation-rail \{[\s\S]*?border: 0;[\s\S]*?border-inline-end: 0\.5px solid var\(--separator\);/);
     expect(navigation).toMatch(/\.jin-navigation-list\.jin-navigation-list--inset,[\s\S]*?\.jin-navigation-row\.jin-navigation-row--inset \{[\s\S]*?inline-size: calc\(100% - var\(--space-2\)\);[\s\S]*?margin-inline: var\(--space-1\);/);
-    expect(navigation).toMatch(/\.jin-navigation-row \{[\s\S]*?gap: var\(--space-1\);[\s\S]*?min-block-size: var\(--rail-row-height\);[\s\S]*?padding: var\(--space-half\) var\(--space-1\);[\s\S]*?border-radius: var\(--radius-sm\);[\s\S]*?font-size: var\(--text-subheadline-size\);[\s\S]*?line-height: var\(--text-footnote-line\);/);
+    expect(navigation).toMatch(/\.jin-navigation-row \{[\s\S]*?gap: var\(--space-1\);[\s\S]*?min-block-size: var\(--rail-row-height\);[\s\S]*?padding: var\(--space-half\) var\(--space-1\);[\s\S]*?border-radius: var\(--radius-sm\);[\s\S]*?font-size: var\(--text-subheadline-size\);[\s\S]*?line-height: var\(--text-subheadline-line\);/);
     expect(navigation).toMatch(/\.jin-navigation-row__label \{[\s\S]*?text-overflow: ellipsis;[\s\S]*?white-space: nowrap;/);
     expect(navigation).toMatch(/\.jin-navigation-row--tree \{[\s\S]*?var\(--tree-depth, 0\)/);
     expect(navigation).toMatch(/\.jin-navigation-row--actions > \.jin-navigation-row__actions \{[\s\S]*?opacity: 0;[\s\S]*?pointer-events: none;/);

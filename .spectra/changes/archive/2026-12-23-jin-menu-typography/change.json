@@ -1,0 +1,42 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-menu-typography",
+  "status": "archived",
+  "tier": "lite",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-MENU-001",
+      "given": "the desktop navigation rail is compact",
+      "when": "a contextual scope control is displayed",
+      "then": "it uses the shared 15px row size at medium weight and neutral label ink",
+      "verify_method": "menu_typography.test.ts and compact Settings visual check"
+    },
+    {
+      "id": "AC-MENU-002",
+      "given": "a contextual navigation list is displayed",
+      "when": "a row is default or selected",
+      "then": "it keeps shared 15px typography at 400 default and 600 selected",
+      "verify_method": "menu_typography.test.ts"
+    },
+    {
+      "id": "AC-MENU-003",
+      "given": "a person uses a coarse pointer or a phone",
+      "when": "the compact scope or Settings category list is shown",
+      "then": "each relevant control has a 44px target",
+      "verify_method": "menu_typography.test.ts and browser geometry check"
+    },
+    {
+      "id": "AC-MENU-004",
+      "given": "the guide demonstrates compact scope and list controls",
+      "when": "viewed at compact or expanded widths",
+      "then": "it uses the same typography without horizontal overflow",
+      "verify_method": "design-system smoke and browser QA"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-23-jin-menu-typography",
+  "has_code": true
+}

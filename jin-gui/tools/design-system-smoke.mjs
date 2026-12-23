@@ -114,6 +114,47 @@ try {
   if (!await page.locator('#component-dialog').isVisible()) throw new Error('Search did not accept a successive query.');
   await search.fill('');
   if (await page.locator('[data-no-results]').isVisible()) throw new Error('Search did not clear its empty state.');
+  const settingsDemo = page.locator('#component-navigation-row .ds-demo-settings');
+  const settingsSummary = settingsDemo.locator('summary');
+  await settingsSummary.scrollIntoViewIfNeeded();
+  const settingsMetrics = await settingsDemo.evaluate(root => {
+    const summary = root.querySelector('summary');
+    const choices = [...root.querySelectorAll('button')];
+    if (!summary || choices.length < 2) return null;
+    const typography = (element) => {
+      const style = getComputedStyle(element);
+      return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight };
+    };
+    return { summary: typography(summary), choice: typography(choices[0]), current: typography(choices.find(choice => choice.getAttribute('aria-current') === 'page') ?? choices[0]) };
+  });
+  const expectedScope = { size: '15px', line: '20px', weight: '500' };
+  const expectedRow = { size: '15px', line: '20px', weight: '400' };
+  const expectedCurrent = { size: '15px', line: '20px', weight: '600' };
+  if (JSON.stringify(settingsMetrics?.summary) !== JSON.stringify(expectedScope)
+    || JSON.stringify(settingsMetrics?.choice) !== JSON.stringify(expectedRow)
+    || JSON.stringify(settingsMetrics?.current) !== JSON.stringify(expectedCurrent)) {
+    throw new Error(`Settings scope and row typography drifted: ${JSON.stringify(settingsMetrics)}`);
+  }
+  await settingsSummary.click();
+  await page.waitForFunction(() => !document.querySelector('#component-navigation-row .ds-demo-settings details')?.open);
+  await settingsSummary.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#component-navigation-row .ds-demo-settings details')?.open === true);
+  const settingsChoices = settingsDemo.getByRole('button');
+  await settingsChoices.filter({ hasText: 'General' }).click();
+  if (await settingsChoices.filter({ hasText: 'General' }).getAttribute('aria-current') !== 'page') throw new Error('Settings context click did not select its row.');
+  const calendarChoice = settingsDemo.getByRole('button', { name: 'Calendar', exact: true });
+  await calendarChoice.focus();
+  await page.keyboard.press('Enter');
+  if (await calendarChoice.getAttribute('aria-current') !== 'page') throw new Error('Settings context keyboard activation did not select its row.');
+  const listTitle = page.locator('#component-list .ds-demo-list li b').first();
+  const listTitleStyle = await listTitle.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight };
+  });
+  if (JSON.stringify(listTitleStyle) !== JSON.stringify(expectedCurrent)) {
+    throw new Error(`List title typography drifted: ${JSON.stringify(listTitleStyle)}`);
+  }
   const toolbar = page.getByRole('toolbar', { name: 'Writing tools' });
   const toolbarTools = toolbar.locator(':scope > button');
   if (await toolbarTools.evaluateAll(buttons => buttons.filter(button => button.tabIndex === 0).length) !== 1) throw new Error('Toolbar does not have one roving tab stop.');
@@ -185,6 +226,13 @@ try {
   await noteActions.click();
   const noteMenu = page.getByRole('menu', { name: 'Note actions' });
   await noteMenu.waitFor({ state: 'visible' });
+  const noteMenuItemStyle = await noteMenu.getByRole('menuitem', { name: 'Add tags' }).evaluate(element => {
+    const style = getComputedStyle(element);
+    return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight };
+  });
+  if (JSON.stringify(noteMenuItemStyle) !== JSON.stringify(expectedRow)) {
+    throw new Error(`Disclosure menu typography drifted: ${JSON.stringify(noteMenuItemStyle)}`);
+  }
   const noteMenuGeometry = await page.evaluate(() => {
     const menu = document.querySelector('[role="menu"][aria-label="Note actions"]');
     const code = menu?.closest('.ds-component-card')?.querySelector('.ds-code');

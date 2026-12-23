@@ -362,12 +362,17 @@
   border: 1px solid var(--separator);
   border-radius: var(--radius-sm);
   background: var(--workspace-canvas);
-  color: var(--accent-text);
-  font: 600 var(--text-footnote-size)/var(--text-footnote-line) var(--font-text);
+  color: var(--label);
+  font: 500 var(--text-subheadline-size)/var(--text-subheadline-line) var(--font-text);
   cursor: pointer;
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger:hover { background: var(--workspace-row-hover); }
 .jin-page-context-trigger[hidden] { display: none; }
+@media (pointer: coarse), (max-width: 720px) {
+  .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger:not([hidden]) {
+    min-block-size: var(--coarse-hit-target);
+  }
+}
 .notes-workspace-title-row,
 .tasks-workspace-title-row,
 .settings-pane__title-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-half); min-inline-size: 0; }

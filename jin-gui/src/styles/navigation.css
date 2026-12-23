@@ -45,7 +45,7 @@
   font-family: var(--font-text);
   font-size: var(--text-subheadline-size);
   font-weight: 400;
-  line-height: var(--text-footnote-line);
+  line-height: var(--text-subheadline-line);
   cursor: pointer;
   text-align: start;
   text-decoration: none;

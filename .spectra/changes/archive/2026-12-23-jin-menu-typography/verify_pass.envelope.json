@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify application controls, accessibility, and guide examples.",
+  "context_delta": {
+    "evidence": [
+      "Locke accepted AC-MENU-001 through AC-MENU-004 after inspection of the final source.",
+      "The GUI suite passed 2620 tests across 97 files. Production layout and visual self-test passed. CSS lint and design-system smoke passed.",
+      "Chromium and WebKit measured compact scope 15px/20px medium, regular rows 400, and current rows 600. Settings touch targets measured 44px at 390px and 820px. Escape restored focus for Notes, Tasks and Settings.",
+      "The exported guide passed keyboard selection, 160% text and overflow checks and matched the expected typography in the Settings and Note actions examples.",
+      "Guarded macOS build and signature verification passed. Updated application relaunched successfully."
+    ],
+    "verdict": "ACCEPT"
+  }
+}
