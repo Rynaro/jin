@@ -1,0 +1,63 @@
+eidolon: vivi
+kind: spec
+version: 1
+created_at: 2026-12-23
+change_id: jin-chevron-language
+esl_tier: full
+status: in_progress
+maker: vivi
+checker: locke
+intent_class: CHANGE
+intent: >-
+  Establish a semantic chevron language for native selects, custom pickers,
+  disclosures, and directional navigation while preserving their existing behavior.
+authorities:
+  visual_language: docs/visual-language/README.md
+  tokens: jin-gui/src/styles/tokens.css
+  select_primitive: jin-gui/src/lib/ui/select.ts
+  adaptive_contracts: jin-gui/src/design-system/adaptive_contracts.ts
+constraints:
+  - Chevron state must reflect only truthful expanded/open state.
+  - Native single selects remain native; multiple selects keep platform treatment.
+  - Controls retain their own focus, hit target, keyboard behavior, and labels.
+  - Reduced-motion and forced-color behavior must remain legible.
+  - Semantic tokens remain the only component color authority.
+coverage:
+  roles:
+    - input caret
+    - picker fold
+    - disclosure
+    - directional navigation
+  states:
+    - rest
+    - hover
+    - focus
+    - expanded
+    - disabled
+    - forced-colors
+    - reduced-motion
+acceptance_criteria:
+  - id: AC-CHV-001
+    form: ubiquitous
+    given: Jin presents a native single-value select
+    when: the field is at rest, focused, disabled, or in forced colors
+    then: it exposes one integrated trailing caret without changing native semantics
+    verify: focused ui_select tests and native select visual/a11y audit
+  - id: AC-CHV-002
+    form: state-driven
+    given: a Jin custom picker or disclosure is rendered
+    when: its truthful open state changes
+    then: picker folds down/up and disclosure moves right/down only for that state
+    verify: component state tests and browser inspection
+  - id: AC-CHV-003
+    form: unwanted-behavior
+    given: a directional affordance is decorative
+    when: interaction or accessibility preferences apply
+    then: it does not become a second target, rotate on focus/hover, or lose contrast
+    verify: CSS/a11y review and preference matrix
+  - id: AC-CHV-004
+    form: event-driven
+    given: a renderer or guide adopts a chevron
+    when: it declares a role and direction
+    then: it uses the shared class contract and preserves existing behavior
+    verify: focused renderer, guide, and contract tests

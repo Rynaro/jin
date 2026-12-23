@@ -177,6 +177,21 @@
 .calendar-widget__year-next {
   gap: -2px;
 }
+.calendar-widget__year-prev > .jin-chevron,
+.calendar-widget__year-next > .jin-chevron {
+  --jin-chevron-size: 0.75rem;
+  --jin-chevron-stroke: 1.75px;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .calendar-widget__year-prev,
+  .calendar-widget__year-next,
+  .calendar-widget__month-prev,
+  .calendar-widget__month-next {
+    min-inline-size: var(--hit-target);
+    min-block-size: var(--hit-target);
+  }
+}
 
 /* Weekday row */
 .calendar-widget__weekdays {
@@ -2516,7 +2531,16 @@ button.task-due-chip {
   color: var(--label-secondary);
   font-size: var(--text-footnote-size);
 }
-.calendar-timegrid__agenda-disclosure > summary { cursor: pointer; padding: var(--space-half); }
+.calendar-timegrid__agenda-disclosure > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--hit-target);
+  padding: var(--space-half);
+  cursor: pointer;
+  list-style: none;
+}
+.calendar-timegrid__agenda-disclosure > summary::-webkit-details-marker { display: none; }
+.calendar-timegrid__agenda-disclosure > summary > .jin-chevron { margin-inline-start: auto; }
 .calendar-timegrid__agenda-disclosure[open] > summary { color: var(--label); }
 
 .calendar-timegrid__agenda {

@@ -1350,7 +1350,7 @@ export default class CalendarViewController extends Controller {
     const modeLabel = eventMessage(this.viewMode, resolveEventLocale());
     prevBtn.setAttribute('aria-label', `${eventMessage('previous')} ${modeLabel}`);
     prevBtn.setAttribute('data-action', 'click->calendar-view#navigatePrevMonth');
-    prevBtn.innerHTML = '<i data-lucide="chevron-left" aria-hidden="true"></i>';
+    prevBtn.innerHTML = '<span class="jin-chevron jin-chevron--navigation" data-direction="left" aria-hidden="true"></span>';
 
     const todayBtn = document.createElement('button');
     todayBtn.type = 'button';
@@ -1364,7 +1364,7 @@ export default class CalendarViewController extends Controller {
     nextBtn.className = 'calendar-nav-btn tap-target';
     nextBtn.setAttribute('aria-label', `${eventMessage('next')} ${modeLabel}`);
     nextBtn.setAttribute('data-action', 'click->calendar-view#navigateNextMonth');
-    nextBtn.innerHTML = '<i data-lucide="chevron-right" aria-hidden="true"></i>';
+    nextBtn.innerHTML = '<span class="jin-chevron jin-chevron--navigation" data-direction="right" aria-hidden="true"></span>';
 
     navContainer.appendChild(todayBtn);
     navContainer.appendChild(prevBtn);

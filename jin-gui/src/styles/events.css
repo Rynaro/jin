@@ -203,8 +203,7 @@
 .event-preview__guests > summary { display: flex; align-items: center; inline-size: 100%; min-inline-size: 0; min-block-size: var(--hit-target); overflow-wrap: anywhere; cursor: pointer; list-style: none; }
 .event-preview__guests > summary::-webkit-details-marker,
 .event-preview__more-actions > summary::-webkit-details-marker { display: none; }
-.event-preview__guests > summary::after { content: '›'; flex: 0 0 1em; margin-inline-start: auto; padding-inline-start: var(--space-half); color: var(--label-secondary); font-size: var(--text-title3-size); line-height: 1; text-align: center; transform: rotate(0deg); transition: transform var(--duration-fast) var(--ease-standard); }
-.event-preview__guests[open] > summary::after { transform: rotate(90deg); }
+.event-preview__guests > summary > .jin-chevron { flex: 0 0 1rem; margin-inline-start: auto; color: var(--label-secondary); }
 .event-preview__guests-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-inline-size: 0; padding: 0 0 var(--space-2); }
 .event-preview__guests { overflow: clip; }
 .event-preview__guests p { margin: 0; }
@@ -805,8 +804,7 @@
   overflow-wrap: anywhere;
   text-align: end;
 }
-.event-composer__section-summary::after { content: '›'; color: var(--label-secondary); font-size: 1.1em; line-height: 1; }
-.event-composer__section[open] > .event-composer__section-summary::after { transform: rotate(90deg); }
+.event-composer__section-summary > .jin-chevron { flex: 0 0 1rem; color: var(--label-secondary); }
 .event-composer__section-summary::-webkit-details-marker { display: none; }
 .event-composer__section-body { display: grid; gap: var(--space-2); padding: var(--space-2) 0 var(--space-1); min-inline-size: 0; }
 .event-composer__footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin: 0; padding: 0; }
@@ -879,6 +877,31 @@
 :root[data-text-scale='accessibility'] .event-composer__calendar-row:has(> .event-composer__color[hidden]) { grid-template-columns: minmax(0, 1fr); }
 :root[data-text-scale='accessibility'] .event-composer__calendar-row:has(> .event-composer__color[hidden]) > .event-composer__destination-select { grid-column: 1; grid-row: 2; }
 :root[data-text-scale='accessibility'] .event-composer__footer > button { min-block-size: 44px; padding-block: 8px; }
+
+@media (pointer: coarse) {
+  /* Native controls can otherwise retain their compact intrinsic height. */
+  .event-composer :is(.form-input, .form-select, .form-textarea),
+  .event-composer .timezone-picker__toggle,
+  .event-composer .timezone-picker__option {
+    min-block-size: var(--hit-target) !important;
+    min-height: var(--hit-target) !important;
+  }
+  .event-composer__calendar-row,
+  .event-composer__section-summary { min-block-size: var(--hit-target); }
+}
+
+/* Keep a narrow companion reachable in browser emulation that does not expose
+ * a coarse pointer despite being used as a touch-sized surface. */
+@media (max-width: 640px) {
+  .event-composer :is(.form-input, .form-select, .form-textarea),
+  .event-composer .timezone-picker__toggle,
+  .event-composer .timezone-picker__option {
+    min-block-size: var(--hit-target) !important;
+    min-height: var(--hit-target) !important;
+  }
+  .event-composer__calendar-row,
+  .event-composer__section-summary { min-block-size: var(--hit-target); }
+}
 
 .event-composer__apply-to,
 .recurrence-scope__choice {

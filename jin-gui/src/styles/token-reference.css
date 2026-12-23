@@ -21,7 +21,8 @@
   padding: var(--space-2) var(--space-3);
 }
 
-.jin-token-reference summary::-webkit-details-marker { display: none; }
+.jin-token-reference summary::marker,
+.jin-token-reference summary::-webkit-details-marker { content: ''; display: none; }
 .jin-token-reference summary:focus-visible,
 .jin-token-reference button:focus-visible,
 .jin-token-reference input:focus-visible { outline: none; box-shadow: var(--workspace-focus-ring); }
@@ -40,7 +41,6 @@
 .jin-token-reference strong { display: block; font-size: var(--text-headline-size); line-height: var(--text-headline-line); }
 .jin-token-reference small { color: var(--label-secondary); display: block; font-size: var(--text-footnote-size); line-height: var(--text-footnote-line); }
 .jin-token-reference__summary-action { align-items: center; color: var(--accent-text); display: inline-flex; flex: 0 0 auto; font-size: var(--text-footnote-size); gap: var(--space-half); }
-.jin-token-reference details[open] .jin-token-reference__summary-action span { transform: rotate(180deg); }
 
 .jin-token-reference__body { border-top: 1px solid var(--separator); padding: var(--space-3); }
 .jin-token-reference__tools { align-items: end; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }

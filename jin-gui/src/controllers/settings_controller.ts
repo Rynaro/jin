@@ -2024,6 +2024,11 @@ export default class SettingsController extends Controller {
       details.className = 'database-health__store-details';
       const summary = document.createElement('summary');
       summary.textContent = 'Technical details';
+      const chevron = document.createElement('span');
+      chevron.className = 'jin-chevron jin-chevron--disclosure';
+      chevron.dataset.direction = 'right';
+      chevron.setAttribute('aria-hidden', 'true');
+      summary.append(chevron);
       details.append(summary);
       const statistics = document.createElement('dl');
       statistics.className = 'database-health__statistics';

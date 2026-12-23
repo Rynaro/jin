@@ -1,0 +1,42 @@
+{
+  "esl_version": "1.1",
+  "change_id": "jin-chevron-language",
+  "status": "archived",
+  "tier": "full",
+  "maker": "vivi",
+  "checker": "locke",
+  "acceptance_checks": [
+    {
+      "id": "AC-CHV-001",
+      "given": "Jin presents a native single-value select",
+      "when": "the field is at rest, focused, disabled, or in forced colors",
+      "then": "it exposes one integrated trailing caret without changing native semantics",
+      "verify_method": "focused ui_select tests and native select visual/a11y audit"
+    },
+    {
+      "id": "AC-CHV-002",
+      "given": "a Jin custom picker or disclosure is rendered",
+      "when": "its truthful open state changes",
+      "then": "picker folds down/up and disclosure moves right/down only for that state",
+      "verify_method": "component state tests and browser inspection"
+    },
+    {
+      "id": "AC-CHV-003",
+      "given": "a directional affordance is decorative",
+      "when": "interaction or accessibility preferences apply",
+      "then": "it does not become a second target, rotate on focus or hover, or lose contrast",
+      "verify_method": "CSS/a11y review and preference matrix"
+    },
+    {
+      "id": "AC-CHV-004",
+      "given": "a renderer or guide adopts a chevron",
+      "when": "it declares a role and direction",
+      "then": "it uses the shared class contract and preserves existing behavior",
+      "verify_method": "focused renderer, guide, and contract tests"
+    }
+  ],
+  "spec_ref": "spec.md",
+  "drift_checked": true,
+  "archive_path": "archive/2026-12-23-jin-chevron-language",
+  "has_code": true
+}

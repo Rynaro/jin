@@ -98,6 +98,15 @@ describe('G-EDITOR-SMOKE — CM6 mounts in jsdom and renders text', () => {
     handle.destroy();
   });
 
+  it('renders the More trigger with a concrete Lucide ellipsis instead of an unresolved icon hook', () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '', onSave: async () => {} });
+    const trigger = container.querySelector('.cm-toolbar__more-trigger')!;
+    expect(trigger.querySelector('svg')).not.toBeNull();
+    expect(trigger.querySelector('[data-lucide="ellipsis"]')).toBeNull();
+    handle.destroy();
+  });
+
   it('getView() returns the EditorView instance (test seam)', () => {
     const container = makeContainer();
     const handle = mountEditor(container, { doc: 'x', onSave: async () => {} });

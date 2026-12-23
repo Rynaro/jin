@@ -676,11 +676,11 @@ dialog::backdrop {
  * clears the chevron so option text does not overlap it.
  * Specificity 0,1,1 — forms.css loads after browse.css so this override
  * wins over the equal-specificity .tasks-filter-bar select rule. */
-.jin-select select,
-.jin-select .form-select {
+.jin-select select:not([multiple]),
+.jin-select .form-select:not([multiple]) {
   -webkit-appearance: none;
   appearance: none;
-  padding-inline-end: var(--space-2);
+  padding-inline-end: calc(var(--space-3) + var(--space-1));
   flex: 1;
   min-inline-size: 0;
 }
@@ -707,23 +707,45 @@ dialog::backdrop {
   box-shadow: 0 0 0 3px var(--ink-dry);
 }
 
-/* CSS-drawn down-chevron (∨).
- * A 6 × 6 px element with border-right + border-bottom, rotated 45 deg,
- * produces a "V" pointing downward. margin-top: -3px (half the height) centers
- * it at the top: 50% anchor. Physical borders are intentional: the rotation is
- * always clockwise regardless of text direction.
- */
+/* The shared 14px input chevron is centered in this reserved trailing slot. */
 .jin-select__chevron {
   position: absolute;
-  right: var(--space-1);
+  inset-inline-end: var(--space-2);
   top: 50%;
-  margin-top: -3px;
-  transform: rotate(45deg);
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid var(--label-secondary);
-  border-bottom: 1.5px solid var(--label-secondary);
-  pointer-events: none;
+  margin-block-start: calc(var(--jin-chevron-size) / -2);
+}
+
+.jin-select:has(select:focus-visible) .jin-select__chevron,
+.jin-select:has(select:focus) .jin-select__chevron { color: var(--accent-text); }
+
+.jin-select:has(select:disabled) .jin-select__chevron { color: var(--label-tertiary); }
+
+/* Deliberately native controls that have not opted into JinSelect retain native
+ * semantics, but use the same compact vector caret rather than a platform pair
+ * of arrows. Mount owners can still call JinSelect.enhanceAll for the full shell. */
+select:not([multiple]):not(.jin-select-field__native):not(.jin-select select) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: calc(var(--space-3) + var(--space-2));
+  background-image: var(--native-select-chevron-svg);
+  background-position: calc(100% - var(--space-2)) 50%;
+  background-repeat: no-repeat;
+  background-size: 0.875rem 0.875rem;
+}
+
+select:not([multiple]):not(.jin-select-field__native):not(.jin-select select):focus-visible {
+  border-color: var(--ink-stroke);
+  box-shadow: 0 0 0 3px var(--ink-bleed);
+}
+
+@media (forced-colors: active) {
+  .jin-select select:not([multiple]) { appearance: auto; padding-inline-end: var(--space-2); }
+  .jin-select__chevron { display: none; }
+  select:not([multiple]):not(.jin-select-field__native):not(.jin-select select) {
+    appearance: auto;
+    padding-inline-end: var(--space-2);
+    background-image: none;
+  }
 }
 
 /* ── JinSelectField — fully custom combobox/listbox ─────────────────────── */
@@ -748,7 +770,7 @@ dialog::backdrop {
   justify-content: space-between;
   gap: var(--space-1);
   width: 100%;
-  min-height: var(--control-height-prominent);
+  min-height: var(--coarse-hit-target);
   padding: 0 var(--space-2);
   border: 0.5px solid var(--separator);
   border-radius: var(--radius-sm);
@@ -757,6 +779,13 @@ dialog::backdrop {
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.jin-select-field__trigger:hover { background: var(--workspace-row-hover); }
+
+.jin-select-field__trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ink-bleed);
 }
 
 .jin-select-field__trigger:focus-visible {
@@ -772,16 +801,7 @@ dialog::backdrop {
 }
 
 .jin-select-field__chevron {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-right: 1.5px solid var(--label-secondary);
-  border-bottom: 1.5px solid var(--label-secondary);
-  transform: rotate(45deg) translateY(-2px);
-}
-
-.jin-select-field[data-open="true"] .jin-select-field__chevron {
-  transform: rotate(225deg) translate(-2px, -2px);
+  margin-inline-start: var(--space-half);
 }
 
 .jin-select-field__listbox {
@@ -800,9 +820,10 @@ dialog::backdrop {
 
 .jin-select-field__option {
   display: block;
+  position: relative;
   width: 100%;
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--coarse-hit-target);
+  padding: var(--space-1) calc(var(--space-3) + var(--space-2)) var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -819,6 +840,18 @@ dialog::backdrop {
   background: var(--workspace-row-selected);
   color: var(--ink-primary);
   font-weight: 600;
+}
+
+.jin-select-field__option[aria-selected='true']::after {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  inset-block-start: calc(50% - 0.25rem);
+  inline-size: 0.5rem;
+  block-size: 0.25rem;
+  border-block-end: 2px solid currentColor;
+  border-inline-start: 2px solid currentColor;
+  content: '';
+  transform: rotate(-45deg);
 }
 
 /* ── Chip tag input ─────────────────────────────────────────────────────── */
@@ -1058,7 +1091,6 @@ dialog::backdrop {
 .capture-review__item { padding-block:var(--space-2); border-block-end:0.5px solid var(--separator); }
 .capture-review__title { display:inline-flex; align-items:center; gap:var(--space-1); padding:0; border:0; background:none; color:var(--label); font:600 var(--text-body-size)/var(--text-body-line) var(--font-text); text-align:start; cursor:pointer; }
 .capture-review__chevron { inline-size:1em; block-size:1em; flex:none; color:var(--label-secondary); }
-.capture-review__title[aria-expanded="true"] .capture-review__chevron { transform:rotate(180deg); }
 .capture-review__title:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .capture-review__actions { display:flex; align-items:start; flex-wrap:wrap; gap:var(--space-1); margin-block-start:var(--space-2); }
 .capture-review__event { display:grid; gap:2px; color:var(--label-secondary); font-size:var(--text-footnote-size); min-inline-size:12rem; }

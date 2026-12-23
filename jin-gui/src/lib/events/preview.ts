@@ -433,6 +433,11 @@ export function renderEventPreview(
     heading.className = 'event-preview__section-title';
     const attendeeCount = attendees.length > 0 ? ` · ${attendees.length}${event.attendees_omitted ? '+' : ''}` : '';
     heading.textContent = `${eventMessage('attendees', locale)}${attendeeCount}`;
+    const chevron = document.createElement('span');
+    chevron.className = 'jin-chevron jin-chevron--disclosure';
+    chevron.dataset.direction = 'right';
+    chevron.setAttribute('aria-hidden', 'true');
+    heading.append(chevron);
     guests.appendChild(heading);
     const guestBody = document.createElement('div');
     guestBody.className = 'event-preview__guests-body';
@@ -579,8 +584,9 @@ export function renderEventPreview(
     const openFull = document.createElement('button');
     openFull.type = 'button';
     openFull.className = 'btn-secondary tap-target event-preview__open-full';
-    const icon = document.createElement('i');
-    icon.setAttribute('data-lucide', 'chevron-right');
+    const icon = document.createElement('span');
+    icon.className = 'jin-chevron jin-chevron--navigation';
+    icon.dataset.direction = 'right';
     icon.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span');
     label.textContent = eventMessage('openFullDetails', locale);

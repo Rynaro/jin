@@ -34,6 +34,25 @@ set. Use a segmented control for a small immediate in-place view choice. Use a
 range for continuous adjustment with a visible value. Each choice must preserve
 native keyboard behavior and a non-color state cue.
 
+## Directional indicators
+
+Chevron direction is a promise about the result. A compact 14px down caret
+belongs in the trailing area of a native select, a custom picker, or a labelled
+scope such as **Folders**. A 16–18px left or right chevron moves through space:
+previous and next controls, or a whole row that opens a child destination.
+
+For a true disclosure, the indicator points right while collapsed and down only
+when its labelled panel is actually open. A custom choice points down while
+closed and folds up while open. Focus and hover never rotate either one. Use an
+ellipsis for a generic **More** menu; switches use their track and thumb, and
+checkboxes and radios use their check or dot. Date and time fields use calendar
+and clock affordances, never a generic caret.
+
+Every directional control has a 44px target where practical, a visible focus
+ring, and a stable accessible name. A custom picker exposes its expanded state,
+supports arrow navigation, Enter selection, Escape close, and returns focus to
+its trigger. Prefer a native select whenever custom presentation is not needed.
+
 ## Collections and status
 
 Lists are Jin's default collection surface. Rows prioritize identity, then the

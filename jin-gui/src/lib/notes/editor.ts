@@ -62,6 +62,7 @@ import { typewriterExtender } from './typewriter';
 import { initIcons } from '../icons';
 import { confirmExternalLink, normalizeExternalUrl } from '../ui/externalLinks';
 import { dismissSlashCommands, noteSlashCompletions, slashCommandDismissal } from './slashCommands';
+import { Ellipsis, createElement as createLucideElement } from 'lucide';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -937,7 +938,8 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   more.className = 'cm-toolbar__more';
   const moreSummary = document.createElement('summary');
   moreSummary.className = 'cm-toolbar__more-trigger';
-  moreSummary.textContent = 'More';
+  const moreIcon = createLucideElement(Ellipsis, { 'aria-hidden': 'true', 'stroke-width': '1.9' });
+  moreSummary.append(moreIcon);
   moreSummary.setAttribute('aria-label', 'More formatting options');
   moreSummary.title = 'More formatting options';
   const morePanel = document.createElement('div');
@@ -1065,8 +1067,9 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   footerStatsSummary.title = 'Document statistics';
   const footerStatsText = document.createElement('span');
   footerStatsText.className = 'cm-footer__stats-label';
-  const footerStatsChevron = document.createElement('i');
-  footerStatsChevron.setAttribute('data-lucide', 'chevron-down');
+  const footerStatsChevron = document.createElement('span');
+  footerStatsChevron.className = 'jin-chevron jin-chevron--disclosure';
+  footerStatsChevron.dataset.direction = 'down';
   footerStatsChevron.setAttribute('aria-hidden', 'true');
   footerStatsSummary.append(footerStatsText, footerStatsChevron);
   const footerStatsPanel = document.createElement('div');

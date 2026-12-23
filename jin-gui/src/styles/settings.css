@@ -263,8 +263,7 @@
 .database-health__store-details { margin-block-start: var(--space-1); margin-inline-start: calc(2rem + var(--space-1)); }
 .database-health__store-details summary { display: inline-flex; align-items: center; gap: var(--space-half); inline-size: fit-content; min-block-size: var(--hit-target); color: var(--accent-text); cursor: pointer; font-size: var(--text-footnote-size); list-style: none; }
 .database-health__store-details summary::-webkit-details-marker { display: none; }
-.database-health__store-details summary::before { content: ''; inline-size: 0.4rem; block-size: 0.4rem; border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: rotate(45deg) translate(-0.08rem, -0.08rem); transition: transform var(--duration-fast) var(--ease-standard); }
-.database-health__store-details[open] summary::before { transform: rotate(225deg) translate(-0.08rem, -0.08rem); }
+.database-health__store-details summary > .jin-chevron { inline-size: 1rem; block-size: 1rem; flex: 0 0 1rem; }
 .database-health__store-details summary:focus-visible { outline-offset: var(--space-half); }
 
 .database-health__statistics {

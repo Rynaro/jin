@@ -515,8 +515,9 @@ function appendCollapseToggle(parentItem: HTMLElement, childItems: HTMLElement[]
   toggle.setAttribute('aria-label', 'Collapse subtasks');
   toggle.setAttribute('aria-expanded', 'true');
 
-  const icon = document.createElement('i');
-  icon.setAttribute('data-lucide', 'chevron-down');
+  const icon = document.createElement('span');
+  icon.className = 'jin-chevron jin-chevron--disclosure';
+  icon.dataset.direction = 'down';
   icon.setAttribute('aria-hidden', 'true');
   toggle.appendChild(icon);
 
@@ -527,7 +528,7 @@ function appendCollapseToggle(parentItem: HTMLElement, childItems: HTMLElement[]
       for (const child of childItems) child.remove();
       toggle.setAttribute('aria-expanded', 'false');
       toggle.setAttribute('aria-label', 'Expand subtasks');
-      icon.setAttribute('data-lucide', 'chevron-right');
+      icon.dataset.direction = 'right';
     } else {
       let anchor: Element = parentItem;
       for (const child of childItems) {
@@ -536,7 +537,7 @@ function appendCollapseToggle(parentItem: HTMLElement, childItems: HTMLElement[]
       }
       toggle.setAttribute('aria-expanded', 'true');
       toggle.setAttribute('aria-label', 'Collapse subtasks');
-      icon.setAttribute('data-lucide', 'chevron-down');
+      icon.dataset.direction = 'down';
     }
   });
 
@@ -1073,7 +1074,11 @@ function appendBoardFamily(
   contents.className = 'task-board-family__contents';
   const chevron = document.createElement('i');
   chevron.className = 'task-item__family-chevron';
-  chevron.setAttribute('data-lucide', allChildren.length ? 'chevron-down' : 'plus');
+  if (allChildren.length) {
+    chevron.classList.add('jin-chevron', 'jin-chevron--disclosure');
+    chevron.dataset.direction = 'down';
+  }
+  if (!allChildren.length) chevron.setAttribute('data-lucide', 'plus');
   chevron.setAttribute('aria-hidden', 'true');
   const label = document.createElement('span');
   disclosure.append(chevron, label);
@@ -1441,8 +1446,9 @@ function buildSectionHeader(
   toggleBtn.setAttribute('aria-label', `${initiallyExpanded ? 'Collapse' : 'Expand'} ${group.sectionName} section`);
   toggleBtn.setAttribute('aria-expanded', String(initiallyExpanded));
 
-  const chevron = document.createElement('i');
-  chevron.setAttribute('data-lucide', 'chevron-down');
+  const chevron = document.createElement('span');
+  chevron.className = 'jin-chevron jin-chevron--disclosure';
+  chevron.dataset.direction = 'down';
   chevron.setAttribute('aria-hidden', 'true');
   toggleBtn.appendChild(chevron);
 

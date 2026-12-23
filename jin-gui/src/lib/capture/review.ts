@@ -36,9 +36,9 @@ export function renderCaptureReview(
     open.className = 'capture-review__title';
     open.textContent = item.title;
     open.setAttribute('aria-expanded', String(item.id === expandedId));
-    const chevron = document.createElement('i');
-    chevron.className = 'capture-review__chevron';
-    chevron.setAttribute('data-lucide', 'chevron-down');
+    const chevron = document.createElement('span');
+    chevron.className = 'capture-review__chevron jin-chevron jin-chevron--disclosure';
+    chevron.dataset.direction = 'down';
     chevron.setAttribute('aria-hidden', 'true');
     open.append(chevron);
     open.dataset.reviewId = item.id;

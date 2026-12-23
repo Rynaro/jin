@@ -1,0 +1,15 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "ignis"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Apply the approved Jin directional icon decisions to controls and the guide.",
+  "context_delta": {
+    "decision": "Separate selection, disclosure, navigation and actions. Preserve native interactions and use fold motion only for true expanded state.",
+    "source": "Approved decision in the preceding conversation."
+  }
+}

@@ -104,6 +104,7 @@
   /* Secondary copy must still read on the warm control track and selected wash.
    * Tertiary is reserved for supporting metadata, never the only status cue. */
   --label-secondary: #605e58;
+  --native-select-chevron-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23605e58' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5.25 7 8.75 12 5.25'/%3E%3C/svg%3E");
   --label-tertiary: #696762;
   --label-quaternary: rgba(60, 60, 67, 0.18);
 
@@ -340,6 +341,7 @@
   :root:not([data-appearance="light"]) {
     --label: rgba(255, 255, 255, 1);
     --label-secondary: rgba(235, 235, 245, 0.72);
+    --native-select-chevron-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23b5b5c0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5.25 7 8.75 12 5.25'/%3E%3C/svg%3E");
     --label-tertiary: rgba(235, 235, 245, 0.65);
     --label-quaternary: rgba(235, 235, 245, 0.16);
 
@@ -447,6 +449,7 @@
 :root[data-appearance="dark"] {
   --label: rgba(255, 255, 255, 1);
   --label-secondary: rgba(235, 235, 245, 0.72);
+  --native-select-chevron-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23b5b5c0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5.25 7 8.75 12 5.25'/%3E%3C/svg%3E");
   --label-tertiary: rgba(235, 235, 245, 0.65);
   --label-quaternary: rgba(235, 235, 245, 0.16);
 
@@ -579,6 +582,15 @@
  */
   --duration-instant: 0ms;
   --duration-fast: 150ms;
+  /* Directional affordances fold only from a truthful open state. */
+  --duration-chevron: 140ms;
+  /* Chevron primitive defaults. Components may alter only these semantics. */
+  --jin-chevron-size: 0.875rem;
+  --jin-chevron-stroke: 1.75px;
+  --jin-chevron-angle: 0deg;
+  --jin-chevron-optical-offset: 2px;
+  --jin-chevron-before-angle: 35deg;
+  --jin-chevron-after-angle: -35deg;
   --duration-base: 180ms;
   --duration-slow: 260ms;
   --duration-xslow: 500ms;

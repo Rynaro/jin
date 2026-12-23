@@ -40,6 +40,14 @@ try {
   });
   await page.goto(`${ORIGIN}/design-system.html`);
   await page.getByRole('heading', { name: /Jin’s Design System/i }).waitFor();
+  const tokenDetails = page.locator('.jin-token-reference details');
+  const tokenSummary = tokenDetails.locator('summary');
+  const tokenChevron = tokenSummary.locator('.jin-chevron--disclosure');
+  if (await tokenSummary.getAttribute('aria-expanded') !== 'false' || await tokenChevron.count() !== 1 || await tokenChevron.getAttribute('data-direction') !== 'right') {
+    throw new Error('Token reference did not render the shared collapsed disclosure chevron.');
+  }
+  await tokenSummary.click();
+  await page.waitForFunction(() => document.querySelector('.jin-token-reference summary')?.getAttribute('aria-expanded') === 'true');
   const documentMetrics = () => page.evaluate(() => ({
     clientHeight: document.documentElement.clientHeight,
     scrollHeight: document.documentElement.scrollHeight,
@@ -146,6 +154,33 @@ try {
   if (checkboxBounds.gap > 24 || checkboxBounds.width < 80) throw new Error(`Checkbox mark and text are not adjacent: ${JSON.stringify(checkboxBounds)}`);
   await checkbox.locator('xpath=..').click();
   if (!await checkbox.isChecked()) throw new Error('Checkbox specimen did not change its native state.');
+  const nativeCalendar = page.getByLabel('Native calendar');
+  const nativeChevron = await nativeCalendar.evaluate(select => ({
+    hasWrapper: Boolean(select.closest('.jin-select')),
+    chevrons: select.parentElement?.querySelectorAll('.jin-select__chevron.jin-chevron--input').length ?? 0,
+    fallbackBackground: getComputedStyle(select).backgroundImage,
+  }));
+  if (!nativeChevron.hasWrapper || nativeChevron.chevrons !== 1 || nativeChevron.fallbackBackground.includes('linear-gradient')) {
+    throw new Error(`Native select did not retain exactly one shared wrapper caret: ${JSON.stringify(nativeChevron)}`);
+  }
+  const calendarPicker = page.getByRole('combobox', { name: 'Choose a calendar' });
+  await calendarPicker.focus();
+  await page.keyboard.press('ArrowDown');
+  const calendarOptions = page.getByRole('listbox', { name: 'Calendars' });
+  await calendarOptions.waitFor({ state: 'visible' });
+  if (await calendarPicker.getAttribute('aria-expanded') !== 'true') throw new Error('Custom picker did not expose its open state.');
+  if (await calendarPicker.locator('.jin-chevron--picker').getAttribute('data-direction') !== 'down') throw new Error('Custom picker did not use the shared picker chevron.');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await calendarOptions.waitFor({ state: 'hidden' });
+  if (!await calendarPicker.getByText('Work', { exact: true }).isVisible()) throw new Error('Custom picker did not apply the keyboard-selected option.');
+  await calendarPicker.focus();
+  await page.keyboard.press('ArrowDown');
+  await calendarOptions.waitFor({ state: 'visible' });
+  if (await calendarOptions.getByRole('option', { name: /Work/ }).getAttribute('aria-selected') !== 'true') throw new Error('Custom picker did not mark its selected option.');
+  await page.keyboard.press('Escape');
+  await calendarOptions.waitFor({ state: 'hidden' });
+  if (!await calendarPicker.evaluate(element => document.activeElement === element)) throw new Error('Custom picker Escape did not restore trigger focus.');
   const noteActions = page.getByRole('button', { name: 'Note actions' });
   await noteActions.click();
   const noteMenu = page.getByRole('menu', { name: 'Note actions' });

@@ -2665,16 +2665,6 @@ figure.code-block {
   inline-size: 14px;
   block-size: 14px;
   margin: 0;
-  transform: rotate(-90deg);
-  transition: transform var(--duration-base) var(--ease-standard);
-}
-
-.task-item__family-disclosure--expanded .task-item__family-chevron {
-  transform: rotate(0deg);
-}
-
-.task-item__family-disclosure--empty .task-item__family-chevron {
-  transform: none;
 }
 
 /* A childless card keeps its first-add route available without turning every
@@ -4688,7 +4678,7 @@ figure.code-block {
 .note-context-menu__submenu { position: relative; }
 .note-context-menu__submenu.is-open { z-index: 1201; }
 .note-context-menu__submenu-trigger { justify-content: space-between; }
-.note-context-menu__chevron::before { content: '›'; color: var(--label-secondary); font-size: 1.25em; }
+.note-context-menu__chevron { inline-size: 1rem; block-size: 1rem; margin-inline-start: auto; color: var(--label-secondary); }
 .note-context-menu__flyout {
   position: fixed;
   z-index: 1202;
@@ -5166,8 +5156,6 @@ figure.code-block {
 :is(.cm-note-content-controls) { color: var(--label-secondary); font: 500 var(--text-caption1-size)/1.2 var(--font-text); }
 .cm-note-content-controls summary { display: inline-flex; align-items: center; min-block-size: 28px; cursor: pointer; }
 .cm-note-content-controls summary svg { inline-size: 14px; block-size: 14px; }
-.cm-note-content-controls__chevron { transition: transform var(--duration-fast) var(--ease-standard); }
-.cm-note-content-controls[open] .cm-note-content-controls__chevron { transform: rotate(180deg); }
 .cm-note-content-controls summary:focus-visible, .cm-note-content-controls button:focus-visible { outline: 2px solid var(--notes-focus-tint); outline-offset: 2px; }
 .cm-note-content-controls__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-half); }
 .cm-link-card-widget__controls { position: relative; flex: none; }
@@ -5429,11 +5417,10 @@ figure.code-block {
 .notes-detail-pane .cm-footer__stats > summary::-webkit-details-marker,
 .notes-detail-pane .cm-footer__menu > summary::-webkit-details-marker { display: none; }
 .notes-detail-pane .cm-footer__tool-label { line-height: 1; }
-.notes-detail-pane .cm-footer__stats > summary :is(svg, i) {
+.notes-detail-pane .cm-footer__stats > summary :is(svg, i, .jin-chevron) {
   inline-size: 12px;
   block-size: 12px;
 }
-.notes-detail-pane .cm-footer__stats[open] > summary :is(svg, i) { transform: rotate(180deg); }
 .notes-detail-pane .cm-footer__menu > summary :is(svg, i) {
   inline-size: 14px;
   block-size: 14px;
@@ -6198,7 +6185,7 @@ figure.code-block {
   list-style: none;
 }
 .cm-toolbar__more-trigger::-webkit-details-marker { display: none; }
-.cm-toolbar__more-trigger::after { content: '⌄'; margin-inline-start: var(--space-half); font-size: .85em; }
+.cm-toolbar__more-trigger > svg { inline-size: 1rem; block-size: 1rem; }
 .cm-toolbar__more[open] .cm-toolbar__more-trigger { color: var(--label); background: var(--fill-tertiary); }
 .cm-toolbar__more-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
