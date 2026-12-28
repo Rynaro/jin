@@ -4,6 +4,8 @@ import '../styles/main.css';
 import '../styles/design-system.css';
 import { components, references } from './catalogue';
 import { mountTokenReference } from './token-reference';
+import { NOTES_CONTENT_SPECIMEN, NOTES_CONTENT_SYNTAX, NOTES_CONTENT_VERSION, applyNotesContentContract } from './notes-content';
+import { renderMarkdownFragment } from '../lib/notes/markdown';
 import { Application } from '@hotwired/stimulus';
 import CalendarController from '../controllers/calendar_controller';
 import TemporalEditorController from '../controllers/temporal_editor_controller';
@@ -137,8 +139,12 @@ function referenceRows(): string {
   return references.map(reference => `<tr data-search="${clean([reference.name, reference.lesson, reference.decision, reference.application].join(' ')).toLowerCase()}"><th scope="row"><a href="${clean(reference.url)}" target="_blank" rel="noreferrer">${clean(reference.name)} <span aria-hidden="true">↗</span></a></th><td><span class="ds-decision ds-decision--${reference.decision.toLowerCase()}">${clean(reference.decision)}</span></td><td>${clean(reference.lesson)}</td><td>${clean(reference.application)}</td></tr>`).join('');
 }
 
+function notesContentRows(): string {
+  return NOTES_CONTENT_SYNTAX.map(([syntax, support]) => `<tr><th scope="row">${clean(syntax)}</th><td>${clean(support)}</td></tr>`).join('');
+}
+
 function render(): void {
-  guideRoot.innerHTML = `<header class="ds-topbar"><a class="ds-brand" href="#overview"><img src="/jin-logo.png" alt="" /><span>Jin</span><em>Design System</em></a><nav aria-label="Design system"><a href="#foundations" data-section-navigation>Foundations</a><a href="#components" data-section-navigation>Components</a><a href="#patterns" data-section-navigation>Patterns</a><a href="#references" data-section-navigation>Research</a><a href="#governance" data-section-navigation>Governance</a></nav><button class="jin-control jin-control--secondary ds-topbar__button" type="button" data-action="jump-components">Explore components ${chevron('down', 'navigation')}</button></header>
+  guideRoot.innerHTML = `<header class="ds-topbar"><a class="ds-brand" href="#overview"><img src="/jin-logo.png" alt="" /><span>Jin</span><em>Design System</em></a><nav aria-label="Design system"><a href="#foundations" data-section-navigation>Foundations</a><a href="#notes-content" data-section-navigation>Notes content</a><a href="#components" data-section-navigation>Components</a><a href="#patterns" data-section-navigation>Patterns</a><a href="#references" data-section-navigation>Research</a><a href="#governance" data-section-navigation>Governance</a></nav><button class="jin-control jin-control--secondary ds-topbar__button" type="button" data-action="jump-components">Explore components ${chevron('down', 'navigation')}</button></header>
   <main id="main-content" class="ds-main">
     <section class="ds-hero" id="overview" aria-labelledby="ds-title"><div class="ds-hero__copy"><p class="ds-kicker">A living product system</p><h1 id="ds-title">Jin’s <span>Design System.</span></h1><p class="ds-hero__lede">The practical language that keeps Jin calm, clear, and useful across planning, writing, time, and settings.</p><div class="ds-hero__actions"><a class="jin-control jin-control--primary" href="#components">Browse components ${chevron('right', 'navigation')}</a><a class="jin-control jin-control--secondary" href="#foundations">Read the foundations</a></div></div><div class="ds-hero__art" aria-hidden="true"><img src="/jin-landscape.webp" alt="" /><p>Shared decisions.<br>Thoughtful work.</p></div></section>
     <section class="ds-principles" aria-label="Jin principles"><article><span>01</span><h2>Calm hierarchy</h2><p>Make the next useful action easy to find. Let space, type, and a small number of strong controls establish order.</p></article><article><span>02</span><h2>Truthful state</h2><p>Show the actual source, progress, availability, and outcome. Never use visual confidence to imply an unverified result.</p></article><article><span>03</span><h2>Local continuity</h2><p>Keep context near the work that produced it. Previews, menus, and feedback return people to a familiar place.</p></article></section>
@@ -183,6 +189,21 @@ function filter(query: string): void {
 }
 
 render();
+const notesContentSection = document.createElement('section');
+notesContentSection.className = 'ds-section ds-notes-content';
+notesContentSection.id = 'notes-content';
+notesContentSection.setAttribute('aria-labelledby', 'notes-content-title');
+notesContentSection.innerHTML = `<div class="ds-section__intro"><div class="ds-section__heading"><p class="ds-kicker">Authored content</p><h2 id="notes-content-title">Notes Content <span>v${NOTES_CONTENT_VERSION}</span></h2></div><p>Notes content has its own rendering contract across editor, reader, history, and Jin versions.</p></div><div class="ds-notes-content__layout"><article><p class="ds-notes-content__mode">Production Markdown specimen · Read · Serif · Comfortable</p><div class="ds-notes-content__specimen" data-notes-content-specimen></div></article><aside><h3>Compatibility promise</h3><p>Markdown bytes are never migrated for a visual revision. This reference shows Read with the default Serif and Comfortable preferences. Edit and History use the same content contract with the chosen app typeface. History stays within its dialog measure. The sanitizer remains the only parser boundary. Breaking presentation or syntax decisions need a new version and visual review.</p><h3>Syntax profile</h3><div class="ds-table-wrap" tabindex="0"><table><thead><tr><th>Syntax</th><th>Support</th></tr></thead><tbody>${notesContentRows()}</tbody></table></div></aside></div>`;
+guideRoot.querySelector('.ds-preferences')?.before(notesContentSection);
+const notesContentSpecimen = notesContentSection.querySelector<HTMLElement>('[data-notes-content-specimen]');
+if (notesContentSpecimen) {
+  applyNotesContentContract(notesContentSpecimen, 'read');
+  notesContentSpecimen.replaceChildren(renderMarkdownFragment(NOTES_CONTENT_SPECIMEN));
+  const source = document.createElement('details');
+  source.className = 'ds-notes-content__source';
+  source.innerHTML = `<summary>View Markdown source</summary><pre><code>${clean(NOTES_CONTENT_SPECIMEN)}</code></pre>`;
+  notesContentSpecimen.after(source);
+}
 initIcons(guideRoot);
 const tokenReferenceHost = guideRoot.querySelector<HTMLElement>('[data-token-reference-host]');
 if (tokenReferenceHost) mountTokenReference(tokenReferenceHost);
@@ -315,9 +336,9 @@ function moveToHash(hash: string): void {
 }
 const mobileJump = document.createElement('label');
 mobileJump.className = 'ds-mobile-jump';
-mobileJump.innerHTML = `<span>Jump to</span><span class="jin-select ds-native-select"><select aria-label="Jump to section"><option value="#overview">Overview</option><option value="#foundations">Foundations</option><option value="#components">Components</option><option value="#patterns">Patterns</option><option value="#references">Research</option><option value="#governance">Governance</option></select>${nativeSelectChevron()}</span>`;
+mobileJump.innerHTML = `<span>Jump to</span><span class="jin-select ds-native-select"><select aria-label="Jump to section"><option value="#overview">Overview</option><option value="#foundations">Foundations</option><option value="#notes-content">Notes content</option><option value="#components">Components</option><option value="#patterns">Patterns</option><option value="#references">Research</option><option value="#governance">Governance</option></select>${nativeSelectChevron()}</span>`;
 guideRoot.querySelector('.ds-main')?.before(mobileJump);
-const guideSections = ['overview', 'foundations', 'components', 'patterns', 'references', 'governance']
+const guideSections = ['overview', 'foundations', 'notes-content', 'components', 'patterns', 'references', 'governance']
   .map(id => document.getElementById(id))
   .filter((section): section is HTMLElement => section instanceof HTMLElement);
 const sectionJump = mobileJump.querySelector<HTMLSelectElement>('select');

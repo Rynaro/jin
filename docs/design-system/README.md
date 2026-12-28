@@ -24,6 +24,7 @@ navigation and does not access Tauri, providers, or user data.
 - [Patterns](patterns.md) applies the system to real Jin work.
 - [Research](research.md) records the evidence and decisions behind the system.
 - [Governance](governance.md) explains how the system changes safely.
+- [Notes content](notes-content.md) defines the versioned Markdown rendering contract.
 
 ## Principles
 

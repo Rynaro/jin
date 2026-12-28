@@ -253,6 +253,7 @@ export function createEventRemovalDialog(options: EventRemovalDialogOptions): Co
     ] : undefined,
     selectVisible: defaultScope === 'entire_series' ? notifyEntireSeries : notifyThisOccurrence,
     variant: 'danger',
+    icon: 'trash-2',
     failureMessage: eventMessage('failedRemoveEvent', locale),
     onConfirm: async (checked, guestUpdatePolicy, scope) => {
       options.onStart?.();

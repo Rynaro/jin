@@ -43,6 +43,9 @@ export function decorateCodeBlocks(root: ParentNode): void {
   const preElements = Array.from(root.querySelectorAll('pre'));
 
   for (const pre of preElements) {
+    // Overflowing code is an intentional scroll region, so it must be
+    // keyboard reachable without adding prose to the tab order.
+    pre.tabIndex = 0;
     const codeEl = pre.querySelector('code');
 
     // ── Derive language from the <code> element's class ────────────────────

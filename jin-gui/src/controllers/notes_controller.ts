@@ -90,6 +90,7 @@ import {
 } from '../lib/notes/render';
 import type { EditorHandle } from '../lib/notes/editor';
 import { renderMarkdownFragment, hydrateManagedImages } from '../lib/notes/markdown';
+import { applyNotesContentContract } from '../design-system/notes-content';
 import { resolveImageAttachment } from '../invoke';
 import { initIcons } from '../lib/icons';
 import {
@@ -360,6 +361,7 @@ export default class NotesController extends Controller {
       ariaLabel: 'Confirm note deletion',
       confirmLabel: 'Delete',
       variant: 'danger',
+      icon: 'trash-2',
       onConfirm: () => this.confirmDeleteCurrentNote(),
       onClose: () => { this.pendingDeleteNoteId = null; },
     });
@@ -2145,6 +2147,9 @@ export default class NotesController extends Controller {
       metadata.textContent = `Revision ${preview.revision} · ${formatNoteDate(preview.updated)}`;
       metadata.title = preview.updated;
       metadata.setAttribute('aria-label', `Revision ${preview.revision}, updated ${preview.updated}`);
+      const writingBody = document.querySelector<HTMLElement>('.note-detail__body');
+      this.historyPreviewTarget.dataset.writingAppearance = writingBody?.dataset.writingAppearance ?? 'serif';
+      applyNotesContentContract(this.historyPreviewTarget, 'history');
       this.historyPreviewTarget.replaceChildren(titleContext, metadata, renderMarkdownFragment(preview.body_markdown));
       if (this.historyPreviewTarget.querySelector('.jin-asset-placeholder')) {
         void hydrateManagedImages(this.historyPreviewTarget, resolveImageAttachment).then((revoke) => {

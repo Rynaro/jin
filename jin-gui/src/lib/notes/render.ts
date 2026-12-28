@@ -19,6 +19,7 @@ const LINK_ROUTES: Record<string, 'notes' | 'tasks' | 'events'> = { note: 'notes
 import { mountEditor, type EditorHandle } from './editor';
 import { flattenVisible, type TreeNode } from './folderTree';
 import { openNoteContextMenu, type NoteContextMenuOptions } from './contextMenu';
+import { NOTES_DOCUMENT_TITLE_CLASS } from '../../design-system/notes-content';
 
 // ── Interface types ───────────────────────────────────────────────────────────
 
@@ -505,7 +506,7 @@ export function renderNoteDetail(
 
   const titleEl = document.createElement('textarea');
   titleEl.rows = 1;
-  titleEl.className = 'browse-detail__title browse-detail__title--input jin-title-field text-title2';
+  titleEl.className = `browse-detail__title browse-detail__title--input jin-title-field ${NOTES_DOCUMENT_TITLE_CLASS} text-title2`;
   titleEl.value = note.title;
   titleEl.placeholder = 'Untitled';
   titleEl.setAttribute('aria-label', 'Note title');

@@ -488,6 +488,7 @@ export default class TasksController extends Controller {
       ariaLabel: 'Confirm task deletion',
       confirmLabel: 'Delete',
       variant: 'danger',
+      icon: 'trash-2',
       onConfirm: () => void this.confirmDeleteTask(),
     });
 

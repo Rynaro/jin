@@ -31,6 +31,9 @@ values stay in the system UI typeface. Larger text must reflow. It must never
 clip a title, strand an action, or turn the entire document into a second scroll
 region.
 
+The [Notes Content contract](notes-content.md) owns this authored surface across
+edit, read, and history. It is versioned independently from stored Markdown.
+
 ### Type roles
 
 | Role | Token | Size / line height at 100% | Use |

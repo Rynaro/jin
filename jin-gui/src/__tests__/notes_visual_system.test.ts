@@ -14,6 +14,7 @@ describe('Continuous Ink Workspace', () => {
   const today = read('../styles/today.css');
   const forms = read('../styles/forms.css');
   const browse = read('../styles/browse.css');
+  const notesContent = read('../styles/notes-content.css');
   const calendar = read('../styles/calendar.css');
   const indexCss = read('../styles/index.css');
   const markup = read('../../index.html');
@@ -71,8 +72,8 @@ describe('Continuous Ink Workspace', () => {
     expect(today).toMatch(/\.today-masthead__date \{[\s\S]*?font: [^;]*var\(--font-text\);/);
     expect(settings).toMatch(/\.settings-view__heading \{[\s\S]*?font-family: var\(--font-text\);/);
     expect(forms).toMatch(/\.action-dialog__title \{[\s\S]*?font-family: var\(--font-text\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.browse-detail__title--input\.jin-title-field \{[\s\S]*?font-family: var\(--notes-prose-font\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.cm-content \{[\s\S]*?font-size: var\(--notes-prose-size\);/);
+    expect(notesContent).toMatch(/\.notes-detail-pane \.browse-detail__title--input\.jin-notes-document-title \{[\s\S]*?font-family: var\(--notes-prose-font\);/);
+    expect(notesContent).toMatch(/\.jin-notes-content \{[\s\S]*?font-size: var\(--notes-prose-size\);/);
   });
 
   it('keeps artistic marks pointer inert and exposes high-contrast fallbacks', () => {
@@ -175,7 +176,7 @@ describe('Continuous Ink Workspace', () => {
     expect(browse).toContain('min-block-size: 132px;');
     expect(browse).toContain('max-block-size: none;');
     expect(browse).toContain('width: var(--notes-writing-column)');
-    expect(browse).toContain('font-size: var(--notes-detail-title-size) !important');
+    expect(notesContent).toContain('font-size: var(--notes-content-title-size)');
     expect(browse).toContain('visibility: hidden');
     expect(browse).toContain('opacity: 0');
   });
@@ -442,8 +443,8 @@ describe('Continuous Ink Workspace', () => {
     ]) expect(tokens).toContain(token);
 
     expect(browse).toMatch(/\.notes-detail-pane,\n\.notes-detail-pane \.note-detail__body,[\s\S]*?background: var\(--notes-writing-paper\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.cm-content \{[\s\S]*?font-size: var\(--notes-prose-size\);[\s\S]*?line-height: var\(--notes-prose-line\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.cm-reading-wrapper \{[\s\S]*?font-size: var\(--notes-prose-size\);[\s\S]*?line-height: var\(--notes-prose-line\);/);
+    expect(notesContent).toMatch(/\.jin-notes-content \{[\s\S]*?font-size: var\(--notes-prose-size\);[\s\S]*?line-height: var\(--notes-prose-line\);/);
+    expect(notesContent).toContain('.notes-detail-pane .cm-scroll-region');
     expect(browse).toMatch(/\.notes-detail-pane \.browse-detail__title--input\.jin-title-field:focus-visible \{[\s\S]*?border-bottom-color: var\(--notes-focus-tint\);/);
     expect(browse).toContain('.cm-toolbar__group');
     expect(browse).toContain('.cm-toolbar__more-panel');

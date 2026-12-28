@@ -63,6 +63,7 @@ import { initIcons } from '../icons';
 import { confirmExternalLink, normalizeExternalUrl } from '../ui/externalLinks';
 import { dismissSlashCommands, noteSlashCompletions, slashCommandDismissal } from './slashCommands';
 import { Ellipsis, createElement as createLucideElement } from 'lucide';
+import { NOTES_CONTENT_ROOT_CLASS, NOTES_CONTENT_VERSION, applyNotesContentContract } from '../../design-system/notes-content';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -175,20 +176,20 @@ export { LanguageDescription };
 
 export const jinHighlightStyle = HighlightStyle.define([
   // Heading content — larger + bold, scaling from h1 → h6
-  { tag: tags.heading1, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--prose-h1-size)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
-  { tag: tags.heading2, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--prose-h2-size)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
-  { tag: tags.heading3, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--prose-h3-size)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
-  { tag: tags.heading4, fontSize: '1.2em', fontWeight: '600', color: 'var(--label)' },
-  { tag: tags.heading5, fontSize: '1.1em', fontWeight: '600', color: 'var(--label)' },
-  { tag: tags.heading6, fontSize: '1.0em', fontWeight: '600', color: 'var(--label)' },
+  { tag: tags.heading1, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--notes-content-h1-size)', lineHeight: 'var(--notes-content-h1-line)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
+  { tag: tags.heading2, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--notes-content-h2-size)', lineHeight: 'var(--notes-content-h2-line)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
+  { tag: tags.heading3, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--notes-content-h3-size)', lineHeight: 'var(--notes-content-h3-line)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
+  { tag: tags.heading4, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--notes-content-h3-size)', lineHeight: 'var(--notes-content-h3-line)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
+  { tag: tags.heading5, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--notes-content-h5-size)', lineHeight: 'var(--notes-content-h5-line)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
+  { tag: tags.heading6, fontFamily: 'var(--notes-prose-font)', fontSize: 'var(--notes-content-h6-size)', lineHeight: 'var(--notes-content-h6-line)', fontWeight: '600', color: 'var(--notes-writing-ink)' },
   // Inline formatting
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },
   // Inline code / monospace — tinted bg
-  { tag: tags.monospace, fontFamily: 'var(--font-mono)', color: 'var(--label-secondary)' },
+  { tag: tags.monospace, class: 'cm-inline-code' },
   // Blockquote content
-  { tag: tags.quote, color: 'var(--label-secondary)', fontStyle: 'italic' },
+  { tag: tags.quote, color: 'var(--notes-writing-muted)', fontStyle: 'italic' },
   // Markup markers (**, *, #, >, etc.) — subtle, visually recessive
   { tag: tags.meta, color: 'var(--label-tertiary)' },
   { tag: tags.processingInstruction, color: 'var(--label-tertiary)' },
@@ -284,6 +285,16 @@ const jinEditorTheme = EditorView.theme({
   },
   '.cm-line': {
     padding: '0',
+  },
+  // Inline code is a semantic span from the Markdown parser. Keep its compact
+  // wash separate from .cm-code-line, which is reserved for fenced blocks.
+  '.cm-inline-code': {
+    backgroundColor: 'var(--notes-code-wash)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--label-secondary)',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.9em',
+    padding: '0.1em 0.28em',
   },
   '&.cm-focused': {
     outline: 'none',
@@ -838,25 +849,25 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   toolbar.setAttribute('role', 'toolbar');
 
   // Heading group
-  const h1Btn = mkBtn('heading-1', 'Heading 1');
-  const h2Btn = mkBtn('heading-2', 'Heading 2');
-  const h3Btn = mkBtn('heading-3', 'Heading 3');
-  const tableBtn = mkBtn('table-2', 'Insert table');
+  const h1Btn = mkBtn('heading-1', 'Heading 1', 'Heading 1');
+  const h2Btn = mkBtn('heading-2', 'Heading 2', 'Heading 2');
+  const h3Btn = mkBtn('heading-3', 'Heading 3', 'Heading 3');
+  const tableBtn = mkBtn('table-2', 'Insert table', 'Insert table');
 
   // Inline group
   const boldBtn   = mkBtn('bold',          'Bold');
   const italicBtn = mkBtn('italic',        'Italic');
-  const strikeBtn = mkBtn('strikethrough', 'Strikethrough');
-  const codeBtn   = mkBtn('code',          'Inline code');
+  const strikeBtn = mkBtn('strikethrough', 'Strikethrough', 'Strikethrough');
+  const codeBtn   = mkBtn('code',          'Inline code', 'Inline code');
 
   // List group
   const bulletBtn    = mkBtn('list',         'Bulleted list');
-  const numberedBtn  = mkBtn('list-ordered', 'Numbered list');
+  const numberedBtn  = mkBtn('list-ordered', 'Numbered list', 'Numbered list');
   const checklistBtn = mkBtn('list-todo',    'Checklist');
 
   // Block group
-  const quoteBtn   = mkBtn('quote', 'Blockquote');
-  const dividerBtn = mkBtn('minus', 'Divider');
+  const quoteBtn   = mkBtn('quote', 'Blockquote', 'Blockquote');
+  const dividerBtn = mkBtn('minus', 'Divider', 'Divider');
   const linkFmtBtn = mkBtn('link',  'Insert link');
   const openSelectedLinkBtn = mkBtn('link', 'Open selected link', 'Open link');
   openSelectedLinkBtn.disabled = true;
@@ -1049,6 +1060,7 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
   // ── Reading wrapper ───────────────────────────────────────────────────────
   const readingWrapper = document.createElement('div');
   readingWrapper.className = 'cm-reading-wrapper';
+  applyNotesContentContract(readingWrapper, 'read');
   readingWrapper.setAttribute('role', 'region');
   readingWrapper.setAttribute('aria-label', 'Reading view');
   readingWrapper.style.display = 'none';
@@ -1340,7 +1352,12 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
         // Soft line wrapping so long lines don't overflow
         EditorView.lineWrapping,
         // The title is a separate field, so give the editing surface its own stable name.
-        EditorView.contentAttributes.of({ 'aria-label': 'Note body' }),
+        EditorView.contentAttributes.of({
+          'aria-label': 'Note body',
+          class: NOTES_CONTENT_ROOT_CLASS,
+          'data-jin-notes-content-version': NOTES_CONTENT_VERSION,
+          'data-jin-notes-content-mode': 'edit',
+        }),
         // Empty-doc placeholder
         placeholderExt('Start writing… Type / for blocks.'),
         // Read-only guard
@@ -1749,13 +1766,21 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
     // trigger relationship without turning the toolbar back into a scroller.
     morePanel.style.transform = '';
     const triggerRect = moreSummary.getBoundingClientRect();
+    const mobileTabbar = document.querySelector<HTMLElement>('.jin-mobile-tabbar');
+    const tabbarRect = mobileTabbar?.getBoundingClientRect();
+    // On phones, the fixed tab bar is the real lower edge of the writing
+    // surface. Cap the panel above it so focus scrolls the disclosure itself,
+    // never the toolbar beneath the app chrome.
+    const lowerEdge = tabbarRect && tabbarRect.height > 0 ? tabbarRect.top : window.innerHeight;
+    const inset = 8;
+    const panelGap = 4;
+    const panelBottom = Math.max(triggerRect.bottom + 96, lowerEdge - inset);
     // Keep the trigger visible and give the disclosure the actual space below
     // it. Its own vertical scroll retains every secondary command at AX sizes.
-    morePanel.style.maxBlockSize = `${Math.max(96, window.innerHeight - triggerRect.bottom - 16)}px`;
+    morePanel.style.maxBlockSize = `${Math.max(96, panelBottom - triggerRect.bottom - panelGap)}px`;
     requestAnimationFrame(() => {
       if (!more.open || destroyed) return;
       const rect = morePanel.getBoundingClientRect();
-      const inset = 8;
       const shiftX = rect.left < inset
         ? inset - rect.left
         : rect.right > window.innerWidth - inset
@@ -1763,8 +1788,8 @@ export function mountEditor(parent: HTMLElement, opts: MountEditorOptions): Edit
           : 0;
       const shiftY = rect.top < inset
         ? inset - rect.top
-        : rect.bottom > window.innerHeight - inset
-          ? window.innerHeight - inset - rect.bottom
+        : rect.bottom > panelBottom
+          ? panelBottom - rect.bottom
           : 0;
       morePanel.style.transform = shiftX === 0 && shiftY === 0 ? '' : `translate(${shiftX}px, ${shiftY}px)`;
     });

@@ -564,6 +564,17 @@ describe('List bullet + task-checkbox widget gates (LPL-1 / LPL-2 / LPL-3)', () 
     expect(hit, 'G-LP-BULLET-REVEAL: BulletWidget must be absent on the active line').toBeUndefined();
   });
 
+  it('G-LP-BULLET-ACTIVE-LINK: an active second linked bullet keeps source visible without unordered decorations', () => {
+    const doc = '- Fluent: [fluent2.microsoft.design](https://fluent2.microsoft.design)\n- Material: [m3.material.io](https://m3.material.io)';
+    const activeFrom = doc.lastIndexOf('- Material');
+    expect(() => buildLivePreviewDecorations(makeState(doc, activeFrom))).not.toThrow();
+    const widgets = collectWidgets(buildLivePreviewDecorations(makeState(doc, activeFrom)));
+    expect(
+      widgets.some((widget) => widget.from === activeFrom && widget.widget instanceof BulletWidget),
+      'G-LP-BULLET-ACTIVE-LINK: the active Markdown marker must not be replaced',
+    ).toBe(false);
+  });
+
   // ── G-LP-ORDERED-UNTOUCHED ────────────────────────────────────────────────
 
   it("G-LP-ORDERED-UNTOUCHED: ordered ListMark '1.' at [6,8) gets NO widget at any cursor pos", () => {

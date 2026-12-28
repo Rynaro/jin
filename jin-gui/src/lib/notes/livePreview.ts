@@ -447,11 +447,19 @@ export function buildLivePreviewDecorations(
         // Ordered-list numbers and active-line markers are always left raw.
         if (node.name === 'ListMark') {
           const lineNo = state.doc.lineAt(node.from).number;
-          if (activeLines.has(lineNo)) return; // D-REVEAL: show raw on active line
-
           const n = node.node; // materialize SyntaxNode
           const listItem = n.parent;
           const list = listItem?.parent;
+          if (activeLines.has(lineNo)) {
+            // Keep editable Markdown source visible while making the active list
+            // line easy to find without changing layout or selection behaviour.
+            // Ordered markers retain their established, source-only behaviour.
+            if (list?.name === 'BulletList') {
+              builder.add(node.from, node.from, Decoration.line({ class: 'cm-list-line--active' }));
+              builder.add(node.from, node.to, Decoration.mark({ class: 'cm-list-marker--active' }));
+            }
+            return;
+          }
 
           if (list?.name === 'OrderedList') return; // ordered numbers — untouched
           if (list?.name !== 'BulletList') return;   // defensive: bullet lists only
@@ -738,17 +746,38 @@ export function jinLivePreview(canEditLinks = true) {
   });
 }
 
+type TableAlignment = 'left' | 'center' | 'right';
+
 class TableWidget extends WidgetType {
-  constructor(readonly from: number, readonly rows: string[][]) { super(); }
+  constructor(
+    readonly from: number,
+    readonly rows: string[][],
+    readonly alignments: Array<TableAlignment | null>,
+  ) { super(); }
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-table-widget'; wrap.dataset.cmTableFocus = String(this.from); wrap.tabIndex = 0;
     wrap.setAttribute('role', 'button'); wrap.setAttribute('aria-label', 'Table preview. Focus to edit source.');
     const table = document.createElement('table');
-    this.rows.forEach((row, i) => { const tr = document.createElement('tr'); row.forEach(value => { const cell = document.createElement(i ? 'td' : 'th'); cell.textContent = value; tr.appendChild(cell); }); table.appendChild(tr); });
+    this.rows.forEach((row, i) => {
+      const tr = document.createElement('tr');
+      row.forEach((value, column) => {
+        const cell = document.createElement(i ? 'td' : 'th');
+        const alignment = this.alignments[column];
+        if (alignment) cell.setAttribute('align', alignment);
+        cell.textContent = value;
+        tr.appendChild(cell);
+      });
+      table.appendChild(tr);
+    });
     wrap.appendChild(table); return wrap;
   }
-  eq(other: WidgetType): boolean { return other instanceof TableWidget && other.from === this.from && JSON.stringify(other.rows) === JSON.stringify(this.rows); }
+  eq(other: WidgetType): boolean {
+    return other instanceof TableWidget
+      && other.from === this.from
+      && JSON.stringify(other.rows) === JSON.stringify(this.rows)
+      && JSON.stringify(other.alignments) === JSON.stringify(this.alignments);
+  }
   ignoreEvent(): boolean { return false; }
 }
 
@@ -976,6 +1005,19 @@ function tableCells(line: string): string[] | null {
   const cells = line.trim().replace(/^\||\|$/g, '').split('|').map(value => value.trim());
   return cells.length > 1 ? cells : null;
 }
+
+function tableAlignments(separator: string): Array<TableAlignment | null> {
+  return tableCells(separator)?.map((cell) => {
+    const marker = cell.trim();
+    const hasStart = marker.startsWith(':');
+    const hasEnd = marker.endsWith(':');
+    if (hasStart && hasEnd) return 'center';
+    if (hasEnd) return 'right';
+    if (hasStart) return 'left';
+    return null;
+  }) ?? [];
+}
+
 export function jinTablePreview() {
   const make = (state: EditorState): DecorationSet => {
     const builder = new RangeSetBuilder<Decoration>(); let lineNo = 1;
@@ -985,9 +1027,10 @@ export function jinTablePreview() {
       const rows = [header]; let endLine = lineNo + 1;
       while (endLine < state.doc.lines) { const row = tableCells(state.doc.line(endLine + 1).text); if (!row) break; rows.push(row); endLine++; }
       const first = state.doc.line(lineNo); const end = state.doc.line(endLine).to;
+      const alignments = tableAlignments(separator.text);
       const active = state.selection.ranges.some((range) => range.from <= end && range.to >= first.from);
       if (!active) builder.add(first.from, end, Decoration.replace({
-        widget: new TableWidget(first.from, rows),
+        widget: new TableWidget(first.from, rows, alignments),
         block: true,
       }));
       lineNo = endLine + 1;

@@ -55,10 +55,57 @@ try {
     clientWidth: document.documentElement.clientWidth,
     scrollWidth: document.documentElement.scrollWidth,
   }));
+  const assertNotesContent = async (target, { width, scale = 1 }) => {
+    await target.setViewportSize({ width, height: width <= 390 ? 844 : 900 });
+    if (width <= 900) await target.getByLabel('Jump to section').selectOption('#notes-content');
+    else await target.getByRole('link', { name: 'Notes content', exact: true }).click();
+    await target.waitForFunction(() => location.hash === '#notes-content');
+    const section = target.locator('#notes-content');
+    await section.scrollIntoViewIfNeeded();
+    const root = section.locator('.jin-notes-content[data-jin-notes-content-version="1"][data-jin-notes-content-mode="read"]');
+    await root.waitFor({ state: 'visible' });
+    const headingMetrics = await root.locator('h2').first().evaluate((heading) => {
+      const style = getComputedStyle(heading);
+      return { fontSize: style.fontSize, lineHeight: style.lineHeight };
+    });
+    const headingSize = Number.parseFloat(headingMetrics.fontSize);
+    const headingLine = Number.parseFloat(headingMetrics.lineHeight);
+    const within = (actual, expected) => Number.isFinite(actual) && Math.abs(actual - expected) <= 0.01;
+    if (!within(headingSize, 22) || !within(headingLine, 28)) {
+      throw new Error(`Notes guide H2 escaped the content contract: ${JSON.stringify(headingMetrics)}`);
+    }
+    if (await target.locator('.ds-topbar [href="#notes-content"]').getAttribute('aria-current') !== 'location') {
+      throw new Error('Notes content navigation did not identify the current section.');
+    }
+    if (await root.locator('h1, blockquote, .contains-task-list, .jin-table-scroll, .code-block, a').count() < 6) {
+      throw new Error('Notes content did not mount the production Markdown specimen.');
+    }
+    const source = section.locator('.ds-notes-content__source');
+    if (!await source.evaluate(element => element instanceof HTMLDetailsElement && element.open)) {
+      await source.locator('summary').click();
+    }
+    await source.locator('pre').waitFor({ state: 'visible' });
+    if (!(await source.textContent())?.includes('Sunrise at the bridge')) {
+      throw new Error('Notes content source disclosure did not expose the canonical specimen.');
+    }
+    await target.locator('[data-text-size]').fill(String(scale));
+    const metrics = await target.evaluate(() => ({
+      root: document.querySelector('#notes-content .jin-notes-content')?.getAttribute('data-jin-notes-content-version'),
+      client: document.documentElement.clientWidth,
+      scroll: document.documentElement.scrollWidth,
+    }));
+    if (metrics.root !== '1' || metrics.scroll > metrics.client + 1) {
+      throw new Error(`Notes content overflowed or lost its versioned root: ${JSON.stringify(metrics)}`);
+    }
+  };
   const initialDocument = await documentMetrics();
   if (initialDocument.scrollHeight <= initialDocument.clientHeight) {
     throw new Error(`Guide did not create a document scroll range: ${JSON.stringify(initialDocument)}`);
   }
+  await assertNotesContent(page, { width: 1280 });
+  await assertNotesContent(page, { width: 390, scale: 1.6 });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('[data-text-size]').fill('1');
   await page.mouse.wheel(0, Math.max(320, Math.floor(initialDocument.clientHeight * .75)));
   await page.waitForFunction(() => (document.scrollingElement?.scrollTop ?? window.scrollY) > 0);
   const afterWheel = await documentMetrics();
@@ -500,6 +547,8 @@ try {
   offline.on('pageerror', error => offlineErrors.push(error.message));
   await offline.goto(pathToFileURL(join(GUI_ROOT, '..', '.artifacts', 'design-system', 'design-system.html')).href);
   await offline.getByRole('heading', { name: /Jin’s Design System/i }).waitFor();
+  await assertNotesContent(offline, { width: 1280 });
+  await assertNotesContent(offline, { width: 390, scale: 1.6 });
   const offlineRange = offline.locator('[data-event-time-comparison] dd').filter({ hasText: /UTC/ });
   await offlineRange.waitFor();
   if (!(await offlineRange.textContent())?.trim()) throw new Error('Offline file export did not mount the event range specimen.');
