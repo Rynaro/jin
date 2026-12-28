@@ -65,6 +65,7 @@ describe('event cancellation confirmation', () => {
     expect(root.textContent).toContain('🧘 Pilates');
     expect(root.textContent).toContain('America/Sao_Paulo');
     expect(root.textContent).toContain('Família · Pessoal');
+    expect(root.querySelector('svg.lucide-trash-2')).not.toBeNull();
     expect(root.querySelectorAll('input[type="radio"]')).toHaveLength(2);
     expect(root.textContent).toContain('Somente a ocorrência de');
     expect(root.textContent).toContain('Todas as ocorrências desta série serão removidas');

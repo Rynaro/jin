@@ -1,0 +1,20 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify the Note actions specimen against Jin and test accessibility.",
+  "context_delta": {
+    "evidence": [
+      "Independent Locke acceptance of production Notes menu hierarchy, six icon-labelled actions, neutral commands and Delete color, grouping and row measurements.",
+      "The production guide export and fingerprint check, design-system browser smoke test, CSS lint, and all 81 focused Vitest tests passed.",
+      "Playwright confirmed arrow keys, Home, End, Escape focus return, action selection, outside-click closure, desktop and touch controls, dark appearance, and 160% text scaling.",
+      "At ten widths between 320 and 1280px, both default and 160% text fit inside the menu and the guide viewport without horizontal overflow."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

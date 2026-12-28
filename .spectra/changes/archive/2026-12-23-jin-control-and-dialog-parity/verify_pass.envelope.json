@@ -1,0 +1,20 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify Jin confirmations, switch and date-time feedback and the guide examples.",
+  "context_delta": {
+    "evidence": [
+      "Independent Locke review accepted the six corrections and the underlying ownership of the shared controls and guide examples.",
+      "The GUI suite passed 2624 tests in 97 files with two workers and a longer timeout. CSS lint, visual:selftest, production guide build, fingerprint and standalone browser checks passed.",
+      "Chromium and WebKit at 1x and 2x measured symmetric 2px thumb gaps in the basic switch and 3px in Settings. The Portuguese desktop picker stayed 400px across idle, empty, malformed and recovered input, with accessible error state.",
+      "Keyboard and pointer QA checked menu and popover geometry, dialog button order, Escape/focus return, repeated closure cleanup, forced colors, dark appearance, reduced transparency and text scaling."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

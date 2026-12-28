@@ -121,7 +121,8 @@ function submenuItem(label: string, submenu: HTMLElement): HTMLDivElement {
   trigger.setAttribute('aria-haspopup', 'menu');
   trigger.setAttribute('aria-expanded', 'false');
   const chevron = document.createElement('span');
-  chevron.className = 'note-context-menu__chevron';
+  chevron.className = 'note-context-menu__chevron jin-chevron jin-chevron--navigation';
+  chevron.dataset.direction = 'right';
   chevron.setAttribute('aria-hidden', 'true');
   trigger.append(chevron);
   const focusFirstChoice = (): void => {

@@ -619,13 +619,16 @@
 .jin-switch__track::after {
   content: '';
   position: absolute;
-  inset-block-start: 1.5px;
-  inset-inline-start: 1.5px;
+  /* Center from the track's own middle so the 0.5px border cannot bias the
+   * thumb upward on desktop rasterizers. */
+  inset-block-start: 50%;
+  inset-inline-start: calc(50% - 14px);
   width: var(--switch-thumb-size);
   height: var(--switch-thumb-size);
   border-radius: 50%;
   background: var(--bg-elevated);
   box-shadow: 0 1px 3px var(--separator);
+  transform: translateY(-50%);
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
@@ -635,7 +638,14 @@
 }
 
 .jin-switch > input:checked + .jin-switch__track::after {
-  transform: translateX(12px);
+  transform: translate(12px, -50%);
+}
+
+/* `inset-inline-start` is logical. Mirror the physical transform when the
+ * writing direction changes so the checked thumb still travels toward inline
+ * end. */
+.jin-switch:dir(rtl) > input:checked + .jin-switch__track::after {
+  transform: translate(-12px, -50%);
 }
 
 .jin-range {

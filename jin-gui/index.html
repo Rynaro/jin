@@ -268,7 +268,7 @@
                 data-sidebar-target="contextReveal" data-action="click->sidebar#showContext"
                 aria-controls="jin-nav-routes" aria-expanded="false">
                 <span></span>
-                <i data-lucide="chevron-down" aria-hidden="true"></i>
+                <span class="jin-chevron jin-chevron--disclosure" data-direction="down" aria-hidden="true"></span>
           </button>
         </div>
       </aside>
@@ -374,7 +374,7 @@
                 data-action="click->today#prevDay"
                 aria-label="Previous day"
               >
-                <i data-lucide="chevron-left" aria-hidden="true"></i>
+                <span class="jin-chevron jin-chevron--navigation" data-direction="left" aria-hidden="true"></span>
               </button>
 
               <!--
@@ -398,7 +398,7 @@
                 data-action="click->today#nextDay"
                 aria-label="Next day"
               >
-                <i data-lucide="chevron-right" aria-hidden="true"></i>
+                <span class="jin-chevron jin-chevron--navigation" data-direction="right" aria-hidden="true"></span>
               </button>
 
               <button
@@ -1168,7 +1168,7 @@
           <li class="folder-row" role="treeitem" tabindex="-1" aria-selected="false">
             <div class="folder-row__btn jin-navigation-row jin-navigation-row--tree" data-folder-path="">
               <span class="folder-row__chevron jin-navigation-row__tree-toggle" data-folder-toggle aria-hidden="true">
-                <i data-lucide="chevron-right"></i>
+                <span class="jin-chevron jin-chevron--disclosure" data-direction="right" aria-hidden="true"></span>
               </span>
               <i data-lucide="folder" class="folder-row__icon jin-navigation-row__icon" aria-hidden="true"></i>
               <span class="folder-row__name jin-navigation-row__label"></span>
@@ -3004,14 +3004,14 @@
               class="calendar-widget__year-prev"
               aria-label="Previous year"
             >
-              <i data-lucide="chevron-left" aria-hidden="true"></i><i data-lucide="chevron-left" aria-hidden="true"></i>
+              <span class="jin-chevron jin-chevron--navigation" data-direction="left" aria-hidden="true"></span><span class="jin-chevron jin-chevron--navigation" data-direction="left" aria-hidden="true"></span>
             </button>
             <button
               type="button"
               class="calendar-widget__month-prev"
               aria-label="Previous month"
             >
-              <i data-lucide="chevron-left" aria-hidden="true"></i>
+              <span class="jin-chevron jin-chevron--navigation" data-direction="left" aria-hidden="true"></span>
             </button>
             <span
               class="calendar-widget__month-label"
@@ -3023,14 +3023,14 @@
               class="calendar-widget__month-next"
               aria-label="Next month"
             >
-              <i data-lucide="chevron-right" aria-hidden="true"></i>
+              <span class="jin-chevron jin-chevron--navigation" data-direction="right" aria-hidden="true"></span>
             </button>
             <button
               type="button"
               class="calendar-widget__year-next"
               aria-label="Next year"
             >
-              <i data-lucide="chevron-right" aria-hidden="true"></i><i data-lucide="chevron-right" aria-hidden="true"></i>
+              <span class="jin-chevron jin-chevron--navigation" data-direction="right" aria-hidden="true"></span><span class="jin-chevron jin-chevron--navigation" data-direction="right" aria-hidden="true"></span>
             </button>
           </div>
 
@@ -3522,7 +3522,7 @@
               >
                 <i data-lucide="calendar-days" aria-hidden="true"></i>
                 <span id="capture-event-when-value" class="due-picker-trigger__label" data-capture-target="eventWhenLabel">Choose date and time</span>
-                <i data-lucide="chevron-right" aria-hidden="true"></i>
+                <span class="jin-chevron jin-chevron--navigation" data-direction="right" aria-hidden="true"></span>
               </button>
             </div>
 

@@ -40,6 +40,19 @@ describe('JinSelectField', () => {
     expect(trigger.getAttribute('aria-describedby')).toBe('choice-help');
   });
 
+  it('keeps a disabled native bridge disabled on the visible picker and exposes the shared folding caret', () => {
+    document.body.innerHTML = '<select aria-label="Calendar" disabled><option>Jin only</option></select>';
+    const select = document.querySelector('select')!;
+    JinSelectField.enhance(select);
+    const trigger = document.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    const chevron = document.querySelector('.jin-select-field__chevron')!;
+
+    expect(trigger.disabled).toBe(true);
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    expect(chevron.classList.contains('jin-chevron--picker')).toBe(true);
+    expect(chevron.getAttribute('data-direction')).toBe('down');
+  });
+
   it('supports arrow navigation, Enter selection, and Escape dismissal', () => {
     document.body.innerHTML = '<select aria-label="List"><option value="a">Alpha</option><option value="b">Beta</option></select>';
     const select = document.querySelector('select')!;
@@ -52,6 +65,25 @@ describe('JinSelectField', () => {
     trigger.click();
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps focus on the picker and consumes Escape before its containing dialog', () => {
+    document.body.innerHTML = '<dialog open><select aria-label="Calendar"><option>Jin only</option><option>Work</option></select></dialog>';
+    const dialog = document.querySelector('dialog')!;
+    const select = document.querySelector('select')!;
+    JinSelectField.enhance(select);
+    const trigger = document.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    const dialogKeydown = vi.fn();
+    dialog.addEventListener('keydown', dialogKeydown);
+
+    trigger.click();
+    expect(document.activeElement).toBe(trigger);
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    trigger.dispatchEvent(escape);
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(dialogKeydown).not.toHaveBeenCalled();
   });
 
   it('refreshes when async options are populated', async () => {

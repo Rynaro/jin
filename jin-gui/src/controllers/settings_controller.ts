@@ -2024,6 +2024,11 @@ export default class SettingsController extends Controller {
       details.className = 'database-health__store-details';
       const summary = document.createElement('summary');
       summary.textContent = 'Technical details';
+      const chevron = document.createElement('span');
+      chevron.className = 'jin-chevron jin-chevron--disclosure';
+      chevron.dataset.direction = 'right';
+      chevron.setAttribute('aria-hidden', 'true');
+      summary.append(chevron);
       details.append(summary);
       const statistics = document.createElement('dl');
       statistics.className = 'database-health__statistics';
@@ -2132,6 +2137,7 @@ export default class SettingsController extends Controller {
       checkboxLabel: needsSyncAcknowledgement ? 'External file sync is paused or isn’t used for this folder.' : undefined,
       confirmLabel: 'Repair and recheck',
       variant: 'danger',
+      icon: 'alert-triangle',
       onConfirm: async (acknowledged) => {
         if (needsSyncAcknowledgement && !acknowledged) throw new Error('Confirm that external file sync is paused or not used before repairing.');
         let result;
@@ -2165,6 +2171,7 @@ export default class SettingsController extends Controller {
       checkboxLabel: needsSyncAcknowledgement ? 'External file sync is paused or isn’t used for this folder.' : undefined,
       confirmLabel: 'Rebuild and recheck',
       variant: 'danger',
+      icon: 'alert-triangle',
       onConfirm: async (acknowledged) => {
         if (needsSyncAcknowledgement && !acknowledged) throw new Error('Confirm that external file sync is paused or not used before rebuilding.');
         let result;

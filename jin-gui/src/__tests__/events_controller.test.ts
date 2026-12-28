@@ -1255,6 +1255,31 @@ describe('Event detail capability controller gates (AC-022–AC-028)', () => {
     }));
   });
 
+  it('uses the destructive confirmation treatment before removing an existing Google Meet', async () => {
+    const googleRoute = {
+      provider: 'google', account_id: 'account', account_alias: 'Personal',
+      calendar_id: 'calendar', calendar_name: 'Personal calendar', access_role: 'owner',
+      allowed_conference_solution_types: ['hangoutsMeet'], writable: true, state: 'synced' as const,
+    };
+    await start(makeDetail({ sync_context: googleRoute, conference_data: {
+      conferenceId: 'meet-123', conferenceSolution: { name: 'Google Meet' }, entryPoints: [],
+    } }, {
+      collaboration: {
+        invitation: null, has_notifiable_guests: true, can_edit_schedule: true,
+        can_append_attendees: true, can_remove_attendees: true,
+        can_change_attendee_roles: true, can_cancel_meeting: true,
+        can_add_conference: false, can_remove_conference: true,
+        allowed_conference_solution_types: ['hangoutsMeet'], disabled_reasons: {},
+      },
+    }));
+    [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent === 'Remove Google Meet')?.click();
+
+    const confirmation = document.querySelector<HTMLDialogElement>('#jin-modal-root .action-dialog')!;
+    expect(confirmation.querySelector<HTMLButtonElement>('.btn-danger')?.textContent).toBe('Remove Google Meet');
+    expect(confirmation.querySelector('.btn-primary')).toBeNull();
+  });
+
   it('keeps the established remove-and-return flow for a solo published time block', async () => {
     const googleRoute = {
       provider: 'google', account_id: 'account', account_alias: 'Personal',

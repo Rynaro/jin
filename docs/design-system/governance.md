@@ -38,6 +38,15 @@ remove the old selector and its tests in the same reviewed change. Do not leave
 two competing primitive authorities or a final override that hides the earlier
 rule.
 
+## Notes Content versions
+
+Changes to authored Markdown presentation use the Notes Content contract. A
+breaking hierarchy, rendering, or syntax-support change increments its version,
+records a compatibility review, updates the public and exhaustive renderer
+specimens, pins the applicable token signature, and receives mode-parity
+evidence for edit, read, and history. Do not version individual stored notes
+for a presentation-only change.
+
 ## Review questions
 
 - Does this make a real state easier to see, understand, or act on?

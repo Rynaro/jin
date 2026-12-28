@@ -34,6 +34,25 @@ set. Use a segmented control for a small immediate in-place view choice. Use a
 range for continuous adjustment with a visible value. Each choice must preserve
 native keyboard behavior and a non-color state cue.
 
+## Directional indicators
+
+Chevron direction is a promise about the result. A compact 14px down caret
+belongs in the trailing area of a native select, a custom picker, or a labelled
+scope such as **Folders**. A 16–18px left or right chevron moves through space:
+previous and next controls, or a whole row that opens a child destination.
+
+For a true disclosure, the indicator points right while collapsed and down only
+when its labelled panel is actually open. A custom choice points down while
+closed and folds up while open. Focus and hover never rotate either one. Use an
+ellipsis for a generic **More** menu; switches use their track and thumb, and
+checkboxes and radios use their check or dot. Date and time fields use calendar
+and clock affordances, never a generic caret.
+
+Every directional control has a 44px target where practical, a visible focus
+ring, and a stable accessible name. A custom picker exposes its expanded state,
+supports arrow navigation, Enter selection, Escape close, and returns focus to
+its trigger. Prefer a native select whenever custom presentation is not needed.
+
 ## Collections and status
 
 Lists are Jin's default collection surface. Rows prioritize identity, then the
@@ -55,6 +74,28 @@ full route. A dialog contains a decision, confirmation, creation step, or
 preview that needs to hold focus. It has an accessible title, constrained visual
 viewport, and clear exit.
 
+### Confirmations and dialogs
+
+Use a confirmation only when an action is destructive, hard to reverse, or
+needs a final decision. The title names the action and object. Its supporting
+sentence names the consequence or recovery path. Use action-specific labels
+such as **Archive note**, **Keep note**, or **Discard changes**. Avoid generic
+confirmation labels.
+
+Jin confirmations use the shared `ConfirmDialog` anatomy. They have a bounded
+warm surface, an optional quiet action glyph aligned with the title, one short
+message, and a calm footer. The secondary action comes first and receives
+initial focus. Escape and Cancel restore focus to the initiating control. A
+caller can disable backdrop dismissal when its decision must stay explicit.
+Destructive variants use the semantic danger role only for the action that
+causes loss.
+
+Archive is recoverable and uses the standard action role with clear recovery
+copy. A destructive confirmation names what cannot be recovered. This follows
+[WAI-ARIA’s modal dialog guidance](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/),
+[Fluent’s dialog guidance](https://fluent2.microsoft.design/components/web/react/core/dialog/usage),
+and [Carbon’s modal guidance](https://carbondesignsystem.com/components/modal/usage/).
+
 ## Navigation and composition
 
 Use a navigation row for a stable destination. It is a link, has an accessible
@@ -62,6 +103,18 @@ current state, and becomes a rail, drawer, or bottom item as the shell changes.
 A list-detail workspace keeps one collection and its current detail connected
 only while both panes are readable. On compact space, detail replaces the list
 and supplies a Back action that restores focus.
+
+### Context scopes and menu rows
+
+A compact scope control names the collection that can open beside the current
+work. It uses the same 15px system type as the rows it reveals, at medium
+weight and neutral label ink. It is context, so it does not borrow the weight
+or color of a primary action. The rows carry the destination state instead.
+
+Menu, navigation, and continuous-list rows use 15px system type with a 20px
+line height. Default rows use weight 400. The selected or current row uses
+weight 600 with the selected wash. On touch and compact screens, scope controls
+and category rows retain a 44px target.
 
 ## Component catalogue
 

@@ -606,6 +606,11 @@ function buildPeopleSection(event: EventDto, locale: EventLocaleKey): HTMLElemen
   summary.className = 'event-preview__section-title';
   const count = attendees.length > 0 ? ` · ${attendees.length}${event.attendees_omitted ? '+' : ''}` : '';
   summary.textContent = `${eventMessage('attendees', locale)}${count}`;
+  const chevron = document.createElement('span');
+  chevron.className = 'jin-chevron jin-chevron--disclosure';
+  chevron.dataset.direction = 'right';
+  chevron.setAttribute('aria-hidden', 'true');
+  summary.append(chevron);
   details.appendChild(summary);
   const body = document.createElement('div');
   body.className = 'event-preview__guests-body';

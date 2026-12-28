@@ -75,6 +75,7 @@ export function setWeekdayLabels(elements: HTMLElement[], locale?: string): void
   elements.forEach((element, index) => {
     const date = new Date(2026, 0, 4 + index);
     element.textContent = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date);
+    element.dataset.narrowLabel = new Intl.DateTimeFormat(locale, { weekday: 'narrow' }).format(date);
     element.setAttribute('title', new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(date));
   });
 }

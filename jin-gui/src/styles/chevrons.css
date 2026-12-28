@@ -1,0 +1,121 @@
+/**
+ * chevrons.css — a small, semantic directional language for Jin.
+ *
+ * A chevron is never a text glyph or a standalone control. The surrounding
+ * button, summary, or row owns the hit target and semantic state; this
+ * decorative primitive only reflects that state.
+ */
+
+.jin-chevron {
+  --jin-chevron-size: 0.875rem;
+  --jin-chevron-stroke: 1.75px;
+  --jin-chevron-angle: 0deg;
+  --jin-chevron-optical-offset: 2px;
+  --jin-chevron-before-angle: 35deg;
+  --jin-chevron-after-angle: -35deg;
+  position: relative;
+  display: inline-block;
+  inline-size: var(--jin-chevron-size);
+  block-size: var(--jin-chevron-size);
+  flex: 0 0 var(--jin-chevron-size);
+  color: var(--label-secondary);
+  pointer-events: none;
+  transform: rotate(var(--jin-chevron-angle));
+  transition: color var(--duration-fast) var(--ease-standard),
+              transform var(--duration-chevron) var(--ease-standard);
+}
+
+.jin-chevron::before,
+.jin-chevron::after {
+  position: absolute;
+  inset-block-start: calc(50% - (var(--jin-chevron-stroke) / 2) + var(--jin-chevron-optical-offset));
+  /* The rounded inner tips overlap by one pixel, preventing a visible split. */
+  inline-size: calc(50% + 0.5px);
+  block-size: var(--jin-chevron-stroke);
+  border-radius: var(--jin-chevron-stroke);
+  background: currentColor;
+  content: '';
+}
+
+.jin-chevron::before {
+  inset-inline-start: 0;
+  transform: rotate(var(--jin-chevron-before-angle));
+  transform-origin: 100% 50%;
+  transition: transform var(--duration-chevron) var(--ease-standard);
+}
+
+.jin-chevron::after {
+  inset-inline-end: 0;
+  transform: rotate(var(--jin-chevron-after-angle));
+  transform-origin: 0 50%;
+  transition: transform var(--duration-chevron) var(--ease-standard);
+}
+
+.jin-chevron[data-direction='right'] { --jin-chevron-angle: -90deg; }
+.jin-chevron[data-direction='up'] { --jin-chevron-angle: 180deg; --jin-chevron-optical-offset: -2px; }
+.jin-chevron[data-direction='left'] { --jin-chevron-angle: 90deg; }
+.jin-chevron[data-direction='down'],
+.jin-chevron:not([data-direction]) { --jin-chevron-angle: 0deg; }
+
+.jin-chevron--navigation {
+  --jin-chevron-size: 1.125rem;
+  --jin-chevron-stroke: 2px;
+}
+
+/* A disclosure exposes a child region: right when closed, down when open.
+ * Both native details and authored aria-expanded triggers are supported. */
+.jin-chevron.jin-chevron--disclosure { --jin-chevron-angle: -90deg; }
+[aria-expanded='true'] > .jin-chevron.jin-chevron--disclosure,
+details[open] > summary .jin-chevron.jin-chevron--disclosure { --jin-chevron-angle: 0deg; }
+
+/* A picker announces a compact choice list: down when closed, up when open. */
+.jin-chevron--picker {
+  --jin-chevron-angle: 0deg;
+  --jin-chevron-optical-offset: 0px;
+}
+
+/* Pickers fold around their inset outer tips. The central tips travel together
+ * instead of jumping from one completed glyph to another. */
+.jin-chevron--picker::before,
+.jin-chevron--picker::after { inline-size: 57.14%; }
+.jin-chevron--picker::before {
+  inset-inline-start: 12.5%;
+  transform-origin: 0 50%;
+}
+.jin-chevron--picker::after {
+  inset-inline-end: 12.5%;
+  transform-origin: 100% 50%;
+}
+[aria-expanded='true'] > .jin-chevron.jin-chevron--picker,
+[data-open='true'] > .jin-chevron.jin-chevron--picker {
+  --jin-chevron-before-angle: -35deg;
+  --jin-chevron-after-angle: 35deg;
+  --jin-chevron-optical-offset: 0px;
+}
+
+:is(button, summary, [role='button'], [role='combobox']):is(:hover, :focus-visible, [aria-expanded='true']) .jin-chevron {
+  color: var(--accent-text);
+}
+
+:is(button, summary, [role='button'], [role='combobox']):disabled .jin-chevron,
+[aria-disabled='true'] .jin-chevron {
+  color: var(--label-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jin-chevron,
+  .jin-chevron::before,
+  .jin-chevron::after { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .jin-chevron { color: CanvasText; }
+  .jin-chevron::before,
+  .jin-chevron::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  :is(button, summary, [role='button'], [role='combobox']):disabled .jin-chevron { color: GrayText; }
+  :is(button, summary, [role='button'], [role='combobox']):disabled .jin-chevron::before,
+  :is(button, summary, [role='button'], [role='combobox']):disabled .jin-chevron::after { background: GrayText; }
+}

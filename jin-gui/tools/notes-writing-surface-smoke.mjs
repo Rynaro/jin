@@ -98,6 +98,183 @@ async function assertNoHorizontalOverflow(page, label) {
   if (metrics.panel && (metrics.panel.left < -1 || metrics.panel.right > metrics.documentClient + 1 || metrics.panel.top < -1 || metrics.panel.bottom > metrics.viewportHeight + 1)) throw new Error(`${label} placed More outside the viewport: ${JSON.stringify(metrics)}`);
 }
 
+async function verifyNotesContentParity(page) {
+  const body = page.locator('.notes-detail-pane .note-detail__body');
+  const editor = page.locator('.notes-detail-pane .cm-content[contenteditable="true"]');
+  const original = await body.evaluate((element) => element._cmHandle?.getDoc());
+  const specimen = '# Parity heading\n\n> A calm note should read the same everywhere.\n\n`inline code`\n\n#### Four\n\n##### Five\n\n###### Six\n\n```ts\nconst note = true;\n```';
+  await body.evaluate((element, source) => element._cmHandle?.setDoc(source), specimen);
+  await body.evaluate((element) => element._cmHandle?.flush());
+
+  const edit = await editor.evaluate(() => {
+    const heading = [...document.querySelectorAll('.cm-content .cm-line span')]
+      .find((element) => element.textContent?.includes('Parity heading'));
+    const quote = document.querySelector('.cm-content .cm-blockquote-line');
+    const inlineCode = document.querySelector('.cm-content .cm-inline-code');
+    if (!heading || !quote || !inlineCode) throw new Error('Notes parity fixture did not render in Edit mode');
+    const headingStyle = getComputedStyle(heading);
+    const quoteStyle = getComputedStyle(quote);
+    const codeStyle = getComputedStyle(inlineCode);
+    const lowerHeadings = ['Four', 'Five', 'Six'].map((label) => {
+      const element = [...document.querySelectorAll('.cm-content .cm-line span')]
+        .find((candidate) => candidate.textContent?.includes(label));
+      if (!element) throw new Error(`Missing ${label} in Edit parity fixture`);
+      const style = getComputedStyle(element);
+      return { size: style.fontSize, line: style.lineHeight };
+    });
+    return {
+      headingSize: headingStyle.fontSize,
+      headingLine: headingStyle.lineHeight,
+      quoteColor: quoteStyle.color,
+      codeSize: codeStyle.fontSize,
+      codeWash: codeStyle.backgroundColor,
+      lowerHeadings,
+    };
+  });
+
+  await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+  const read = await page.getByRole('region', { name: 'Reading view', exact: true }).evaluate((region) => {
+    const heading = region.querySelector('h1');
+    const quote = region.querySelector('blockquote');
+    const inlineCode = region.querySelector(':not(pre) > code');
+    const pre = region.querySelector('pre');
+    if (!heading || !quote || !inlineCode || !pre) throw new Error('Notes parity fixture did not render in Read mode');
+    const headingStyle = getComputedStyle(heading);
+    const quoteStyle = getComputedStyle(quote);
+    const lowerHeadings = ['h4', 'h5', 'h6'].map((selector) => {
+      const element = region.querySelector(selector);
+      if (!element) throw new Error(`Missing ${selector} in Read parity fixture`);
+      const style = getComputedStyle(element);
+      return { size: style.fontSize, line: style.lineHeight };
+    });
+    return {
+      headingSize: headingStyle.fontSize,
+      headingLine: headingStyle.lineHeight,
+      quoteColor: quoteStyle.color,
+      quoteRule: quoteStyle.borderInlineStartWidth,
+      codeSize: getComputedStyle(inlineCode).fontSize,
+      codeWash: getComputedStyle(inlineCode).backgroundColor,
+      lowerHeadings,
+      codeFocusable: pre.tabIndex >= 0,
+    };
+  });
+  if (edit.headingSize !== read.headingSize || edit.headingLine !== read.headingLine
+    || edit.quoteColor !== read.quoteColor || edit.codeSize !== read.codeSize || edit.codeWash !== read.codeWash
+    || JSON.stringify(edit.lowerHeadings) !== JSON.stringify(read.lowerHeadings)
+    || read.quoteRule === '0px' || !read.codeFocusable) {
+    throw new Error(`Notes Content v1 parity failed: ${JSON.stringify({ edit, read })}`);
+  }
+  await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+  await body.evaluate((element, source) => element._cmHandle?.setDoc(source), original);
+  await body.evaluate((element) => element._cmHandle?.flush());
+}
+
+async function verifyTableAlignmentParity(page) {
+  const body = page.locator('.notes-detail-pane .note-detail__body');
+  const original = await body.evaluate((element) => element._cmHandle?.getDoc());
+  const specimen = 'Table preview:\n\n| Item | Amount |\n| :--- | ---: |\n| Tea | 42 |';
+  await body.evaluate((element, source) => {
+    element._cmHandle?.setDoc(source);
+    element._cmHandle?.getView().dispatch({ selection: { anchor: 0 } });
+  }, specimen);
+  await body.evaluate((element) => element._cmHandle?.flush());
+  const editCell = page.locator('.cm-table-widget td[align="right"]').first();
+  await editCell.waitFor({ state: 'visible' });
+  if (await editCell.evaluate((cell) => getComputedStyle(cell).textAlign) !== 'right') {
+    throw new Error('Edit table preview did not preserve right-aligned GFM column');
+  }
+  await page.getByRole('button', { name: 'Switch to reading mode', exact: true }).click();
+  const readCell = page.getByRole('region', { name: 'Reading view', exact: true }).locator('td[align="right"]').first();
+  await readCell.waitFor({ state: 'visible' });
+  if (await readCell.evaluate((cell) => getComputedStyle(cell).textAlign) !== 'right') {
+    throw new Error('Read table did not preserve right-aligned GFM column');
+  }
+  await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
+  await body.evaluate((element, source) => element._cmHandle?.setDoc(source), original);
+  await body.evaluate((element) => element._cmHandle?.flush());
+}
+
+async function verifyNotesContentDetails(page) {
+  const body = page.locator('.notes-detail-pane .note-detail__body');
+  const original = await body.evaluate((element) => element._cmHandle?.getDoc());
+  // The list and Markdown table below account for 24 lexical source tokens,
+  // leaving this base at 133 so the real footer reports the regression value:
+  // exactly 157 words.
+  const words = Array.from({ length: 133 }, () => 'word').join(' ');
+  const specimen = `${words}\n\n- Active item\n  - Nested item\n- Quiet item\n\n| Item | Amount |\n| :--- | ---: |\n| Tea | 42 |`;
+  await body.evaluate((element, source) => {
+    element._cmHandle?.setDoc(source);
+    element._cmHandle?.getView().dispatch({ selection: { anchor: source.indexOf('- Active item') } });
+  }, specimen);
+  await body.evaluate((element) => element._cmHandle?.flush());
+
+  const stats = await page.locator('.cm-footer__stats > summary').evaluate((summary) => {
+    const label = summary.querySelector('.cm-footer__stats-label');
+    const chevron = summary.querySelector('.jin-chevron');
+    const summaryStyle = getComputedStyle(summary);
+    const labelStyle = label ? getComputedStyle(label) : null;
+    const rect = summary.getBoundingClientRect();
+    const labelRange = document.createRange();
+    if (label) labelRange.selectNodeContents(label);
+    return {
+      text: label?.textContent?.trim(),
+      hasChevron: Boolean(chevron),
+      lineHeight: Number.parseFloat(summaryStyle.lineHeight),
+      height: rect.height,
+      whiteSpace: summaryStyle.whiteSpace,
+      labelWhiteSpace: labelStyle?.whiteSpace,
+      labelLines: label ? labelRange.getClientRects().length : 0,
+    };
+  });
+  if (stats.text !== '157 words' || !stats.hasChevron || stats.whiteSpace !== 'nowrap'
+    || stats.labelWhiteSpace !== 'nowrap' || stats.labelLines !== 1 || stats.height > stats.lineHeight + 8) {
+    throw new Error(`Document statistics did not stay compact: ${JSON.stringify(stats)}`);
+  }
+
+  await page.locator('.cm-bullet-glyph').first().waitFor({ state: 'visible' });
+  const list = await page.locator('.notes-detail-pane .cm-content[contenteditable="true"]').evaluate((content) => {
+    const activeMarker = content.querySelector('.cm-list-marker--active');
+    const activeLine = content.querySelector('.cm-list-line--active');
+    const glyph = content.querySelector('.cm-bullet-glyph');
+    if (!activeMarker || !activeLine || !glyph) return null;
+    const glyphStyle = getComputedStyle(glyph);
+    return {
+      rawSourceVisible: content.textContent?.includes('- Active item'),
+      markerColor: getComputedStyle(activeMarker).color,
+      lineCue: getComputedStyle(activeLine).backgroundImage,
+      glyphSize: Number.parseFloat(glyphStyle.fontSize),
+      glyphWeight: Number.parseFloat(glyphStyle.fontWeight),
+    };
+  });
+  if (!list || !list.rawSourceVisible || list.lineCue === 'none' || list.glyphSize <= 18 || list.glyphWeight < 700) {
+    throw new Error(`List source or marker treatment regressed: ${JSON.stringify(list)}`);
+  }
+
+  const table = await page.locator('.cm-table-widget').evaluate((widget) => {
+    const header = widget.querySelector('th');
+    const cell = widget.querySelector('td');
+    if (!header || !cell) return null;
+    const widgetStyle = getComputedStyle(widget);
+    const headerStyle = getComputedStyle(header);
+    const cellStyle = getComputedStyle(cell);
+    return {
+      radius: widgetStyle.borderRadius,
+      edge: widgetStyle.borderTopWidth,
+      headerWash: headerStyle.backgroundColor,
+      rowHairline: headerStyle.borderBottomWidth,
+      finalRowEdge: cellStyle.borderBottomWidth,
+      cellInset: cellStyle.paddingInlineStart,
+    };
+  });
+  if (!table || table.radius === '0px' || table.edge === '0px' || table.headerWash === 'rgba(0, 0, 0, 0)'
+    || table.rowHairline === '0px' || table.finalRowEdge !== '0px' || table.cellInset === '0px') {
+    throw new Error(`Jin table refinement did not render: ${JSON.stringify(table)}`);
+  }
+
+  await body.evaluate((element, source) => element._cmHandle?.setDoc(source), original);
+  await body.evaluate((element) => element._cmHandle?.flush());
+}
+
 async function verifyEditorWorkflow(page) {
   const editor = await openFixtureNote(page);
   const readDoc = () => page.locator('.notes-detail-pane .note-detail__body').evaluate((body) => {
@@ -106,6 +283,9 @@ async function verifyEditorWorkflow(page) {
     return handle.getDoc();
   });
   const original = await readDoc();
+  await verifyNotesContentParity(page);
+  await verifyTableAlignmentParity(page);
+  await verifyNotesContentDetails(page);
   const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
   await editor.click();
   await page.keyboard.press(`${modifier}+A`);

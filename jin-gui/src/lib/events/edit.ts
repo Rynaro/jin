@@ -398,7 +398,7 @@ export function renderEventEditor(target: HTMLElement, detail: EventDetailDto, d
   quickRow.append(relative, use); when.appendChild(quickRow);
   const preview = document.createElement('p'); preview.id = 'event-edit-when-preview'; preview.className = 'event-when__preview'; preview.setAttribute('aria-live', 'polite');
   if (draft.relative_result) { preview.textContent = formatNaturalDateResult(draft.relative_result, locale); preview.dataset.state = 'valid'; }
-  else if (draft.relative_error) { preview.textContent = naturalDateErrorMessage(draft.relative_error, locale); preview.dataset.state = 'error'; }
+  else if (draft.relative_error) { preview.textContent = naturalDateErrorMessage(draft.relative_error, locale); preview.dataset.state = 'error'; relative.setAttribute('aria-invalid', 'true'); }
   else preview.textContent = eventMessage('relativeHint', locale);
   when.appendChild(preview);
   const calendar = document.createElement('div'); calendar.className = 'event-when__calendar event-edit__calendar'; calendar.dataset.controller = 'calendar';
@@ -444,8 +444,8 @@ export function renderEventEditor(target: HTMLElement, detail: EventDetailDto, d
   const previewInput = (): void => {
     draft.relative_input = relative.value;
     const result = parseNaturalDateTime({ input: relative.value, today: options.today, locale });
-    if (result.ok) { draft.relative_result = result; draft.relative_error = null; preview.textContent = formatNaturalDateResult(result, locale); preview.dataset.state = 'valid'; }
-    else { draft.relative_result = null; draft.relative_error = result.code; preview.textContent = naturalDateErrorMessage(result.code, locale); preview.dataset.state = 'error'; }
+    if (result.ok) { draft.relative_result = result; draft.relative_error = null; preview.textContent = formatNaturalDateResult(result, locale); preview.dataset.state = 'valid'; relative.removeAttribute('aria-invalid'); }
+    else { draft.relative_result = null; draft.relative_error = result.code; preview.textContent = naturalDateErrorMessage(result.code, locale); preview.dataset.state = 'error'; relative.setAttribute('aria-invalid', 'true'); }
   };
   relative.addEventListener('input', previewInput);
   const applyRelative = (event?: Event): void => { event?.preventDefault(); previewInput(); if (!draft.relative_result) return;

@@ -523,6 +523,11 @@ export function renderTimeGrid(options: TimeGridRenderOptions): RenderedTimeGrid
     disclosure.className = 'calendar-timegrid__agenda-disclosure';
     const summary = document.createElement('summary');
     summary.textContent = agendaLabel;
+    const chevron = document.createElement('span');
+    chevron.className = 'jin-chevron jin-chevron--disclosure';
+    chevron.dataset.direction = 'right';
+    chevron.setAttribute('aria-hidden', 'true');
+    summary.append(chevron);
     disclosure.append(summary, agenda);
     layout.appendChild(disclosure);
   }

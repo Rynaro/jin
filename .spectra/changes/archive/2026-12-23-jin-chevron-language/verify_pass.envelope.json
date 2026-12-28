@@ -1,0 +1,21 @@
+{
+  "envelope_version": "1.0",
+  "from": {
+    "eidolon": "locke"
+  },
+  "to": {
+    "eidolon": "vivi"
+  },
+  "performative": "INFORM",
+  "objective": "Verify application controls, accessibility, and guide examples.",
+  "context_delta": {
+    "evidence": [
+      "Independent Locke review accepted AC-CHV-001 through AC-CHV-004 after the final token reference correction.",
+      "All 2616 tests across 96 Jin GUI suites passed. CSS lint, TypeScript, production responsive workflow, Notes, dates and design-system smoke checks passed.",
+      "Chromium and WebKit desktop, tablet and phone checks verified real fold, focus return, 44px task picker and event fields, theme contrast, and reduced motion. Chromium verified forced colors.",
+      "Offline export verified for keyboard selection, single native marker, disclosure and document scrolling at 390 and 1280px with 160% text.",
+      "Tauri macOS application build exited 0 and passed codesign verification. Bundle opened successfully."
+    ],
+    "verdict": "ACCEPT"
+  }
+}

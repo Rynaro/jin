@@ -184,7 +184,11 @@ function commonActions(item: NotificationItemDto, options: NotificationActionSet
   const trigger = node('summary', 'notification-action notification-action--quiet notification-snooze-menu__trigger tap-target');
   trigger.setAttribute('aria-haspopup', 'menu');
   trigger.setAttribute('aria-expanded', 'false');
-  trigger.append(icon('clock'), node('span', 'notification-action__label', labels.snooze), icon('chevron-down'));
+  const chevron = node('span');
+  chevron.className = 'jin-chevron jin-chevron--disclosure';
+  chevron.dataset.direction = 'down';
+  chevron.setAttribute('aria-hidden', 'true');
+  trigger.append(icon('clock'), node('span', 'notification-action__label', labels.snooze), chevron);
   if (locked || !active || !item.capabilities.can_defer) trigger.setAttribute('aria-disabled', 'true');
   snooze.append(trigger);
   const menu = node('div', 'notification-snooze-menu__items');

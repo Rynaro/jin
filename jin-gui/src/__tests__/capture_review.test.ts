@@ -74,20 +74,24 @@ describe('capture review renderer', () => {
     expect(target.querySelector('input[type="date"]')).toBeNull();
   });
 
-  it('uses one chevron shape that rotates with the expanded state', () => {
+  it('uses one semantic chevron whose expanded state drives the shared disclosure treatment', () => {
     const target = document.createElement('ul');
     renderCaptureReview(target, [note], [], null, null, {
       toggle: vi.fn(), open: vi.fn(), process: vi.fn(), task: vi.fn(), loadEvents: vi.fn(), selectEvent: vi.fn(), attach: vi.fn(), pickCheckback: vi.fn(),
     });
     const collapsed = target.querySelector<HTMLButtonElement>('.capture-review__title')!;
-    expect(collapsed.querySelector('i[data-lucide="chevron-down"]')).not.toBeNull();
+    const collapsedChevron = collapsed.querySelector<HTMLElement>('.capture-review__chevron.jin-chevron--disclosure');
+    expect(collapsedChevron?.tagName).toBe('SPAN');
+    expect(collapsedChevron?.dataset.direction).toBe('down');
     expect(collapsed.getAttribute('aria-expanded')).toBe('false');
 
     renderCaptureReview(target, [note], [], 'n1', null, {
       toggle: vi.fn(), open: vi.fn(), process: vi.fn(), task: vi.fn(), loadEvents: vi.fn(), selectEvent: vi.fn(), attach: vi.fn(), pickCheckback: vi.fn(),
     });
     const expanded = target.querySelector<HTMLButtonElement>('.capture-review__title')!;
-    expect(expanded.querySelector('i[data-lucide="chevron-down"]')).not.toBeNull();
+    const expandedChevron = expanded.querySelector<HTMLElement>('.capture-review__chevron.jin-chevron--disclosure');
+    expect(expandedChevron?.tagName).toBe('SPAN');
+    expect(expandedChevron?.dataset.direction).toBe('down');
     expect(expanded.getAttribute('aria-expanded')).toBe('true');
   });
 

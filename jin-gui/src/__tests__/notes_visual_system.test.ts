@@ -14,6 +14,7 @@ describe('Continuous Ink Workspace', () => {
   const today = read('../styles/today.css');
   const forms = read('../styles/forms.css');
   const browse = read('../styles/browse.css');
+  const notesContent = read('../styles/notes-content.css');
   const calendar = read('../styles/calendar.css');
   const indexCss = read('../styles/index.css');
   const markup = read('../../index.html');
@@ -71,8 +72,8 @@ describe('Continuous Ink Workspace', () => {
     expect(today).toMatch(/\.today-masthead__date \{[\s\S]*?font: [^;]*var\(--font-text\);/);
     expect(settings).toMatch(/\.settings-view__heading \{[\s\S]*?font-family: var\(--font-text\);/);
     expect(forms).toMatch(/\.action-dialog__title \{[\s\S]*?font-family: var\(--font-text\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.browse-detail__title--input\.jin-title-field \{[\s\S]*?font-family: var\(--notes-prose-font\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.cm-content \{[\s\S]*?font-size: var\(--notes-prose-size\);/);
+    expect(notesContent).toMatch(/\.notes-detail-pane \.browse-detail__title--input\.jin-notes-document-title \{[\s\S]*?font-family: var\(--notes-prose-font\);/);
+    expect(notesContent).toMatch(/\.jin-notes-content \{[\s\S]*?font-size: var\(--notes-prose-size\);/);
   });
 
   it('keeps artistic marks pointer inert and exposes high-contrast fallbacks', () => {
@@ -118,7 +119,7 @@ describe('Continuous Ink Workspace', () => {
     expect(navigation).toMatch(/\.jin-navigation-rail \{[\s\S]*?inline-size: var\(--navigation-rail-width\);/);
     expect(navigation).toMatch(/\.jin-navigation-rail \{[\s\S]*?border: 0;[\s\S]*?border-inline-end: 0\.5px solid var\(--separator\);/);
     expect(navigation).toMatch(/\.jin-navigation-list\.jin-navigation-list--inset,[\s\S]*?\.jin-navigation-row\.jin-navigation-row--inset \{[\s\S]*?inline-size: calc\(100% - var\(--space-2\)\);[\s\S]*?margin-inline: var\(--space-1\);/);
-    expect(navigation).toMatch(/\.jin-navigation-row \{[\s\S]*?gap: var\(--space-1\);[\s\S]*?min-block-size: var\(--rail-row-height\);[\s\S]*?padding: var\(--space-half\) var\(--space-1\);[\s\S]*?border-radius: var\(--radius-sm\);[\s\S]*?font-size: var\(--text-subheadline-size\);[\s\S]*?line-height: var\(--text-footnote-line\);/);
+    expect(navigation).toMatch(/\.jin-navigation-row \{[\s\S]*?gap: var\(--space-1\);[\s\S]*?min-block-size: var\(--rail-row-height\);[\s\S]*?padding: var\(--space-half\) var\(--space-1\);[\s\S]*?border-radius: var\(--radius-sm\);[\s\S]*?font-size: var\(--text-subheadline-size\);[\s\S]*?line-height: var\(--text-subheadline-line\);/);
     expect(navigation).toMatch(/\.jin-navigation-row__label \{[\s\S]*?text-overflow: ellipsis;[\s\S]*?white-space: nowrap;/);
     expect(navigation).toMatch(/\.jin-navigation-row--tree \{[\s\S]*?var\(--tree-depth, 0\)/);
     expect(navigation).toMatch(/\.jin-navigation-row--actions > \.jin-navigation-row__actions \{[\s\S]*?opacity: 0;[\s\S]*?pointer-events: none;/);
@@ -175,7 +176,7 @@ describe('Continuous Ink Workspace', () => {
     expect(browse).toContain('min-block-size: 132px;');
     expect(browse).toContain('max-block-size: none;');
     expect(browse).toContain('width: var(--notes-writing-column)');
-    expect(browse).toContain('font-size: var(--notes-detail-title-size) !important');
+    expect(notesContent).toContain('font-size: var(--notes-content-title-size)');
     expect(browse).toContain('visibility: hidden');
     expect(browse).toContain('opacity: 0');
   });
@@ -237,7 +238,21 @@ describe('Continuous Ink Workspace', () => {
     expect(components).toMatch(/\.jin-check::before \{[\s\S]*?width: var\(--check-visual-size\);[\s\S]*?height: var\(--check-visual-size\);/);
     expect(components).toMatch(/\.jin-switch__track \{[\s\S]*?width: var\(--switch-track-width\);[\s\S]*?height: var\(--switch-track-height\);/);
     expect(components).toMatch(/\.jin-switch__track::after \{[\s\S]*?width: var\(--switch-thumb-size\);[\s\S]*?height: var\(--switch-thumb-size\);/);
+    expect(components).toMatch(/\.jin-switch__track::after \{[\s\S]*?inset-block-start: 50%;[\s\S]*?transform: translateY\(-50%\);/);
+    expect(components).toMatch(/\.jin-switch__track::after \{[\s\S]*?inset-inline-start: calc\(50% - 14px\);/);
+    expect(components).toMatch(/\.jin-switch > input:checked \+ \.jin-switch__track::after \{[\s\S]*?transform: translate\(12px, -50%\);/);
+    expect(settings).toMatch(/\.settings-view \.jin-switch__track::after \{[\s\S]*?inset-inline-start: calc\(50% - 17px\);/);
+    expect(settings).toMatch(/\.settings-view \.jin-switch > input:checked \+ \.jin-switch__track::after \{[\s\S]*?inset-inline-start: calc\(50% - 1px\);[\s\S]*?transform: translateY\(-50%\);/);
     expect(markup).not.toMatch(/<(?:input|select|textarea)[^>]*class="[^"]*tap-target/);
+  });
+
+  it('keeps natural-date feedback stable, associated, and readable in every locale', () => {
+    expect(calendar).toMatch(/\.calendar-dialog \{[\s\S]*?inline-size: min\(92vw, 400px\);[\s\S]*?min-inline-size: min\(92vw, 400px\);/);
+    expect(calendar).toMatch(/\.event-when__preview\[data-state="error"\] \{[\s\S]*?display: flex;[\s\S]*?border: 0\.5px solid[\s\S]*?background:/);
+    expect(calendar).toContain('.event-when__preview[data-state="error"]::before');
+    expect(calendar).toContain(".calendar-dialog .calendar-widget__header");
+    expect(calendar).toContain("content: attr(data-narrow-label);");
+    expect(markup).toMatch(/id="jin-due-natural"[\s\S]*?aria-describedby="jin-due-natural-preview jin-due-summary"/);
   });
 
   it('uses accessible action fills and lets native switches own their hit area', () => {
@@ -428,8 +443,8 @@ describe('Continuous Ink Workspace', () => {
     ]) expect(tokens).toContain(token);
 
     expect(browse).toMatch(/\.notes-detail-pane,\n\.notes-detail-pane \.note-detail__body,[\s\S]*?background: var\(--notes-writing-paper\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.cm-content \{[\s\S]*?font-size: var\(--notes-prose-size\);[\s\S]*?line-height: var\(--notes-prose-line\);/);
-    expect(browse).toMatch(/\.notes-detail-pane \.cm-reading-wrapper \{[\s\S]*?font-size: var\(--notes-prose-size\);[\s\S]*?line-height: var\(--notes-prose-line\);/);
+    expect(notesContent).toMatch(/\.jin-notes-content \{[\s\S]*?font-size: var\(--notes-prose-size\);[\s\S]*?line-height: var\(--notes-prose-line\);/);
+    expect(notesContent).toContain('.notes-detail-pane .cm-scroll-region');
     expect(browse).toMatch(/\.notes-detail-pane \.browse-detail__title--input\.jin-title-field:focus-visible \{[\s\S]*?border-bottom-color: var\(--notes-focus-tint\);/);
     expect(browse).toContain('.cm-toolbar__group');
     expect(browse).toContain('.cm-toolbar__more-panel');

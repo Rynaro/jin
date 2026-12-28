@@ -172,6 +172,7 @@ describe('ConfirmDialog dynamic icon hydration', () => {
       message: 'The task will not be completed or deleted.',
       confirmLabel: 'Remove',
       variant: 'danger',
+      closeLabel: 'Dismiss removal confirmation',
     });
     first.open();
     const firstDialog = document.querySelectorAll<HTMLDialogElement>('dialog.action-dialog')[0];
@@ -181,16 +182,14 @@ describe('ConfirmDialog dynamic icon hydration', () => {
     const second = new ConfirmDialog({ title: 'Delete event?', variant: 'danger' });
     second.open();
     const secondDialog = document.querySelectorAll<HTMLDialogElement>('dialog.action-dialog')[1];
-    const secondClose = secondDialog.querySelector<HTMLButtonElement>('.modal-close-btn')!;
+    const secondCancel = secondDialog.querySelector<HTMLButtonElement>('.btn-secondary')!;
 
-    expect(secondClose.getAttribute('aria-label')).toBe('Close');
-    expect(secondClose.querySelector('svg.lucide-x')).not.toBeNull();
-    expect(secondClose.querySelector('i[data-lucide]')).toBeNull();
+    expect(secondDialog.querySelector('.modal-close-btn')).toBeNull();
     expect(nav.querySelector('svg.lucide-calendar')).toBe(navigationSvg);
     expect(firstClose.querySelector('svg.lucide-x')).toBe(firstCloseSvg);
     expect(navigationSvg.isConnected).toBe(true);
     expect(firstCloseSvg.isConnected).toBe(true);
-    expect(document.activeElement).toBe(secondClose);
+    expect(document.activeElement).toBe(secondCancel);
 
     const cancel = new Event('cancel', { cancelable: true });
     secondDialog.dispatchEvent(cancel);
@@ -203,6 +202,70 @@ describe('ConfirmDialog dynamic icon hydration', () => {
 
     second.destroy();
     first.destroy();
+  });
+});
+
+describe('ConfirmDialog confirmation semantics', () => {
+  it('labels its title and message, starts at Cancel, and renders an optional context glyph', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Archive note';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const dialog = new ConfirmDialog({
+      title: 'Archive this note?',
+      message: 'You can find it again in Archive.',
+      cancelLabel: 'Keep note',
+      confirmLabel: 'Archive note',
+      icon: 'archive',
+    });
+    dialog.open();
+
+    const root = getDialog();
+    const title = root.querySelector<HTMLElement>('.action-dialog__title')!;
+    const message = root.querySelector<HTMLElement>('.action-dialog__message')!;
+    const cancel = root.querySelector<HTMLButtonElement>('.btn-secondary')!;
+    expect(root.classList).toContain('confirm-dialog');
+    expect(root.getAttribute('aria-labelledby')).toBe(title.id);
+    expect(root.getAttribute('aria-label')).toBe('Archive this note?');
+    expect(root.getAttribute('aria-describedby')).toBe(message.id);
+    expect(root.querySelector('.confirm-dialog__icon svg.lucide-archive')).not.toBeNull();
+    expect(document.activeElement).toBe(cancel);
+
+    dialog.updateMessage('This is still recoverable in Archive.');
+    expect(root.getAttribute('aria-describedby')).toBe(message.id);
+    expect(message.textContent).toBe('This is still recoverable in Archive.');
+
+    root.dispatchEvent(new MouseEvent('click', { bubbles: false }));
+    expect(root.open).toBe(false);
+    dialog.open();
+    const first = root.querySelector<HTMLButtonElement>('.btn-secondary')!;
+    const last = root.querySelector<HTMLButtonElement>('.btn-primary')!;
+    last.focus();
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(last);
+    dialog.close();
+    expect(document.activeElement).toBe(trigger);
+    dialog.destroy();
+  });
+
+  it('uses the danger icon well only for an explicit destructive variant', () => {
+    const dialog = new ConfirmDialog({
+      title: 'Discard changes?',
+      message: 'Your unsaved edits will be lost.',
+      confirmLabel: 'Discard changes',
+      variant: 'danger',
+      icon: 'alert-triangle',
+    });
+    dialog.open();
+    const root = getDialog();
+    expect(root.classList).toContain('confirm-dialog--danger');
+    expect(root.querySelector('.confirm-dialog__icon svg.lucide-alert-triangle')).not.toBeNull();
+    expect(root.querySelector('.btn-danger')?.textContent).toBe('Discard changes');
+    dialog.destroy();
   });
 });
 

@@ -3,8 +3,7 @@
  *
  * Implements the §5.2 architecture from the SPECTRA todo-defect-fixes spec.
  * Wraps an existing <select> in a .jin-select shell and adds a CSS-drawn
- * .jin-select__chevron affordance (border-trick chevron — no icon registry
- * surface required; chevron-down is registered but kept for richer contexts).
+ * .jin-select__chevron affordance (the shared 14px input chevron).
  *
  * The native <select> is the source of truth throughout:
  *   - Option values are untouched (list filter stays l.id — S6 territory).
@@ -60,13 +59,15 @@ export class JinSelect {
     // Move the select inside the shell (its data-action / data-*-target survive).
     this._shell.appendChild(selectEl);
 
-    // CSS-drawn down-chevron affordance.
-    // A <span> with border-right + border-bottom, rotated 45deg, yields a "V"
-    // pointing downward. Styled in forms.css — no icon registry required.
-    const chevron = document.createElement('span');
-    chevron.className = 'jin-select__chevron';
-    chevron.setAttribute('aria-hidden', 'true');
-    this._shell.appendChild(chevron);
+    // Multiple selects use the platform's listbox treatment: do not suppress
+    // its native affordance or add a misleading single-value caret.
+    if (!selectEl.multiple) {
+      const chevron = document.createElement('span');
+      chevron.className = 'jin-select__chevron jin-chevron jin-chevron--input';
+      chevron.dataset.direction = 'down';
+      chevron.setAttribute('aria-hidden', 'true');
+      this._shell.appendChild(chevron);
+    }
     // Hiding a native select must hide its affordance and layout slot too.
     this._shell.hidden = selectEl.hidden;
     new MutationObserver(() => { this._shell.hidden = selectEl.hidden; })
@@ -141,9 +142,10 @@ export class JinSelect {
     const selects: HTMLSelectElement[] = [];
     if (root instanceof HTMLSelectElement) selects.push(root);
     selects.push(...Array.from(root.querySelectorAll<HTMLSelectElement>('select')));
-    return selects.filter(select => !select.classList.contains('jin-select-field__native'))
+    return selects.filter(select => !select.multiple && !select.classList.contains('jin-select-field__native'))
       .map((select) => JinSelect.enhance(select));
   }
+
 }
 
 /**
@@ -195,7 +197,8 @@ export class JinSelectField {
     this.value = document.createElement('span');
     this.value.className = 'jin-select-field__value';
     const chevron = document.createElement('span');
-    chevron.className = 'jin-select-field__chevron';
+    chevron.className = 'jin-select-field__chevron jin-chevron jin-chevron--input jin-chevron--picker';
+    chevron.dataset.direction = 'down';
     chevron.setAttribute('aria-hidden', 'true');
     this.trigger.append(this.value, chevron);
 
@@ -286,6 +289,9 @@ export class JinSelectField {
     const required = this.select.required || this.select.getAttribute('aria-required') === 'true';
     if (required) this.trigger.setAttribute('aria-required', 'true');
     else this.trigger.removeAttribute('aria-required');
+    this.trigger.disabled = this.select.disabled;
+    this.trigger.setAttribute('aria-disabled', String(this.select.disabled));
+    if (this.select.disabled && this.isOpen()) this.close();
     this.setInvalid(this.trigger.getAttribute('aria-invalid') === 'true');
   }
 
@@ -298,6 +304,7 @@ export class JinSelectField {
   }
 
   private toggle(): void {
+    if (this.trigger.disabled) return;
     this.isOpen() ? this.close() : this.open();
   }
 
@@ -312,6 +319,9 @@ export class JinSelectField {
     this.root.dataset.open = 'true';
     this.listbox.classList.remove('hidden');
     this.trigger.setAttribute('aria-expanded', 'true');
+    // Keep the combobox as the active control even when a portaled listbox is
+    // inside a dialog. Escape must dismiss this popup, not the dialog shell.
+    this.trigger.focus({ preventScroll: true });
     this.activeIndex = Math.max(0, this.select.selectedIndex);
     this.positionPopup();
     this.updateActive();
@@ -370,6 +380,7 @@ export class JinSelectField {
       event.preventDefault();
       event.stopPropagation();
       this.close();
+      this.trigger.focus({ preventScroll: true });
       return;
     }
     if (event.key === 'Tab' && this.isOpen()) {
@@ -438,7 +449,9 @@ export class JinSelectField {
       : this.portalHost.getBoundingClientRect();
     const gap = 6;
     const edge = 8;
-    const desiredHeight = Math.min(220, this.options.length * 38 + 8);
+    // Option targets are 44px; measure the desired viewport height from the
+    // actual contract so a short list does not clip its last choice.
+    const desiredHeight = Math.min(220, this.options.length * 44 + 10);
     // A portaled popup is still a child of its dialog. Outside the dialog's
     // border box, the top layer hit-tests a click as a backdrop click.
     const minTop = this.portalHost === document.body ? edge : Math.max(edge, hostRect.top + edge);

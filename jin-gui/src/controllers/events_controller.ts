@@ -448,6 +448,8 @@ export default class EventsController extends Controller {
       message: detail.event.title,
       confirmLabel: action === 'remove' ? 'Remove Google Meet' : 'Update Google Meet',
       cancelLabel: eventMessage('cancel', locale),
+      variant: action === 'remove' ? 'danger' : 'default',
+      icon: action === 'remove' ? 'trash-2' : undefined,
       selectLabel: eventMessage('notifyGuests', locale),
       selectOptions: [
         { value: 'all', label: eventMessage('notifyAllGuests', locale) },

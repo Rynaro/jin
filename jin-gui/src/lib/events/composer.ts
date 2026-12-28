@@ -191,6 +191,11 @@ function makeSection(
 
   summary.appendChild(titleEl);
   summary.appendChild(hint);
+  const chevron = document.createElement('span');
+  chevron.className = 'jin-chevron jin-chevron--disclosure';
+  chevron.dataset.direction = 'right';
+  chevron.setAttribute('aria-hidden', 'true');
+  summary.appendChild(chevron);
   details.appendChild(summary);
 
   const body = document.createElement('div');

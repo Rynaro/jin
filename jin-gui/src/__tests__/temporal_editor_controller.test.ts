@@ -333,6 +333,22 @@ describe('TemporalEditorController', () => {
     expect(dialog.querySelector<HTMLButtonElement>('[data-temporal-editor-target="confirm"]')?.disabled).toBe(true);
   });
 
+  it('marks a natural-language parse error and clears that state after a valid correction', () => {
+    editor.open({ initialDue: null, onCommit: vi.fn() });
+    const natural = dialog.querySelector<HTMLInputElement>('[data-temporal-editor-target="natural"]')!;
+    natural.value = 'not a date';
+    natural.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(natural.getAttribute('aria-invalid')).toBe('true');
+    expect(dialog.querySelector('[data-temporal-editor-target="naturalPreview"]')?.dataset.state).toBe('error');
+
+    natural.value = 'tomorrow at 2pm';
+    natural.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(natural.hasAttribute('aria-invalid')).toBe(false);
+    expect(dialog.querySelector('[data-temporal-editor-target="naturalPreview"]')?.dataset.state).toBe('valid');
+  });
+
   it('restores unbounded task dates after a review session', () => {
     editor.open({ initialDue: null, presentation: 'review', requireDate: true, reviewToday: '2026-08-28', onCommit: vi.fn() });
     editor.cancelDraft();

@@ -98,6 +98,15 @@ describe('G-EDITOR-SMOKE — CM6 mounts in jsdom and renders text', () => {
     handle.destroy();
   });
 
+  it('renders the More trigger with a concrete Lucide ellipsis instead of an unresolved icon hook', () => {
+    const container = makeContainer();
+    const handle = mountEditor(container, { doc: '', onSave: async () => {} });
+    const trigger = container.querySelector('.cm-toolbar__more-trigger')!;
+    expect(trigger.querySelector('svg')).not.toBeNull();
+    expect(trigger.querySelector('[data-lucide="ellipsis"]')).toBeNull();
+    handle.destroy();
+  });
+
   it('getView() returns the EditorView instance (test seam)', () => {
     const container = makeContainer();
     const handle = mountEditor(container, { doc: 'x', onSave: async () => {} });
@@ -1183,6 +1192,17 @@ describe('G-TOOLBAR-STRUCTURE — toolbar and footer DOM structure is present', 
     expect(more.open).toBe(false);
     expect(more.querySelector('[aria-label="Heading 1"]')).not.toBeNull();
     expect(more.querySelector('[aria-label="Add image or attachment"]')).not.toBeNull();
+    for (const label of [
+      'Heading 1', 'Heading 2', 'Heading 3', 'Insert table',
+      'Strikethrough', 'Inline code', 'Numbered list', 'Blockquote', 'Divider',
+      'Open selected link', 'Add image or attachment',
+    ]) {
+      const command = more.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+      expect(command.classList.contains('cm-toolbar__btn--labelled')).toBe(true);
+      expect(command.querySelector('.cm-toolbar__btn-label')?.textContent).toBe(
+        label === 'Open selected link' ? 'Open link' : label === 'Add image or attachment' ? 'Attach' : label,
+      );
+    }
     expect(container.querySelector('.cm-footer__menu--writing [aria-label="Typewriter scrolling"]')).not.toBeNull();
 
     more.open = true;

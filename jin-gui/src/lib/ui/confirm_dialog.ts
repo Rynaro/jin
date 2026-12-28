@@ -24,6 +24,7 @@
 
 import { JinModal, type JinModalOpts } from './modal';
 import { createJinCheckbox } from './checkbox';
+import { initIcons } from '../icons';
 
 // ── Options ───────────────────────────────────────────────────────────────────
 
@@ -58,6 +59,11 @@ export interface ConfirmDialogOpts extends JinModalOpts {
    * 'default' — confirm button uses .btn-primary (accent).
    */
   variant?: 'default' | 'danger';
+  /**
+   * Optional context glyph. The title and message remain the source of meaning;
+   * this simply makes a familiar action easier to recognise at a glance.
+   */
+  icon?: 'archive' | 'trash-2' | 'alert-triangle';
   /** Called when the user clicks Confirm, before close(). */
   onConfirm?: (checked: boolean, selectedValue?: string, choiceValue?: string) => void | Promise<void>;
 }
@@ -67,6 +73,7 @@ export interface ConfirmDialogOpts extends JinModalOpts {
 export class ConfirmDialog extends JinModal {
   /** Live message element — updated by updateMessage(). */
   private _messageEl: HTMLParagraphElement | null = null;
+  private _messageId: string | null = null;
   /** Stored for re-confirmation after updateMessage calls. */
   private readonly _onConfirm: ((checked: boolean, selectedValue?: string, choiceValue?: string) => void | Promise<void>) | undefined;
   private _checkbox: HTMLInputElement | null = null;
@@ -77,6 +84,24 @@ export class ConfirmDialog extends JinModal {
   private _cancelButton: HTMLButtonElement | null = null;
   private _failureEl: HTMLParagraphElement | null = null;
   private _submitting = false;
+  private readonly _focusTrapHandler = (event: KeyboardEvent) => {
+    if (event.key !== 'Tab') return;
+    const targets = Array.from(this.dialog.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter(target =>
+      !target.hidden
+      && !target.matches('[disabled], [tabindex="-1"]')
+      && !target.closest('[hidden], [inert], [aria-hidden="true"]'),
+    );
+    if (!targets.length) return;
+    const first = targets[0];
+    const last = targets.at(-1)!;
+    const active = document.activeElement;
+    if (event.shiftKey ? active === first || !this.dialog.contains(active) : active === last || !this.dialog.contains(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  };
 
   constructor(opts: ConfirmDialogOpts = {}) {
     // Parent builds the shell (action-dialog__inner / __header / __body / __footer).
@@ -90,6 +115,11 @@ export class ConfirmDialog extends JinModal {
       closeOnEscape: opts.closeOnEscape,
       onClose: opts.onClose,
     });
+    this.dialog.classList.add('confirm-dialog', `confirm-dialog--${opts.variant ?? 'default'}`);
+    // Cancel is the explicit safe exit in a short two-action confirmation.
+    // Preserve a close button only when an owner has explicitly supplied its
+    // accessible label for a product-specific contract.
+    if (!opts.closeLabel) this.dialog.querySelector('.modal-close-btn')?.remove();
     if (opts.className) this.dialog.classList.add(opts.className);
     if (opts.closeLabel) {
       this.dialog.querySelector<HTMLButtonElement>('.modal-close-btn')?.setAttribute('aria-label', opts.closeLabel);
@@ -111,11 +141,30 @@ export class ConfirmDialog extends JinModal {
     // ── Body: single message paragraph ───────────────────────────────────────
     const body = document.createElement('div');
     body.className = 'confirm-dialog__content';
+    const title = this.dialog.querySelector<HTMLElement>('.action-dialog__title');
+    const messageId = `confirm-dialog-message-${crypto.randomUUID()}`;
+    this._messageId = messageId;
+    if (title) {
+      title.id = `confirm-dialog-title-${crypto.randomUUID()}`;
+      this.dialog.setAttribute('aria-labelledby', title.id);
+    }
+    if (opts.icon) {
+      const iconWell = document.createElement('span');
+      iconWell.className = 'confirm-dialog__icon';
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', opts.icon);
+      icon.setAttribute('aria-hidden', 'true');
+      iconWell.appendChild(icon);
+      title?.before(iconWell);
+      this.dialog.classList.add('confirm-dialog--has-icon');
+    }
     const msgEl = document.createElement('p');
     msgEl.className = 'action-dialog__message';
+    msgEl.id = messageId;
     msgEl.textContent = opts.message ?? '';
     this._messageEl = msgEl;
     body.appendChild(msgEl);
+    this._syncMessageDescription();
     if (opts.bodyContent) body.appendChild(opts.bodyContent);
     if (opts.choiceOptions?.length) {
       const group = document.createElement('fieldset');
@@ -189,6 +238,9 @@ export class ConfirmDialog extends JinModal {
       opts.failureMessage,
     );
     this.setFooter(footer);
+    // setBody() happens after JinModal's initial hydration pass.
+    initIcons(this.dialog);
+    this.dialog.addEventListener('keydown', this._focusTrapHandler);
   }
 
   // ── Public API ────────────────────────────────────────────────────────────
@@ -200,12 +252,27 @@ export class ConfirmDialog extends JinModal {
   updateMessage(text: string): void {
     if (this._messageEl) {
       this._messageEl.textContent = text;
+      this._syncMessageDescription();
     }
   }
 
   /** Show or hide the optional selector without changing its chosen value. */
   setSelectVisible(visible: boolean): void {
     if (this._selectField) this._selectField.hidden = !visible;
+  }
+
+  /**
+   * A confirmation should begin at the least destructive named action.
+   * This overrides JinModal's generic close-button focus without changing
+   * creation or preview dialogs that use the base class.
+   */
+  protected override onOpen(): void {
+    this._cancelButton?.focus();
+  }
+
+  override destroy(): void {
+    this.dialog.removeEventListener('keydown', this._focusTrapHandler);
+    super.destroy();
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
@@ -240,6 +307,14 @@ export class ConfirmDialog extends JinModal {
     container.appendChild(cancelBtn);
     container.appendChild(confirmBtn);
     return container;
+  }
+
+  private _syncMessageDescription(): void {
+    if (this._messageEl?.textContent?.trim() && this._messageId) {
+      this.dialog.setAttribute('aria-describedby', this._messageId);
+      return;
+    }
+    this.dialog.removeAttribute('aria-describedby');
   }
 
   private async _confirm(failureMessage?: string): Promise<void> {

@@ -94,6 +94,24 @@ describe('JinSelect shell structure', () => {
     expect(chevron!.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('uses the shared input chevron primitive without changing native semantics', () => {
+    const sel = buildSelect();
+    JinSelect.enhance(sel);
+
+    const chevron = document.querySelector('.jin-select__chevron');
+    expect(chevron?.classList.contains('jin-chevron')).toBe(true);
+    expect(chevron?.classList.contains('jin-chevron--input')).toBe(true);
+    expect(chevron?.getAttribute('data-direction')).toBe('down');
+  });
+
+  it('does not add a single-value caret to a multiple native select', () => {
+    const sel = buildSelect();
+    sel.multiple = true;
+    JinSelect.enhance(sel);
+
+    expect(document.querySelector('.jin-select__chevron')).toBeNull();
+  });
+
   it('shell is inserted at the select original DOM position (not appended elsewhere)', () => {
     // Select is the only direct child of body before enhancement.
     const sel = buildSelect();

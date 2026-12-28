@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, MapPin, SlidersHorizontal, createElement as createLucideElement, type IconNode } from 'lucide';
+import { Ellipsis, MapPin, SlidersHorizontal, createElement as createLucideElement, type IconNode } from 'lucide';
 
 export type NoteMediaSize = 'small' | 'medium' | 'large';
 export type NoteMediaAlign = 'left' | 'right' | 'block';
@@ -34,10 +34,14 @@ export function createNoteContentControls(label: string, summary: string, classN
       Object.assign(document.createElement('span'), { className: 'cm-note-content-controls__sr-label', textContent: summary }),
     );
   } else {
+    const chevron = document.createElement('span');
+    chevron.className = 'cm-note-content-controls__chevron jin-chevron jin-chevron--disclosure';
+    chevron.dataset.direction = 'down';
+    chevron.setAttribute('aria-hidden', 'true');
     trigger.append(
       createLucideElement(SlidersHorizontal, { 'aria-hidden': 'true', 'stroke-width': '1.75' }),
       Object.assign(document.createElement('span'), { textContent: summary }),
-      createLucideElement(ChevronDown, { class: 'cm-note-content-controls__chevron', 'aria-hidden': 'true', 'stroke-width': '1.75' }),
+      chevron,
     );
   }
   root.append(trigger);

@@ -59,7 +59,8 @@ the body baseline and `--dynamic-type-scale` as the root multiplier.
 
 Notes uses a focused reading measure, a 34px document title, and 18px prose
 with generous leading. A title should establish the page without competing
-with the document.
+with the document. The versioned [Notes Content contract](../design-system/notes-content.md)
+owns the authored Markdown rule set for Edit, Read, and History.
 
 ### Color
 

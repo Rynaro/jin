@@ -597,304 +597,6 @@
   flex-shrink: 0;
 }
 
-/* Reading-view prose typography */
-
-.cm-reading-wrapper {
-  font-family: var(--notes-prose-font);
-}
-
-.cm-reading-wrapper h1 { font-size: var(--prose-h1-size); line-height: var(--prose-h1-line); font-weight: 600; margin: 0 0 var(--space-2); }
-.cm-reading-wrapper h2 { font-size: var(--prose-h2-size); line-height: var(--prose-h2-line); font-weight: 600; margin: 0 0 var(--space-2); }
-.cm-reading-wrapper h3 { font-size: var(--prose-h3-size); line-height: var(--prose-h3-line); font-weight: 600; margin: 0 0 var(--space-1); }
-.cm-reading-wrapper h4 { font-size: 1.2em; font-weight: 600; margin: 0 0 var(--space-1); }
-.cm-reading-wrapper h5,
-.cm-reading-wrapper h6 { font-size: 1.0em; font-weight: 600; margin: 0 0 var(--space-1); }
-
-.cm-reading-wrapper p { margin: 0 0 .85em; line-height: var(--notes-prose-line); }
-
-.cm-reading-wrapper ul,
-.cm-reading-wrapper ol { margin: 0 0 var(--space-2); padding-left: var(--space-3); }
-
-.cm-reading-wrapper li { line-height: 1.6; }
-
-/* ── Reading-view task lists — GFM checkboxes, matched to the editor ─────────
- * markdown.ts emits `<li class="task-list-item"><input class="task-list-item-checkbox"
- * disabled …>` for `- [ ]` / `- [x]` items. The checkbox (appearance: none) mirrors
- * the live-preview editor's ☐/☑ glyphs (livePreview.ts CheckboxWidget): a crisp
- * outline square — muted when empty, --accent border + --accent checkmark when
- * ticked, NO solid fill — so Read mode and Edit mode read the same. The input is
- * inert (reading view is read-only); the live-preview editor owns toggling. */
-.cm-reading-wrapper .contains-task-list {
-  list-style: none;
-  padding-left: 0;
-}
-
-.cm-reading-wrapper .task-list-item {
-  list-style: none;
-}
-
-:is(.cm-task-glyph, .cm-reading-wrapper .task-list-item-checkbox) {
-  appearance: none;
-  -webkit-appearance: none;
-  box-sizing: border-box;
-  display: inline-block;
-  flex-shrink: 0;
-  inline-size: 20px;
-  block-size: 20px;
-  margin: 0 var(--space-half) 0 0;
-  padding: 0;
-  vertical-align: -4px;
-  border: 1.5px solid var(--action-primary-fill);
-  border-radius: 5px;
-  background-color: var(--notes-writing-paper);
-  opacity: 1;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-
-:is(.cm-task-glyph[aria-checked='true'], .cm-reading-wrapper .task-list-item-checkbox:checked) {
-  background-color: var(--action-primary-fill);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath fill='white' d='M1 5 3 3 5 5.2 10 0 12 2 5 10z'/%3E%3C/svg%3E");
-  background-position: center;
-  background-size: 12px 10px;
-  background-repeat: no-repeat;
-}
-
-.cm-task-glyph {
-  cursor: pointer;
-}
-.cm-task-glyph:hover { background-color: var(--fill-tertiary); }
-.cm-task-glyph[aria-checked='true']:hover { background-color: var(--action-primary-fill); }
-.cm-task-glyph:focus-visible { outline: 2px solid var(--notes-focus-tint); outline-offset: 1px; }
-.cm-reading-wrapper .task-list-item-checkbox { cursor: default; pointer-events: none; }
-
-@media (forced-colors: active) {
-  .cm-reading-wrapper .task-list-item-checkbox {
-    appearance: auto;
-    -webkit-appearance: checkbox;
-    accent-color: Highlight;
-    background-image: none;
-  }
-  .cm-task-glyph { position: relative; border-color: CanvasText; background: Canvas; forced-color-adjust: none; }
-  .cm-task-glyph[aria-checked='true'] { border-color: Highlight; background: Highlight; }
-  .cm-task-glyph[aria-checked='true']::after {
-    content: '';
-    position: absolute;
-    inline-size: 5px;
-    block-size: 9px;
-    inset-inline-start: 6px;
-    inset-block-start: 2px;
-    border: solid HighlightText;
-    border-width: 0 3px 3px 0;
-    transform: rotate(45deg);
-  }
-}
-
-.cm-reading-wrapper blockquote {
-  margin: 0 0 var(--space-2);
-  padding-left: var(--space-2);
-  border-left: 3px solid var(--separator);
-  color: var(--label-secondary);
-}
-
-.cm-reading-wrapper code {
-  font-family: var(--font-mono);
-  font-size: var(--text-caption1-size);
-  background-color: var(--bg-secondary);
-  border-radius: var(--radius-sm);
-  padding: 1px 4px;
-}
-
-.cm-reading-wrapper pre {
-  background-color: var(--bg-secondary);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2);
-  overflow-x: auto;
-  margin: 0 0 var(--space-2);
-}
-
-.cm-reading-wrapper pre code {
-  background-color: transparent;
-  padding: 0;
-  border-radius: 0;
-}
-
-/* ── highlight.js token colors (reading-view, class-based) ──────────────────
- * Maps hljs-* classes to the same var(--*) palette as the CM6 editor tokens
- * (D-THEME-CONSISTENCY).  tokens.css supplies dark-mode overrides for every
- * var() referenced here — no per-mode duplication needed.
- * NO raw hex allowed (stylelint token_discipline enforces this).
- * Scoped under .cm-reading-wrapper pre code to avoid leaking globally.
- */
-
-/* Keywords, control flow, module keywords → --system-pink */
-.cm-reading-wrapper pre code .hljs-keyword,
-.cm-reading-wrapper pre code .hljs-selector-tag,
-.cm-reading-wrapper pre code .hljs-section,
-.cm-reading-wrapper pre code .hljs-name,
-.cm-reading-wrapper pre code .hljs-tag { color: var(--system-pink); }
-
-/* Strings → --system-green */
-.cm-reading-wrapper pre code .hljs-string,
-.cm-reading-wrapper pre code .hljs-meta .hljs-string,
-.cm-reading-wrapper pre code .hljs-addition { color: var(--system-green); }
-
-/* Numbers, booleans, atoms → --system-orange */
-.cm-reading-wrapper pre code .hljs-number,
-.cm-reading-wrapper pre code .hljs-literal,
-.cm-reading-wrapper pre code .hljs-symbol,
-.cm-reading-wrapper pre code .hljs-bullet { color: var(--system-orange); }
-
-/* Comments → --label-tertiary (italic) */
-.cm-reading-wrapper pre code .hljs-comment,
-.cm-reading-wrapper pre code .hljs-quote { color: var(--label-tertiary); font-style: italic; }
-
-/* Types, built-ins, class names → --system-teal */
-.cm-reading-wrapper pre code .hljs-type,
-.cm-reading-wrapper pre code .hljs-built_in,
-.cm-reading-wrapper pre code .hljs-title.class_ { color: var(--system-teal); }
-
-/* Function names → --accent */
-.cm-reading-wrapper pre code .hljs-title,
-.cm-reading-wrapper pre code .hljs-title.function_ { color: var(--accent); }
-
-/* Variables, template vars, properties, params → --label */
-.cm-reading-wrapper pre code .hljs-variable,
-.cm-reading-wrapper pre code .hljs-template-variable,
-.cm-reading-wrapper pre code .hljs-property,
-.cm-reading-wrapper pre code .hljs-params { color: var(--label); }
-
-/* Attribute names → --system-indigo */
-.cm-reading-wrapper pre code .hljs-attr,
-.cm-reading-wrapper pre code .hljs-attribute,
-.cm-reading-wrapper pre code .hljs-selector-attr,
-.cm-reading-wrapper pre code .hljs-selector-pseudo { color: var(--system-indigo); }
-
-/* Operators, punctuation → --label-secondary */
-.cm-reading-wrapper pre code .hljs-operator,
-.cm-reading-wrapper pre code .hljs-punctuation { color: var(--label-secondary); }
-
-/* Metadata, doc-tags → --label-tertiary */
-.cm-reading-wrapper pre code .hljs-meta,
-.cm-reading-wrapper pre code .hljs-meta-keyword,
-.cm-reading-wrapper pre code .hljs-doctag { color: var(--label-tertiary); }
-
-/* Links → --accent */
-.cm-reading-wrapper pre code .hljs-link { color: var(--accent); }
-
-/* Regexp, escape sequences, deletions → --system-red */
-.cm-reading-wrapper pre code .hljs-regexp,
-.cm-reading-wrapper pre code .hljs-deletion,
-.cm-reading-wrapper pre code .hljs-char.escape_ { color: var(--system-red); }
-
-/* ── Code-block chrome (figure wrapper + header) ─────────────────────────────
- * The <figure class="code-block"> is app-built (codeChrome.ts, post-sanitize).
- * Wrap the existing <pre> inside with a sticky header showing the language
- * badge, a soft-wrap toggle, and a copy button.
- */
-
-.code-block {
-  position: relative;
-  margin: 0 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-/* Remove default figure margin set by browsers */
-figure.code-block {
-  margin-inline: 0;
-}
-
-/* The code-block figure now owns the spacing; unwrap the raw <pre> margin */
-.code-block pre {
-  margin: 0;
-  border-radius: 0;
-}
-
-/* Header: flex row, left-aligned badge, right-aligned buttons */
-.code-block__header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-half) var(--space-1);
-  background-color: var(--bg-secondary);
-  border-bottom: 1px solid var(--separator);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption1-size);
-  min-height: 2rem; /* compact header — buttons no longer need a 44px row */
-}
-
-/* Language badge — pushed left, buttons right via margin-left auto */
-.code-block__lang {
-  color: var(--label-secondary);
-  margin-right: auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption1-size);
-  user-select: none;
-}
-
-.code-block__copy-status {
-  color: var(--label-secondary);
-  font-family: var(--font-text);
-  font-size: var(--text-caption1-size);
-  line-height: var(--text-caption1-line);
-  overflow-wrap: anywhere;
-}
-
-/* Ghost icon buttons (wrap + copy) — compact: tighter than the 44px hit target
- * so the header reads as code chrome, not a toolbar. */
-.code-block__wrap,
-.code-block__copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--label-secondary);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: color 80ms ease, background-color 80ms ease;
-}
-
-/* Constrain the Lucide icons to 16px so they match the formatting-toolbar
- * icons (.cm-toolbar__btn svg). Without this they hydrate at Lucide's default
- * 24px and read as oversized next to every other icon in the editor. */
-.code-block__wrap svg,
-.code-block__copy svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 1.75;
-  flex-shrink: 0;
-}
-
-.code-block__wrap:hover,
-.code-block__copy:hover {
-  color: var(--label);
-  background-color: var(--fill-secondary);
-}
-
-/* Wrap toggle: active state */
-.code-block__wrap[aria-pressed="true"] {
-  color: var(--accent);
-}
-
-/* Soft-wrap toggle: flip white-space on the contained <pre> */
-.code-block.is-wrapped pre {
-  white-space: pre-wrap;
-  overflow-x: visible;
-  word-break: break-word;
-}
-
-.cm-reading-wrapper a { color: var(--accent); text-decoration: underline; }
-
-.cm-reading-wrapper hr {
-  border: none;
-  border-top: 1px solid var(--separator);
-  margin: var(--space-2) 0;
-}
-
 .note-detail__tags {
   font-size: var(--text-caption1-size);
   color: var(--label-secondary);
@@ -2665,16 +2367,6 @@ figure.code-block {
   inline-size: 14px;
   block-size: 14px;
   margin: 0;
-  transform: rotate(-90deg);
-  transition: transform var(--duration-base) var(--ease-standard);
-}
-
-.task-item__family-disclosure--expanded .task-item__family-chevron {
-  transform: rotate(0deg);
-}
-
-.task-item__family-disclosure--empty .task-item__family-chevron {
-  transform: none;
 }
 
 /* A childless card keeps its first-add route available without turning every
@@ -4688,7 +4380,7 @@ figure.code-block {
 .note-context-menu__submenu { position: relative; }
 .note-context-menu__submenu.is-open { z-index: 1201; }
 .note-context-menu__submenu-trigger { justify-content: space-between; }
-.note-context-menu__chevron::before { content: '›'; color: var(--label-secondary); font-size: 1.25em; }
+.note-context-menu__chevron { inline-size: 1rem; block-size: 1rem; margin-inline-start: auto; color: var(--label-secondary); }
 .note-context-menu__flyout {
   position: fixed;
   z-index: 1202;
@@ -4863,11 +4555,6 @@ figure.code-block {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  font-family: var(--font-text);
-  font-size: clamp(1.75rem, 4vw, 2rem);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.012em;
   resize: none;
   overflow: hidden;
 }
@@ -5032,16 +4719,6 @@ figure.code-block {
 
 /* Markdown is rendered on the same writing desk, with component-only overflow
  * for wide tables and calm, provenance-free link treatments. */
-.cm-reading-wrapper .jin-table-scroll {
-  overflow-x: auto;
-  margin-block: var(--space-2);
-  outline: none;
-}
-.cm-reading-wrapper .jin-table-scroll:focus-visible { outline: 2px solid var(--notes-focus-tint); outline-offset: 2px; }
-.cm-reading-wrapper table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-subheadline-size); }
-.cm-reading-wrapper th, .cm-reading-wrapper td { min-inline-size: 7rem; padding: var(--space-1); border: 0.5px solid var(--separator); text-align: start; vertical-align: top; }
-.cm-reading-wrapper th { background: var(--fill-tertiary); font-weight: 650; }
-.cm-reading-wrapper .jin-inline-link::after { content: ' ↗'; margin-inline-start: .2em; color: var(--label-tertiary); font-size: .82em; }
 .cm-inline-link-controls { display: inline-flex; position: relative; margin-inline-start: 3px; vertical-align: baseline; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .cm-line:hover .cm-inline-link-controls, .cm-inline-link-controls:focus-within { opacity: 1; }
 .cm-inline-link-controls .cm-note-content-controls { margin: 0; }
@@ -5166,8 +4843,6 @@ figure.code-block {
 :is(.cm-note-content-controls) { color: var(--label-secondary); font: 500 var(--text-caption1-size)/1.2 var(--font-text); }
 .cm-note-content-controls summary { display: inline-flex; align-items: center; min-block-size: 28px; cursor: pointer; }
 .cm-note-content-controls summary svg { inline-size: 14px; block-size: 14px; }
-.cm-note-content-controls__chevron { transition: transform var(--duration-fast) var(--ease-standard); }
-.cm-note-content-controls[open] .cm-note-content-controls__chevron { transform: rotate(180deg); }
 .cm-note-content-controls summary:focus-visible, .cm-note-content-controls button:focus-visible { outline: 2px solid var(--notes-focus-tint); outline-offset: 2px; }
 .cm-note-content-controls__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-half); }
 .cm-link-card-widget__controls { position: relative; flex: none; }
@@ -5231,7 +4906,6 @@ figure.code-block {
 .cm-reading-wrapper .jin-managed-image[data-image-align='right'] { float: inline-end; margin-inline-start: var(--space-3); }
 .cm-reading-wrapper .jin-managed-image[data-image-size='large'][data-image-align='left'],
 .cm-reading-wrapper .jin-managed-image[data-image-size='large'][data-image-align='right'] { inline-size: min(24rem, 52%); }
-.cm-reading-wrapper :is(h1, h2, h3, h4, h5, h6, blockquote, ul, ol, pre, table, hr) { clear: both; }
 .cm-reading-wrapper .jin-source-embed { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-2); min-block-size: 9rem; inline-size: 100%; max-inline-size: 100%; box-sizing: border-box; border: 1px solid var(--separator); border-radius: var(--radius-sm); margin: var(--space-3) 0; background: var(--workspace-canvas); text-align: center; }
 .cm-reading-wrapper .jin-source-embed iframe { display: block; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: inherit; }
 .cm-reading-wrapper .jin-source-embed__load { justify-self: center; }
@@ -5371,13 +5045,6 @@ figure.code-block {
 /* Final Notes writing-column authority. These follow legacy browse rules so
  * the document title reads as the first line of writing, not a page poster. */
 .notes-detail-pane .browse-detail__title-row { margin-block: 0 var(--space-1) !important; }
-.notes-detail-pane .browse-detail__title--input.jin-title-field {
-  font-family: var(--notes-prose-font);
-  font-weight: 600;
-  font-size: var(--notes-detail-title-size) !important;
-  line-height: 1.2;
-}
-
 .notes-detail-pane .cm-footer {
   width: var(--notes-writing-column);
   margin-inline: auto;
@@ -5402,6 +5069,7 @@ figure.code-block {
 }
 .notes-detail-pane .cm-footer__stats {
   position: relative;
+  flex: 0 0 auto;
   font-family: var(--font-text);
 }
 .notes-detail-pane .cm-footer__menu { position: static; }
@@ -5426,14 +5094,23 @@ figure.code-block {
   gap: 5px;
   list-style: none;
 }
+.notes-detail-pane .cm-footer__stats > summary {
+  inline-size: max-content;
+  min-inline-size: max-content;
+  white-space: nowrap;
+}
+.notes-detail-pane .cm-footer__stats-label {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .notes-detail-pane .cm-footer__stats > summary::-webkit-details-marker,
 .notes-detail-pane .cm-footer__menu > summary::-webkit-details-marker { display: none; }
 .notes-detail-pane .cm-footer__tool-label { line-height: 1; }
-.notes-detail-pane .cm-footer__stats > summary :is(svg, i) {
+.notes-detail-pane .cm-footer__stats > summary :is(svg, i, .jin-chevron) {
   inline-size: 12px;
   block-size: 12px;
+  flex: 0 0 auto;
 }
-.notes-detail-pane .cm-footer__stats[open] > summary :is(svg, i) { transform: rotate(180deg); }
 .notes-detail-pane .cm-footer__menu > summary :is(svg, i) {
   inline-size: 14px;
   block-size: 14px;
@@ -5562,9 +5239,6 @@ figure.code-block {
   max-inline-size: none;
   box-sizing: border-box;
   padding: var(--space-1) 0 var(--space-8);
-  font-family: var(--notes-prose-font);
-  font-size: var(--notes-prose-size);
-  line-height: var(--notes-prose-line);
 }
 
 /* The live-preview widget uses a native <hr>, so give it the same authored
@@ -5578,11 +5252,6 @@ figure.code-block {
   margin: var(--space-2) 0;
   border: 0;
   border-block-start: 1px solid var(--separator);
-}
-
-.notes-detail-pane .cm-reading-wrapper {
-  font-size: var(--notes-prose-size);
-  line-height: var(--notes-prose-line);
 }
 
 .notes-detail-pane .note-detail__body { min-height: 0; }
@@ -6146,10 +5815,6 @@ figure.code-block {
 }
 
 .notes-detail-pane .browse-detail__title--input.jin-title-field {
-  color: var(--notes-writing-ink);
-  font-size: var(--notes-detail-title-size);
-  line-height: 1.2;
-  letter-spacing: -0.012em;
   field-sizing: content;
 }
 .notes-detail-pane .browse-detail__title-scale-probe {
@@ -6198,7 +5863,7 @@ figure.code-block {
   list-style: none;
 }
 .cm-toolbar__more-trigger::-webkit-details-marker { display: none; }
-.cm-toolbar__more-trigger::after { content: '⌄'; margin-inline-start: var(--space-half); font-size: .85em; }
+.cm-toolbar__more-trigger > svg { inline-size: 1rem; block-size: 1rem; }
 .cm-toolbar__more[open] .cm-toolbar__more-trigger { color: var(--label); background: var(--fill-tertiary); }
 .cm-toolbar__more-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
@@ -6282,47 +5947,8 @@ figure.code-block {
   width: var(--notes-writing-column);
 }
 
-.notes-detail-pane .cm-content {
-  color: var(--notes-writing-ink);
-  font-size: var(--notes-prose-size);
-  line-height: var(--notes-prose-line);
-}
-
 .notes-detail-pane .cm-reading-wrapper {
   padding: var(--space-1) 0 var(--space-8);
-  color: var(--notes-writing-ink);
-  font-size: var(--notes-prose-size);
-  line-height: var(--notes-prose-line);
-}
-
-.cm-reading-wrapper :is(h1, h2, h3) {
-  color: var(--notes-writing-ink);
-  font-family: var(--notes-prose-font);
-}
-
-.cm-reading-wrapper p,
-.cm-reading-wrapper li {
-  line-height: var(--notes-prose-line);
-}
-.cm-reading-wrapper p { margin-block: 0 .65em; }
-.cm-reading-wrapper :is(ul, ol) { margin-block: 0 .65em; }
-.cm-reading-wrapper li + li { margin-block-start: .2em; }
-.cm-reading-wrapper :is(h1, h2, h3) { margin-block: .8em .35em; }
-.cm-reading-wrapper :is(h1, h2, h3):first-child { margin-block-start: 0; }
-
-.cm-reading-wrapper blockquote {
-  border-inline-start-color: var(--notes-quote-rule);
-  color: var(--notes-writing-muted);
-}
-
-.cm-reading-wrapper :is(code, pre) {
-  background: var(--notes-code-wash);
-}
-
-.cm-reading-wrapper a {
-  color: var(--accent-text);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.15em;
 }
 
 .notes-detail-pane .cm-footer {
@@ -7858,20 +7484,6 @@ figure.code-block {
   border-block-end: 1px solid var(--separator);
 }
 
-.notes-detail-pane .browse-detail__title--input.jin-title-field {
-  font-family: var(--notes-prose-font);
-  font-size: clamp(2rem, 3.2vw, 3.25rem);
-  font-weight: 500;
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-}
-
-.notes-detail-pane .cm-content,
-.notes-detail-pane .cm-reading-wrapper {
-  max-inline-size: var(--reading-width);
-  margin-inline: auto;
-}
-
 @media (max-width: 760px) {
   .notes-paned {
     grid-template-columns: minmax(0, 1fr);
@@ -8098,7 +7710,20 @@ figure.code-block {
 .notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__group::before { flex: 1 0 100%; }
 .notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__btn--labelled {
   inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-1);
+  gap: var(--space-1);
   justify-content: flex-start;
+}
+.notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__btn-label {
+  font-size: var(--text-footnote-size);
+  font-weight: 500;
+  line-height: var(--text-footnote-line);
+}
+@media (pointer: coarse) {
+  .notes-detail-pane .cm-toolbar__more-panel .cm-toolbar__btn--labelled {
+    min-block-size: var(--coarse-hit-target);
+  }
 }
 
 /* One discoverable Note actions menu replaces a loose row of unrelated icons.
@@ -8330,6 +7955,7 @@ figure.code-block {
     font-size: 0;
     justify-content: center;
   }
+  .notes-detail-pane .cm-toolbar__more-trigger > svg { display: none; }
   .notes-detail-pane .cm-toolbar__more-trigger::before {
     content: '…';
     font-size: var(--text-title3-size);
