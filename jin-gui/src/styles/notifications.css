@@ -36,6 +36,9 @@
 }
 
 @media (max-width: 700px) {
+  :root[data-text-scale='accessibility'] .notifications-view {
+    padding-inline: var(--space-2);
+  }
   :root[data-text-scale="accessibility"] .notifications-list-pane,
   :root[data-text-scale="accessibility"] .notifications-detail-pane {
     block-size: auto;

@@ -2164,6 +2164,22 @@ button.task-due-chip {
   .calendar-event-more { min-block-size: var(--coarse-hit-target); }
 }
 @media (max-width: 700px) {
+  /* Let the enlarged calendar header scroll away so the time field and
+   * overflow controls can reach the viewport above the mobile tab bar. */
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(.calendar-month-view:not(.hidden)) {
+    overflow-y: auto;
+  }
+  :root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events'] :is(.calendar-workspace, .calendar-field, .calendar-month-view:not(.calendar-month-view--timeline)) {
+    flex: 0 0 auto;
+    block-size: auto;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-view:not(.calendar-month-view--timeline) > [data-calendar-view-target='monthViewContent'] {
+    block-size: auto;
+  }
+  :root[data-text-scale='accessibility'] .calendar-month-grid-scroller {
+    block-size: 24rem;
+    flex: none;
+  }
   .calendar-month-controls { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-block-size: 0; padding: var(--route-header-block) var(--workspace-page-padding) var(--space-2); }
   .calendar-global-add { padding-inline: var(--space-1); }
   .calendar-global-add__label { display: none; }
@@ -2854,9 +2870,19 @@ button.task-due-chip {
   }
 }
 
-/* The Day field has two sticky bands. Large text increases their intrinsic
- * height, so give a scrolled event enough leading space to remain tappable
- * below both bands rather than under the sticky header. */
+/* Keep enlarged event hit regions within their projected time intervals. */
+:root[data-text-scale='accessibility'] .calendar-timegrid__event {
+  min-block-size: 0;
+  padding-block: 0;
+  grid-template-rows: minmax(0, auto);
+  align-content: start;
+}
+:root[data-text-scale='accessibility'] .calendar-timegrid__event-title {
+  line-height: 1;
+}
+:root[data-text-scale='accessibility'] .calendar-timegrid__event .calendar-timegrid__event-time {
+  display: none;
+}
 :root[data-text-scale='accessibility'] .calendar-timegrid--day .calendar-timegrid__event {
   scroll-margin-block-start: 12rem;
 }

@@ -4492,6 +4492,10 @@
 .notes-split .notes-explorer__toolbar { align-items: flex-start; flex-wrap: wrap; gap: var(--space-2); padding-block: var(--route-header-block) var(--space-2); }
 .notes-split .notes-explorer__identity { flex: 1 1 100%; }
 
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .notes-split .notes-explorer__identity {
+  padding-inline-start: calc(var(--workspace-page-padding) - var(--workspace-header-inline));
+}
+
 .notes-split .notes-explorer__controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1 1 100%; margin: 0; inline-size: 100%; gap: var(--space-1); }
 .notes-split .notes-list-pane__header .notes-search { grid-column: 1 / -1; grid-row: 1; inline-size: 100%; box-sizing: border-box; }
 .notes-split .notes-explorer__view-switch { grid-column: 1; grid-row: 2; justify-self: start; }
@@ -7973,4 +7977,13 @@
 
 @media (max-width: 700px) {
   .notes-workspace-title { font-size: var(--workspace-route-title-size); }
+  :root[data-text-scale='accessibility'] .jin-content-body.notes-paned {
+    grid-template-rows: auto;
+    overflow-y: auto;
+  }
+  :root[data-text-scale='accessibility'] .notes-paned .notes-list-pane,
+  :root[data-text-scale='accessibility'] .notes-paned .notes-explorer__body {
+    overflow: visible;
+    min-block-size: 0;
+  }
 }
