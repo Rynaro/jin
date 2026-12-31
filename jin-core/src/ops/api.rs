@@ -49,6 +49,16 @@ fn canonical_path(root: &Path, indexed_path: &str) -> Result<PathBuf> {
     Ok(root.join(path))
 }
 
+/// Distinguish a stale indexed leaf from an unavailable directory or a
+/// dangling symlink. The original read error remains authoritative otherwise.
+fn is_absent_indexed_leaf(path: &Path, error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+        && matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        && path
+            .parent()
+            .is_some_and(|parent| std::fs::metadata(parent).is_ok_and(|m| m.is_dir()))
+}
+
 pub fn list_capture_review(
     root: &Path,
 ) -> Result<Vec<super::capture_review::CaptureReviewItemDto>> {
@@ -267,7 +277,21 @@ pub fn list_events(root: &Path, include_deleted: bool) -> Result<Vec<EventDto>> 
     let sync_conn = crate::sync::state::open_sync_db(&cfg.sync_dir()).ok();
     rows.iter()
         .filter_map(|row| {
-            match canonical_path(root, &row.file_path).and_then(|path| fs::read_event(&path)) {
+            let path = match canonical_path(root, &row.file_path) {
+                Ok(path) => path,
+                Err(error) => return Some(Err(error)),
+            };
+            let event = match fs::read_event(&path) {
+                // An external move or deletion can leave a stale projection.
+                // Exclude only an absent leaf in an existing directory. Reads
+                // never rewrite canonical files or the index, and a restored
+                // file becomes visible on the next request.
+                Err(JinError::Io(error)) if is_absent_indexed_leaf(&path, &error) => {
+                    return None;
+                }
+                result => result,
+            };
+            match event {
                 Ok(event)
                     if event.frontmatter.source == crate::model::event::EventSource::Google
                         && !event.frontmatter.recurrence.is_empty()

@@ -268,7 +268,7 @@
                 data-sidebar-target="contextReveal" data-action="click->sidebar#showContext"
                 aria-controls="jin-nav-routes" aria-expanded="false">
                 <span></span>
-                <span class="jin-chevron jin-chevron--disclosure" data-direction="down" aria-hidden="true"></span>
+                <span class="jin-chevron" data-direction="down" aria-hidden="true"></span>
           </button>
         </div>
       </aside>
@@ -630,11 +630,11 @@
           <div id="notes-library" class="notes-list-pane jin-workspace-pane" data-notes-target="listPanel" data-sidebar-workspace>
             <div class="notes-list-pane__header jin-workspace-header">
               <div class="notes-explorer__toolbar">
-                <span class="notes-context-trigger-host" data-sidebar-context-anchor="notes-list"></span>
                 <div class="notes-explorer__identity">
                   <i data-lucide="file-text" aria-hidden="true"></i>
                   <div class="notes-workspace-title-row">
                     <h1 class="notes-workspace-title" data-notes-target="scopeTitle" tabindex="-1">All Notes</h1>
+                    <span class="notes-context-trigger-host" data-sidebar-context-anchor="notes-list"></span>
                   </div>
                   <span class="notes-explorer__count" data-notes-target="resultCount" role="status" aria-live="polite">Loading…</span>
                 </div>
@@ -1484,17 +1484,17 @@
           <div data-tasks-target="listPanel">
             <div class="jin-workspace-header jin-workspace-header--paired">
               <span class="tasks-workspace-drag" data-tauri-drag-region aria-hidden="true"></span>
-              <span class="tasks-context-trigger-host" data-sidebar-context-anchor="tasks-list"></span>
               <header class="tasks-workspace-header jin-workspace-header__identity">
                 <div class="tasks-workspace-title-row">
                   <span class="tasks-workspace-identity" data-tasks-target="workspaceIcon" aria-hidden="true"><i data-lucide="inbox" aria-hidden="true"></i></span>
                   <h1 class="tasks-workspace-title" data-tasks-target="workspaceTitle">Inbox</h1>
-                  <span class="tasks-workspace-count" data-tasks-target="workspaceCount" aria-live="polite"></span>
+                  <span class="tasks-context-trigger-host" data-sidebar-context-anchor="tasks-list"></span>
                 </div>
+                <span class="tasks-workspace-count" data-tasks-target="workspaceCount" aria-live="polite"></span>
               </header>
               <!-- Filter bar — selects are passed through to invoke list_tasks -->
               <div class="tasks-filter-bar jin-workspace-header__controls jin-action-group" role="group" aria-label="Filter tasks">
-              <button type="button" class="tasks-workspace-new jin-control jin-control--primary" data-action="click->tasks#focusNewTask"><i data-lucide="plus" aria-hidden="true"></i><span>New task</span></button><button type="button" class="jin-control jin-control--icon" data-action="click->tasks#manageTags" aria-label="Manage shared tags"><i data-lucide="tag" aria-hidden="true"></i></button>
+              <button type="button" class="jin-control jin-control--icon" data-action="click->tasks#manageTags" aria-label="Manage shared tags"><i data-lucide="tag" aria-hidden="true"></i></button>
               <button type="button" class="tasks-manage-columns jin-control jin-control--secondary" data-action="click->tasks#manageColumns" hidden>Columns</button>
               <button
                 type="button"
@@ -1586,6 +1586,7 @@
                   aria-pressed="false"
                 >Board</button>
               </div>
+              <button type="button" class="tasks-workspace-new jin-control jin-control--primary" data-action="click->tasks#focusNewTask"><i data-lucide="plus" aria-hidden="true"></i><span>New task</span></button>
               </div>
             </div>
 
@@ -1829,7 +1830,6 @@
         >
           <header class="notifications-header jin-route-header">
             <div>
-              <p class="notifications-header__eyebrow">Jin’s notification center</p>
               <h1 class="notifications-header__title jin-route-header__title" data-notification-copy="notificationCenter">Notifications</h1>
             </div>
             <div class="notifications-filters jin-segmented-control jin-action-group" role="group" aria-label="Filter notifications" data-notification-filter-group>
@@ -1975,7 +1975,7 @@
                 hidden
               >
                 <header class="settings-pane__header jin-route-header">
-                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-database-health-title" class="settings-pane__title">Database health</h2></div>
+                  <div class="settings-pane__title-row"><h2 id="settings-pane-database-health-title" class="settings-pane__title">Database health</h2><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span></div>
                   <p class="settings-pane__description">Check local storage and repair supported problems. Nothing is uploaded.</p>
                 </header>
 
@@ -2028,7 +2028,7 @@
                 hidden
               >
                 <header class="settings-pane__header jin-route-header">
-                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-calendars-title" class="settings-pane__title">Calendar connections</h2></div>
+                  <div class="settings-pane__title-row"><h2 id="settings-pane-calendars-title" class="settings-pane__title">Calendar connections</h2><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span></div>
                   <p class="settings-pane__description">Connect calendar accounts and review paused calendar changes.</p>
                 </header>
 
@@ -2233,7 +2233,7 @@
                 hidden
               >
                 <header class="settings-pane__header jin-route-header">
-                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-calendar-title" class="settings-pane__title" data-calendar-timezones-copy="calendar">Calendar</h2></div>
+                  <div class="settings-pane__title-row"><h2 id="settings-pane-calendar-title" class="settings-pane__title" data-calendar-timezones-copy="calendar">Calendar</h2><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span></div>
                   <p class="settings-pane__description" data-calendar-timezones-copy="calendarTimezonesDescription">Choose the clock Jin uses and up to two clocks to compare alongside it.</p>
                 </header>
                 <section id="calendar-timezones" class="settings-section settings-timezones" aria-labelledby="calendar-timezones-heading">
@@ -2279,7 +2279,7 @@
                 hidden
               >
                 <header class="settings-pane__header jin-route-header">
-                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-notifications-title" class="settings-pane__title">Notifications</h2></div>
+                  <div class="settings-pane__title-row"><h2 id="settings-pane-notifications-title" class="settings-pane__title">Notifications</h2><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span></div>
                   <p class="settings-pane__description">Manage system permission and verify that reminders can reach you.</p>
                 </header>
             <section class="settings-section notification-settings" aria-label="Notifications">
@@ -2329,7 +2329,7 @@
                 hidden
               >
                 <header class="settings-pane__header jin-route-header">
-                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-data-storage-title" class="settings-pane__title">Files &amp; backups</h2></div>
+                  <div class="settings-pane__title-row"><h2 id="settings-pane-data-storage-title" class="settings-pane__title">Files &amp; backups</h2><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span></div>
                   <p class="settings-pane__description">Check your workspace and create a verified portable copy when you need one.</p>
                 </header>
 
@@ -2545,7 +2545,7 @@
                 data-settings-pane-key="general"
               >
                 <header class="settings-pane__header jin-route-header">
-                  <div class="settings-pane__title-row"><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span><h2 id="settings-pane-general-title" class="settings-pane__title">General</h2></div>
+                  <div class="settings-pane__title-row"><h2 id="settings-pane-general-title" class="settings-pane__title">General</h2><span class="settings-context-trigger-host" data-sidebar-context-anchor="settings"></span></div>
                   <p class="settings-pane__description">Personalize Jin's appearance, language, motion, and readability.</p>
                 </header>
             <section class="settings-section" aria-label="Appearance">

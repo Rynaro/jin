@@ -1142,11 +1142,30 @@ async function verifyHiddenNativeNavigation(page) {
   const compactLink = (name) => page.getByRole('navigation', { name: 'Application navigation', exact: true })
     .getByRole('link', { name, exact: true });
   const compactTrigger = (name) => page.getByRole('button', { name, exact: true });
-  const sameCompactHeaderBaseline = (boxes) => {
-    const entries = Object.entries(boxes);
-    const origin = entries[0]?.[1];
-    if (!origin || entries.some(([, box]) => !box || Math.abs(box.x - origin.x) > 2 || Math.abs(box.y - origin.y) > 2)) {
-      throw new Error(`Compact route controls must share the same header baseline: ${JSON.stringify(boxes)}`);
+  let compactTitleBaseline;
+  const assertCompactTitle = async (selector, triggerName) => {
+    const title = page.locator(selector).filter({ visible: true });
+    await title.waitFor({ state: 'visible' });
+    const geometry = await title.evaluate((element, name) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      const trigger = [...document.querySelectorAll('.jin-page-context-trigger')]
+        .find(node => node.getAttribute('aria-label') === name && node.getBoundingClientRect().width > 0);
+      if (!trigger) throw new Error('Missing visible context trigger');
+      const menu = trigger.getBoundingClientRect();
+      return { x: text.left, y: text.top,
+        gap: menu.left - text.right, centerOffset: Math.abs((menu.top + menu.bottom - text.top - text.bottom) / 2),
+        fontSize: parseFloat(getComputedStyle(element).fontSize) };
+    }, triggerName);
+    if (geometry.gap < 0 || geometry.gap > 16 || geometry.centerOffset > 8) {
+      throw new Error(`Context menu must trail the visible title: ${selector} ${JSON.stringify(geometry)}`);
+    }
+    compactTitleBaseline ??= geometry;
+    for (const key of ['x', 'y', 'fontSize']) {
+      if (Math.abs(geometry[key] - compactTitleBaseline[key]) > 2) {
+        throw new Error(`Workspace title alignment differs for ${selector}: ${JSON.stringify(geometry)}`);
+      }
     }
   };
 
@@ -1160,13 +1179,9 @@ async function verifyHiddenNativeNavigation(page) {
 
   await compactLink('Tasks').click();
   await page.waitForFunction(() => document.querySelector('.jin-shell')?.dataset.activeSection === 'tasks');
-  const taskTitle = page.locator('.tasks-workspace-title');
   const taskLists = compactTrigger('Task lists');
   await taskLists.waitFor({ state: 'visible' });
-  const [taskTitleBox, taskListsBox] = await Promise.all([taskTitle.boundingBox(), taskLists.boundingBox()]);
-  if (!taskTitleBox || !taskListsBox || Math.abs(taskTitleBox.y - taskListsBox.y) > 12 || taskListsBox.x + taskListsBox.width > taskTitleBox.x + 1) {
-    throw new Error(`Task lists must lead the workspace title on the shared header row: ${JSON.stringify({ taskTitleBox, taskListsBox })}`);
-  }
+  await assertCompactTitle('.tasks-workspace-title', 'Task lists');
   await taskLists.click();
   await page.locator('[data-sidebar-context="tasks"]').waitFor({ state: 'visible' });
   await taskLists.click();
@@ -1176,7 +1191,7 @@ async function verifyHiddenNativeNavigation(page) {
   await page.waitForFunction(() => document.querySelector('.jin-shell')?.dataset.activeSection === 'notes');
   const folders = compactTrigger('Folders');
   await folders.waitFor({ state: 'visible' });
-  const foldersBox = await folders.boundingBox();
+  await assertCompactTitle('.notes-workspace-title', 'Folders');
   await folders.click();
   await page.locator('[data-sidebar-context="notes"]').waitFor({ state: 'visible' });
   await folders.click();
@@ -1186,17 +1201,14 @@ async function verifyHiddenNativeNavigation(page) {
   await page.waitForFunction(() => document.querySelector('.jin-shell')?.dataset.activeSection === 'events');
   const calendars = compactTrigger('Calendars');
   await calendars.waitFor({ state: 'visible' });
-  const monthCalendarsBox = await calendars.boundingBox();
+  await assertCompactTitle('.calendar-month-view .calendar-month-label', 'Calendars');
   await calendars.click();
   await page.locator('[data-sidebar-context="events"]').waitFor({ state: 'visible' });
   await calendars.click();
   await page.locator('[data-sidebar-context="events"]').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Day', exact: true }).click();
   await calendars.waitFor({ state: 'visible' });
-  const dayCalendarsBox = await calendars.boundingBox();
-  if (!monthCalendarsBox || !dayCalendarsBox || Math.abs(monthCalendarsBox.x - dayCalendarsBox.x) > 2 || Math.abs(monthCalendarsBox.y - dayCalendarsBox.y) > 2) {
-    throw new Error(`Calendar context control moved between Month and Day: ${JSON.stringify({ monthCalendarsBox, dayCalendarsBox })}`);
-  }
+  await assertCompactTitle('.calendar-day-view .calendar-month-label', 'Calendars');
   await page.evaluate(() => {
     localStorage.setItem('jin:event-locale', 'pt-BR');
     window.dispatchEvent(new Event('jin:event-locale-changed'));
@@ -1251,13 +1263,12 @@ async function verifyHiddenNativeNavigation(page) {
   await page.waitForFunction(() => document.querySelector('.jin-shell')?.dataset.activeSection === 'settings');
   const settingsCategories = compactTrigger('Settings categories');
   await settingsCategories.waitFor({ state: 'visible' });
-  const settingsBox = await settingsCategories.boundingBox();
+  await assertCompactTitle('.settings-pane__title', 'Settings categories');
   await settingsCategories.click();
   await page.locator('[data-sidebar-context="settings"]').waitFor({ state: 'visible' });
   await settingsCategories.click();
   await page.locator('[data-sidebar-context="settings"]').waitFor({ state: 'hidden' });
 
-  sameCompactHeaderBaseline({ tasks: taskListsBox, notes: foldersBox, calendarMonth: monthCalendarsBox, calendarDay: dayCalendarsBox, settings: settingsBox });
 
   // At the real 1100px split seam, an open Note covers and inerts its list.
   // The route control must move to the live detail header instead of leaving

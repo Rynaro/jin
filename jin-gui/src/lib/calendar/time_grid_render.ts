@@ -310,7 +310,9 @@ export function renderTimeGrid(options: TimeGridRenderOptions): RenderedTimeGrid
     dateButton.addEventListener('click', () => options.onDate(date));
     header.appendChild(dateButton);
   });
-  surface.appendChild(header);
+  const bands = document.createElement('div');
+  bands.className = 'calendar-timegrid__bands';
+  bands.appendChild(header);
 
   const allDay = document.createElement('div');
   allDay.className = 'calendar-timegrid__all-day';
@@ -320,10 +322,15 @@ export function renderTimeGrid(options: TimeGridRenderOptions): RenderedTimeGrid
   const allDayTrack = document.createElement('div');
   allDayTrack.className = 'calendar-timegrid__all-day-track';
   allDayTrack.setAttribute('aria-label', eventMessage('allDayLane', options.locale));
+  if (model.allDaySpans.length) {
+    allDayTrack.setAttribute('role', 'region');
+    allDayTrack.tabIndex = 0;
+  }
   allDayTrack.style.setProperty('--calendar-all-day-lanes', String(Math.max(1, ...model.allDaySpans.map(span => span.laneCount), 1)));
   model.allDaySpans.forEach(span => allDayTrack.appendChild(buildAllDayButton(span, options.locale, options.onEvent)));
   allDay.append(allDayLabel, allDayTrack);
-  surface.appendChild(allDay);
+  bands.appendChild(allDay);
+  surface.appendChild(bands);
 
   const body = document.createElement('div');
   body.className = 'calendar-timegrid__body';
@@ -524,8 +531,8 @@ export function renderTimeGrid(options: TimeGridRenderOptions): RenderedTimeGrid
     const summary = document.createElement('summary');
     summary.textContent = agendaLabel;
     const chevron = document.createElement('span');
-    chevron.className = 'jin-chevron jin-chevron--disclosure';
-    chevron.dataset.direction = 'right';
+    chevron.className = 'jin-chevron jin-chevron--picker';
+    chevron.dataset.direction = 'down';
     chevron.setAttribute('aria-hidden', 'true');
     summary.append(chevron);
     disclosure.append(summary, agenda);

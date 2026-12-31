@@ -892,17 +892,23 @@ body:has(.jin-content-body[data-section-name="today"]:not(.hidden)):not(:has(#ji
  * facts the quieter day-planning composition approved for the shared shell.
  * They intentionally do not manufacture an event, task, or relationship. */
 .jin-content-body[data-section-name='today'] {
+  padding: 0;
   background: var(--workspace-canvas);
 }
 
 .today-workspace-bar {
-  min-block-size: 58px;
-  padding-inline: max(var(--workspace-page-padding), var(--space-3));
-  background: var(--workspace-context, var(--workspace-chrome));
+  align-items: flex-start;
+  min-block-size: var(--workspace-header-min-size);
+  padding: var(--route-header-block) var(--workspace-page-padding) var(--space-2);
+  background: var(--workspace-canvas);
 }
 
+.today-workspace-bar > .today-workspace-drag { position: absolute; inset-block-start: 0; inset-inline: 0; block-size: 6px; }
+.today-workspace-bar .today-date-nav { align-self: center; }
+
 .today-workspace-bar__identity {
-  font-weight: 700;
+  font: var(--workspace-route-title-weight) var(--workspace-route-title-size) / var(--workspace-route-title-line) var(--font-text);
+  letter-spacing: var(--workspace-title-tracking);
 }
 
 .today-page-inner {

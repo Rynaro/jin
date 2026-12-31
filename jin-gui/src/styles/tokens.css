@@ -269,6 +269,7 @@
   --workspace-section-gap: var(--space-4);
   /* System primitives describe hierarchy and state, never a route's data. */
   --route-header-block: var(--space-3);
+  --workspace-header-min-size: 6rem;
   --route-header-inline: var(--workspace-page-padding);
   --field-group-gap: var(--space-1);
   --callout-info-wash: var(--operational-wash);

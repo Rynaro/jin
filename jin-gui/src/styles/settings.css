@@ -56,14 +56,14 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior-block: contain;
-  padding: var(--space-3) var(--workspace-page-padding) var(--workspace-page-padding);
+  padding: var(--route-header-block) var(--workspace-page-padding) var(--workspace-page-padding);
   border-radius: 0;
 }
 
 .settings-pane {
   inline-size: min(100%, 760px);
   min-inline-size: 0;
-  margin-inline: auto;
+  margin-inline: 0 auto;
 }
 
 /* Settings normally inherits the generic content-body gutter in addition to
@@ -73,7 +73,7 @@
   margin-inline: 0 auto;
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .settings-workspace {
-  padding-block-start: var(--compact-context-block-start);
+  padding-block-start: var(--route-header-block);
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .settings-pane__title-row {
   column-gap: var(--space-1);
@@ -1484,7 +1484,7 @@
 
 @media (max-width: 700px) {
   .settings-view__heading,
-  .settings-pane__title { font-size: var(--text-title1-size); }
+  .settings-pane__title { font-size: var(--workspace-route-title-size); }
 }
 
 .settings-section {

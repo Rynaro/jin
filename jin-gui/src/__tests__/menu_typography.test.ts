@@ -11,7 +11,8 @@ describe('compact scope and navigation typography', () => {
   const settings = read('../styles/settings.css');
 
   it('keeps compact scope controls quieter than the navigation list they reveal', () => {
-    expect(sidebar).toMatch(/\.jin-page-context-trigger:not\(\[hidden\]\) \{[\s\S]*?color: var\(--label\);[\s\S]*?font: 500 var\(--text-subheadline-size\)\/var\(--text-subheadline-line\) var\(--font-text\);/);
+    expect(sidebar).toMatch(/\.jin-page-context-trigger:not\(\[hidden\]\) \{[\s\S]*?background: transparent;[\s\S]*?color: var\(--label-secondary\);/);
+    expect(sidebar).toMatch(/\.jin-page-context-trigger\[aria-expanded='true'\] > \.jin-chevron \{ --jin-chevron-angle: 180deg; \}/);
   });
 
   it('keeps navigation rows readable at the shared list scale', () => {
@@ -24,7 +25,7 @@ describe('compact scope and navigation typography', () => {
   });
 
   it('keeps compact scope and Settings rows at a coarse-pointer target', () => {
-    expect(sidebar).toMatch(/@media \(pointer: coarse\), \(max-width: 720px\) \{[\s\S]*?\.jin-shell\[data-nav-presentation='desktop'\]\[data-nav-visible='false'\] \.jin-page-context-trigger:not\(\[hidden\]\) \{[\s\S]*?min-block-size: var\(--coarse-hit-target\);/);
+    expect(sidebar).toMatch(/@media \(pointer: coarse\) \{[\s\S]*?\.jin-shell\[data-nav-presentation='desktop'\]\[data-nav-visible='false'\] \.jin-page-context-trigger:not\(\[hidden\]\) \{[\s\S]*?min-block-size: var\(--coarse-hit-target\);/);
     expect(settings).toMatch(/@media \(pointer: coarse\), \(max-width: 720px\) \{[\s\S]*?\.settings-nav__item \{ min-block-size: var\(--coarse-hit-target\); \}/);
   });
 });

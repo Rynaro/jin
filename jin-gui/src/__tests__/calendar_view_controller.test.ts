@@ -707,6 +707,23 @@ describe('CalendarViewController safety and mode invariants', () => {
     expect(document.querySelector('[data-calendar-view-target="dayView"]')?.classList.contains('hidden')).toBe(false);
   });
 
+  it('keeps the same title and action group in Month, Week and Day', () => {
+    const setMode = (controller as unknown as { setViewMode(mode: 'month' | 'week' | 'day'): void }).setViewMode.bind(controller);
+    for (const mode of ['month', 'week', 'day'] as const) {
+      setMode(mode);
+      const panel = document.querySelector(`[data-calendar-view-target="${mode === 'day' ? 'dayView' : 'monthView'}"]`)!;
+      const header = panel.querySelector('.calendar-month-controls')!;
+      const identity = header.querySelector('.calendar-month-leading')!;
+      const actions = header.querySelector('.calendar-header-actions')!;
+      expect(identity.querySelector('.calendar-month-label')?.nextElementSibling)
+        .toBe(identity.querySelector('.calendar-context-trigger-host'));
+      expect(actions.querySelector('.calendar-view-switch')).toBeTruthy();
+      expect(actions.querySelector('.calendar-month-nav')).toBeTruthy();
+      expect(actions.querySelector('.calendar-global-add')).toBeTruthy();
+      expect(header.querySelector('.calendar-header-meta .calendar-timezones')).toBeTruthy();
+    }
+  });
+
   it('keeps a localized Day date with its persistent picker and sidebar context', () => {
     localStorage.setItem('jin:event-locale', 'pt-BR');
     controller.localeChanged();
@@ -715,9 +732,19 @@ describe('CalendarViewController safety and mode invariants', () => {
     const header = document.querySelector('[data-calendar-view-target="dayView"] .calendar-month-header')!;
     expect(header.querySelector('.calendar-workspace-title')).toBeNull();
     expect(header.querySelector<HTMLElement>('.calendar-context-trigger-host')?.dataset.sidebarContextAnchor).toBe('events');
+    expect(header.querySelector('.calendar-month-label')?.nextElementSibling)
+      .toBe(header.querySelector('.calendar-context-trigger-host'));
     expect(header.querySelector('.calendar-view-controls .calendar-view-switch')).not.toBeNull();
     expect(header.querySelector('.calendar-back-btn')).toBeNull();
-    expect(header.querySelector('.calendar-month-label')?.textContent).toBe('domingo, 22 de novembro de 2026');
+    const title = header.querySelector('.calendar-month-label');
+    expect(title?.querySelector('.calendar-day-title')?.textContent).toBe(new Date('2026-11-22T12:00:00').toLocaleDateString('pt-BR', {
+      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+    }));
+    expect(title?.getAttribute('aria-label')).toBe('domingo, 22 de novembro de 2026');
+    expect(title?.getAttribute('title')).toBe('domingo, 22 de novembro de 2026');
+    const actions = header.querySelector('.calendar-header-actions');
+    expect(actions?.querySelector('.calendar-view-switch')).toBeTruthy();
+    expect(actions?.querySelector('.calendar-month-nav')).toBeTruthy();
   });
 
   it('keeps month event chips on the companion preview path', async () => {

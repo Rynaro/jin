@@ -8,6 +8,84 @@ use jin_core::model::event::{TemporalValue, ValueType};
 use jin_core::ops::{self, api, events, notes, tasks};
 use tempfile::TempDir;
 
+#[test]
+fn list_events_with_missing_indexed_canonical_file() {
+    let tmp = make_root();
+    let create = |title: &str| {
+        let start = chrono::NaiveDate::from_ymd_opt(2026, 7, 1)
+            .unwrap()
+            .and_hms_opt(14, 0, 0)
+            .unwrap();
+        let end = start + chrono::Duration::hours(1);
+        events::create_event(
+            &tmp.path().join("events"),
+            events::CreateEventParams {
+                title: title.to_string(),
+                body: String::new(),
+                start: TemporalValue::DateTime(start),
+                end: TemporalValue::DateTime(end),
+                start_value_type: ValueType::DateTime,
+                end_value_type: ValueType::DateTime,
+                is_all_day: false,
+                start_tzid: Some("UTC".to_string()),
+                end_tzid: Some("UTC".to_string()),
+                floating: false,
+                ical_uid: None,
+                description: None,
+                location: None,
+                attendees: None,
+                conference_data: None,
+                reminders: None,
+            },
+        )
+        .unwrap()
+    };
+    let healthy = create("Healthy");
+    let missing = create("Moved");
+    api::refresh(tmp.path()).unwrap();
+    let path =
+        jin_core::store::fs::find_event_path(&tmp.path().join("events"), &missing.frontmatter.id)
+            .unwrap();
+    let moved = tmp.path().join("temporarily-moved-event.md");
+    std::fs::rename(&path, &moved).unwrap();
+    let listed = api::list_events(tmp.path(), false);
+    std::fs::rename(&moved, &path).unwrap();
+    let listed = listed.expect("a stale indexed event must not hide healthy events");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, healthy.frontmatter.id);
+    assert_eq!(api::list_events(tmp.path(), false).unwrap().len(), 2);
+
+    let original = std::fs::read(&path).unwrap();
+    std::fs::write(&path, b"invalid event").unwrap();
+    let malformed = api::list_events(tmp.path(), false);
+    std::fs::write(&path, &original).unwrap();
+    assert!(
+        malformed.is_err(),
+        "malformed canonical events remain errors"
+    );
+
+    #[cfg(unix)]
+    {
+        std::fs::rename(&path, &moved).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("absent-target"), &path).unwrap();
+        let dangling = api::list_events(tmp.path(), false);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::rename(&moved, &path).unwrap();
+        assert!(dangling.is_err(), "dangling symlinks remain errors");
+    }
+
+    let events = tmp.path().join("events");
+    let unavailable = tmp.path().join("unavailable-events");
+    std::fs::rename(&events, &unavailable).unwrap();
+    let unavailable_result = api::list_events(tmp.path(), false);
+    std::fs::rename(&unavailable, &events).unwrap();
+    assert!(
+        unavailable_result.is_err(),
+        "missing event directory remains an error"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
 fn make_root() -> TempDir {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();

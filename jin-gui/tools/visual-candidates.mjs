@@ -222,6 +222,224 @@ async function assertResponsiveContract(page, scenario) {
   }
 }
 
+// Compare real title boxes across routes in one normal-text desktop session.
+async function assertWorkspaceTitleAlignment(browser, fixtureSource) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 }, locale: 'en-US', timezoneId: 'UTC',
+    reducedMotion: 'reduce', colorScheme: 'light',
+  });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem('jin_sidebar', JSON.stringify({ version: 2, expanded: false }));
+    });
+    await context.addInitScript({ content: fixtureSource });
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date('2026-08-20T10:00:00Z'));
+    await page.route(`${origin}/**`, fulfillDist);
+    await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+    if (!await page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function')) {
+      throw new Error('workspace title alignment requires the fixture bridge');
+    }
+    const shell = page.locator('.jin-shell');
+    if (await shell.getAttribute('data-nav-presentation') !== 'desktop' ||
+        await shell.getAttribute('data-nav-visible') !== 'false') {
+      throw new Error('workspace title alignment requires collapsed desktop navigation');
+    }
+    const routes = [
+      ['Today — agenda view', '.today-workspace-bar__identity'],
+      ['Tasks', '.tasks-workspace-title'],
+      ['Notes', '.notes-workspace-title'],
+      ['Calendar', '.calendar-month-label'],
+      [/^Notifications(?:,|$)/, '.notifications-header__title'],
+      ['Settings', '.settings-pane:not([hidden]) .settings-pane__title'],
+    ];
+    let baseline;
+    for (const [name, selector] of routes) {
+      await selectSection(page, name);
+      const title = page.getByRole('main').locator(selector);
+      await title.waitFor({ state: 'visible' });
+      await page.evaluate(() => document.fonts.ready);
+      const geometry = await title.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const main = document.querySelector('main').getBoundingClientRect();
+        return {
+          x: bounds.left - main.left, y: bounds.top - main.top,
+          fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
+        };
+      });
+      if (!baseline) baseline = geometry;
+      for (const key of ['x', 'y', 'fontSize']) {
+        if (!Number.isFinite(geometry[key]) || Math.abs(geometry[key] - baseline[key]) > 2) {
+          throw new Error(`${name} title ${key} differs from Today (${geometry[key]} vs ${baseline[key]})`);
+        }
+      }
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+// Exercise the same calendar toolbar with localized labels and three clocks.
+async function assertCalendarHeaderAlignment(browser, fixtureSource) {
+  const context = await browser.newContext({
+    viewport: { width: 1200, height: 800 }, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce',
+  });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem('jin_sidebar', JSON.stringify({ version: 2, expanded: false }));
+      localStorage.setItem('jin:event-locale', 'pt-BR');
+    });
+    await context.addInitScript({ content: fixtureSource });
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date('2026-08-20T10:00:00Z'));
+    await page.route(`${origin}/**`, fulfillDist);
+    await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      document.documentElement.dataset.nativeMacosOverlay = 'true';
+      const config = await window.__TAURI_INTERNALS__.invoke('set_timezones', {
+        displayTz: 'America/Sao_Paulo', comparisonTzs: ['America/Edmonton', 'America/Toronto'],
+      });
+      window.dispatchEvent(new CustomEvent('jin:timezones-changed', { detail: config }));
+    });
+    await selectSection(page, 'Calendar');
+    let baseline;
+    for (const mode of ['Mês', 'Semana', 'Dia']) {
+      const header = page.locator('.calendar-month-controls:visible');
+      const button = header.getByRole('button', { name: mode, exact: true });
+      await button.click();
+      await page.waitForFunction(label => Array.from(document.querySelectorAll('.calendar-month-controls .calendar-view-switch__button'))
+        .some(element => element.textContent === label && element.getAttribute('aria-pressed') === 'true' && element.getBoundingClientRect().width > 0), mode);
+      await header.locator('.calendar-timezones__entry').nth(2).waitFor({ state: 'visible' });
+      await page.evaluate(() => document.fonts.ready);
+      const geometry = await header.evaluate(element => {
+        const title = element.querySelector('.calendar-month-label');
+        const text = title.querySelector('.calendar-day-title:not(.calendar-day-title--compact)') || title;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const textBounds = range.getBoundingClientRect();
+        const disclosure = element.querySelector('.jin-page-context-trigger').getBoundingClientRect();
+        const box = selector => {
+          const rect = element.querySelector(selector).getBoundingClientRect();
+          return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        };
+        return { gap: disclosure.left - textBounds.right, view: box('.calendar-view-switch'),
+          navigation: box('.calendar-month-nav'), add: box('.calendar-global-add') };
+      });
+      if (geometry.gap < 0 || geometry.gap > 16) throw new Error(`${mode} calendar disclosure is ${geometry.gap}px from title`);
+      baseline ??= geometry;
+      for (const group of ['view', 'navigation', 'add']) for (const axis of ['x', 'y', 'width', 'height']) {
+        if (Math.abs(geometry[group][axis] - baseline[group][axis]) > 2) {
+          throw new Error(`${mode} calendar ${group} ${axis} moved (${geometry[group][axis]} vs ${baseline[group][axis]})`);
+        }
+      }
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+async function assertCalendarAgendaExpansion(browser, fixtureSource) {
+  const context = await browser.newContext({
+    viewport: { width: 1200, height: 800 }, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce',
+  });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem('jin_sidebar', JSON.stringify({ version: 2, expanded: false }));
+      localStorage.setItem('jin.fixture.calendarScenario', 'dense');
+    });
+    await context.addInitScript({ content: fixtureSource });
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date('2026-08-20T10:00:00Z'));
+    await page.route(`${origin}/**`, fulfillDist);
+    await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+    await selectSection(page, 'Calendar');
+    await page.locator('.calendar-day-button[data-date="2026-08-20"]').click();
+    for (const mode of ['Week', 'Day']) {
+      await page.locator('.calendar-month-controls:visible').getByRole('button', { name: mode, exact: true }).click();
+      const layout = page.locator('.calendar-timegrid__layout:visible');
+      const scroller = layout.locator('.calendar-timegrid__scroller');
+      const disclosure = layout.locator('.calendar-timegrid__agenda-disclosure');
+      await disclosure.waitFor({ state: 'visible' });
+      await scroller.evaluate(element => { element.scrollTop = 150; });
+      const measure = () => layout.evaluate(element => {
+        const grid = element.querySelector('.calendar-timegrid__scroller');
+        const agenda = element.querySelector('.calendar-timegrid__agenda-disclosure');
+        const box = node => {
+          const { top, bottom, height } = node.getBoundingClientRect();
+          return { top, bottom, height };
+        };
+        const items = [...agenda.querySelectorAll('.calendar-timegrid__agenda-item')];
+        const agendaBox = box(agenda);
+        return { workspace: box(element.closest('.jin-content-body')), layout: box(element), grid: box(grid), agenda: agendaBox, scrollTop: grid.scrollTop,
+          visibleItems: items.filter(item => {
+            const rect = box(item);
+            return rect.height > 0 && rect.top >= agendaBox.top && rect.bottom <= agendaBox.bottom + 1;
+          }).length };
+      });
+      const before = await measure();
+      if (Math.abs(before.agenda.bottom - before.workspace.bottom) > 2) {
+        throw new Error(`${mode} closed Agenda leaves unused workspace: ${JSON.stringify(before)}`);
+      }
+      await disclosure.locator('summary').click();
+      await page.waitForFunction(() => document.querySelector('.calendar-timegrid__agenda-disclosure[open]'));
+      const open = await measure();
+      if (open.grid.top !== before.grid.top || open.scrollTop !== before.scrollTop || open.visibleItems < 2 ||
+          open.agenda.top < open.grid.bottom - 1 || Math.abs(open.agenda.bottom - open.workspace.bottom) > 2) {
+        throw new Error(`${mode} Agenda did not open below the visible timeline: ${JSON.stringify({ before, open })}`);
+      }
+      const items = disclosure.locator('.calendar-timegrid__agenda-item');
+      await items.last().focus();
+      for (let index = await items.count() - 1; index > 0; index--) {
+        await page.keyboard.press('Shift+Tab');
+        const visible = await disclosure.evaluate(element => {
+          const active = document.activeElement;
+          if (!active?.classList.contains('calendar-timegrid__agenda-item')) return false;
+          const item = active.getBoundingClientRect();
+          const summary = element.querySelector('summary').getBoundingClientRect();
+          return item.top >= summary.bottom - 1 && item.bottom <= element.getBoundingClientRect().bottom + 1;
+        });
+        if (!visible) throw new Error(`${mode} reverse Agenda navigation obscured a focused item`);
+      }
+      await disclosure.locator('summary').press('Enter');
+      await page.waitForFunction(() => !document.querySelector('.calendar-timegrid__agenda-disclosure[open]'));
+      const after = await measure();
+      if (Math.abs(after.grid.height - before.grid.height) > 2 || after.scrollTop !== before.scrollTop) {
+        throw new Error(`${mode} Agenda did not restore the timeline: ${JSON.stringify({ before, after })}`);
+      }
+      const track = scroller.locator('.calendar-timegrid__all-day-track');
+      await disclosure.locator('summary').click();
+      const tallTrack = await track.evaluate(element => {
+        const previous = element.style.getPropertyValue('--calendar-all-day-lanes');
+        element.style.setProperty('--calendar-all-day-lanes', '20');
+        const bands = element.closest('.calendar-timegrid__bands').getBoundingClientRect();
+        const viewport = element.closest('.calendar-timegrid__scroller').getBoundingClientRect();
+        const result = { scrollHeight: element.scrollHeight, clientHeight: element.clientHeight,
+          timedSpace: viewport.bottom - bands.bottom };
+        element.style.setProperty('--calendar-all-day-lanes', previous);
+        return result;
+      });
+      if (tallTrack.scrollHeight <= tallTrack.clientHeight || tallTrack.timedSpace < 40) {
+        throw new Error(`${mode} dense all-day lanes hide timed slots: ${JSON.stringify(tallTrack)}`);
+      }
+      await disclosure.locator('summary').click();
+    }
+    await page.setViewportSize({ width: 980, height: 480 });
+    for (const mode of ['Week', 'Day']) {
+      await page.locator('.calendar-month-controls:visible').getByRole('button', { name: mode, exact: true }).click();
+      const disclosure = page.locator('.calendar-timegrid__agenda-disclosure:visible');
+      await disclosure.locator('summary').click();
+      const lastItem = disclosure.locator('.calendar-timegrid__agenda-item').last();
+      await lastItem.focus();
+      if (!await lastItem.evaluate(element => document.activeElement === element)) {
+        throw new Error(`${mode} short-window Agenda item cannot receive focus`);
+      }
+      await disclosure.locator('summary').click();
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 async function runResponsiveContracts() {
   await assertFreshBuild();
   const fixtureSource = await readFile(fixtureScript, 'utf8');
@@ -257,6 +475,9 @@ async function runResponsiveContracts() {
         await context.close();
       }
     }
+    await assertWorkspaceTitleAlignment(browser, fixtureSource);
+    await assertCalendarHeaderAlignment(browser, fixtureSource);
+    await assertCalendarAgendaExpansion(browser, fixtureSource);
   } finally {
     await browser.close();
   }

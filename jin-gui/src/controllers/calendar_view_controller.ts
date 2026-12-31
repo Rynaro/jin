@@ -1334,12 +1334,31 @@ export default class CalendarViewController extends Controller {
     const monthYearLabel = document.createElement('h2');
     monthYearLabel.className = 'calendar-month-label jin-route-header__title';
     const selected = new Date(`${this.selectedDate || this.toISODate(new Date())}T12:00:00`);
-    monthYearLabel.textContent = this.viewMode === 'day'
-      ? selected.toLocaleDateString(resolveEventLocale(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-      : this.viewMode === 'week'
-        ? selected.toLocaleDateString(resolveEventLocale(), { month: 'long', year: 'numeric' })
-        : new Date(this.currentYear, this.currentMonth - 1, 1)
-          .toLocaleDateString(resolveEventLocale(), { month: 'long', year: 'numeric' });
+    const locale = resolveEventLocale();
+    if (this.viewMode === 'day') {
+      const dayTitle = document.createElement('span');
+      dayTitle.className = 'calendar-day-title';
+      dayTitle.setAttribute('aria-hidden', 'true');
+      dayTitle.textContent = selected.toLocaleDateString(locale, {
+        weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+      });
+      const compactTitle = document.createElement('span');
+      compactTitle.className = 'calendar-day-title--compact';
+      compactTitle.setAttribute('aria-hidden', 'true');
+      compactTitle.textContent = selected.toLocaleDateString(locale, {
+        month: 'short', day: 'numeric', year: 'numeric',
+      });
+      monthYearLabel.append(dayTitle, compactTitle);
+      const fullDate = selected.toLocaleDateString(locale, {
+        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
+      });
+      monthYearLabel.setAttribute('aria-label', fullDate);
+      monthYearLabel.title = fullDate;
+    } else {
+      const date = this.viewMode === 'week'
+        ? selected : new Date(this.currentYear, this.currentMonth - 1, 1);
+      monthYearLabel.textContent = date.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+    }
 
     const navContainer = document.createElement('div');
     navContainer.className = 'calendar-month-nav jin-action-group';
@@ -1372,7 +1391,6 @@ export default class CalendarViewController extends Controller {
 
     const controls = document.createElement('div');
     controls.className = 'calendar-month-controls jin-route-header';
-    if (this.viewMode === 'day') controls.classList.add('calendar-month-controls--day');
     const dragRegion = document.createElement('span');
     dragRegion.className = 'calendar-workspace-drag';
     dragRegion.setAttribute('data-tauri-drag-region', '');
@@ -1382,23 +1400,24 @@ export default class CalendarViewController extends Controller {
     const contextHost = document.createElement('span');
     contextHost.className = 'calendar-context-trigger-host';
     contextHost.dataset.sidebarContextAnchor = 'events';
-    leading.append(contextHost);
+    const titleRow = document.createElement('div');
+    titleRow.className = 'calendar-title-row';
     const viewControls = document.createElement('div');
     viewControls.className = 'calendar-view-controls jin-action-group';
-    if (this.viewMode !== 'day') {
-      const title = document.createElement('span');
-      title.className = 'calendar-workspace-title';
-      title.textContent = eventMessage('calendar');
-      identity.append(title);
-    }
-    identity.append(monthYearLabel);
+    titleRow.append(monthYearLabel, contextHost);
+    identity.append(titleRow);
+    const metadata = document.createElement('div');
+    metadata.className = 'calendar-header-meta';
     const zones = this.createTimezoneSummary();
-    if (zones) identity.append(zones);
-    identity.append(this.createCalendarSyncIndicator());
+    if (zones) metadata.append(zones);
+    metadata.append(this.createCalendarSyncIndicator());
     leading.append(identity);
     viewControls.append(this.createViewSwitch());
-    controls.append(dragRegion, leading, viewControls, navContainer);
-    if (this.addButton) controls.appendChild(this.addButton);
+    const actions = document.createElement('div');
+    actions.className = 'calendar-header-actions jin-action-group';
+    actions.append(viewControls, navContainer);
+    if (this.addButton) actions.append(this.addButton);
+    controls.append(dragRegion, leading, actions, metadata);
     header.append(controls);
     return header;
   }
