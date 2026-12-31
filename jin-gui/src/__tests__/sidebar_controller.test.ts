@@ -245,6 +245,24 @@ describe('one adaptive SidebarController', () => {
     expect(document.activeElement).toBe(contextReveal());
   });
 
+  it('places contextual disclosures after workspace titles in reading and keyboard order', async () => {
+    await mount();
+    toggle().click();
+    for (const [section, anchor, heading] of [
+      ['tasks', 'tasks-list', '.tasks-workspace-title'],
+      ['notes', 'notes-list', '.notes-workspace-title'],
+      ['settings', 'settings', '.settings-pane__title'],
+    ]) {
+      window.dispatchEvent(new CustomEvent('jin:route-committed', { detail: { section } }));
+      const host = contextReveal().parentElement!;
+      const title = host.parentElement?.querySelector(heading);
+      expect(title).toBeTruthy();
+      expect(title?.nextElementSibling).toBe(host);
+      expect(contextReveal().parentElement?.dataset.sidebarContextAnchor, section).toBe(anchor);
+      expect(contextReveal().getAttribute('aria-label')).toBeTruthy();
+    }
+  });
+
   it('does not render a generic context action for Today or Notifications', async () => {
     await mount();
     toggle().click();

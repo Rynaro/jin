@@ -355,43 +355,40 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-half);
-  min-block-size: 32px;
+  min-inline-size: var(--control-height-prominent);
+  min-block-size: var(--control-height-prominent);
   margin: 0;
-  padding: var(--space-half) var(--space-1);
-  border: 1px solid var(--separator);
+  padding: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--workspace-canvas);
-  color: var(--label);
-  font: 500 var(--text-subheadline-size)/var(--text-subheadline-line) var(--font-text);
+  background: transparent;
+  color: var(--label-secondary);
   cursor: pointer;
 }
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger:hover { background: var(--workspace-row-hover); }
+.jin-page-context-trigger > span:first-child { display: none; }
+.jin-page-context-trigger[aria-expanded='true'] > .jin-chevron { --jin-chevron-angle: 180deg; }
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger:hover,
+.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger[aria-expanded='true'] {
+  background: var(--workspace-row-hover);
+  color: var(--label);
+}
 .jin-page-context-trigger[hidden] { display: none; }
-@media (pointer: coarse), (max-width: 720px) {
+@media (pointer: coarse) {
   .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-page-context-trigger:not([hidden]) {
+    min-inline-size: var(--coarse-hit-target);
     min-block-size: var(--coarse-hit-target);
   }
 }
 .notes-workspace-title-row,
 .tasks-workspace-title-row,
-.settings-pane__title-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-half); min-inline-size: 0; }
-.tasks-workspace-title-row { display: grid; gap: var(--space-half); }
+.settings-pane__title-row { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--space-half); min-inline-size: 0; max-inline-size: 100%; }
+.notes-workspace-title-row > h1,
+.settings-pane__title-row > h2 { min-inline-size: 0; overflow-wrap: anywhere; }
 [data-sidebar-context-anchor]:empty { display: none; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] [data-sidebar-context-anchor]:not(:empty) {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-}
-/* Compact workspaces keep their own header composition, but the contextual
- * route control begins at the same content rhythm instead of being vertically
- * centred inside headers of unrelated heights.  Each owner supplies only the
- * small offset needed after its existing in-flow header padding. */
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] [data-sidebar-context-anchor]:not(:empty) {
-  align-self: flex-start;
-}
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .notes-list-pane__header {
-  --workspace-pane-inline: var(--workspace-page-padding);
 }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-toggle__icon--close { display: none; }
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-sidebar-toggle__icon--open { display: block; }
@@ -638,6 +635,7 @@
 }
 /* Compact native navigation reserves traffic-light width in the rail itself.
  * The workspace keeps a shallow hit-testable drag band without a second toolbar. */
+:root[data-native-macos-overlay='true'] .jin-shell:is([data-active-section='settings'], [data-active-section='notifications']) .jin-content > .jin-native-content-drag,
 :root[data-native-macos-overlay='true'] .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .jin-content > .jin-native-content-drag {
   display: block !important;
   position: absolute;

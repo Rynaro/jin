@@ -1289,12 +1289,12 @@ button.task-due-chip {
   min-block-size: 0;
 }
 
-/* Month is a document-like field, while Week and Day reserve their one
- * intentional vertical scrollbar for the chronological timeline. */
+/* Week and Day fill the workspace below their shared header. */
 .calendar-month-view--timeline,
 .calendar-day-view--timeline {
+  block-size: 100%;
+  min-block-size: 0;
   overflow: hidden;
-  block-size: max(34rem, calc(100dvh - 9rem));
 }
 
 .calendar-month-view--timeline > [data-calendar-view-target='monthViewContent'],
@@ -1314,52 +1314,43 @@ button.task-due-chip {
   min-block-size: 0;
 }
 
-.calendar-month-view--timeline .calendar-timegrid__scroller,
-.calendar-day-view--timeline .calendar-timegrid__scroller {
-  flex: 1 1 auto;
-  min-block-size: 0;
-  max-block-size: min(68dvh, 46rem);
-}
+.calendar-day-view--timeline .calendar-day-panel { gap: 0; }
 
-/* A very short Day viewport cannot keep both its identity controls and a
- * useful timeline slice. Let the Day field be the one vertical scroller in
- * that constrained case, carrying the full chronology and untimed due cards
- * together instead of collapsing the timeline below a usable height. */
+/* Short windows and enlarged text can scroll the route as a whole. Retain
+ * a useful timeline viewport and keep its Agenda reachable below it. */
 @media (max-height: 520px) {
-  .calendar-month-view--timeline { block-size: 34rem; }
-  .calendar-day-view--timeline {
+  .jin-content-body[data-section-name='events']:has(:is(.calendar-month-view--timeline, .calendar-day-view--timeline):not(.hidden)) {
     overflow-y: auto;
-    block-size: auto;
   }
-
-  .calendar-day-view--timeline .calendar-day-panel,
-  .calendar-day-view--timeline [data-calendar-view-target='dayViewContent'] {
-    block-size: auto;
-    height: auto;
-  }
-
-  .calendar-day-view--timeline .calendar-timegrid {
-    display: block;
+  .jin-content-body[data-section-name='events']:has(:is(.calendar-month-view--timeline, .calendar-day-view--timeline):not(.hidden)) :is(.calendar-workspace, .calendar-field) {
     flex: 0 0 auto;
   }
+}
 
-  .calendar-day-view--timeline .calendar-timegrid__scroller {
-    display: block;
-    overflow: visible;
-  }
+:root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(:is(.calendar-month-view--timeline, .calendar-day-view--timeline):not(.hidden)) {
+  overflow-y: auto;
+}
+:root[data-text-scale='accessibility'] .jin-content-body[data-section-name='events']:has(:is(.calendar-month-view--timeline, .calendar-day-view--timeline):not(.hidden)) :is(.calendar-workspace, .calendar-field) { flex: 0 0 auto; }
+
+@media (max-height: 520px) {
+  .calendar-month-view--timeline, .calendar-day-view--timeline { block-size: auto; overflow: visible; }
+  .calendar-month-view--timeline > [data-calendar-view-target='monthViewContent'],
+  .calendar-day-view--timeline .calendar-day-panel,
+  .calendar-day-view--timeline [data-calendar-view-target='dayViewContent'] { block-size: auto; }
+  .calendar-month-view--timeline .calendar-timegrid,
+  .calendar-day-view--timeline .calendar-timegrid { flex: none; }
+  :is(.calendar-month-view--timeline, .calendar-day-view--timeline) .calendar-timegrid__layout { display: block; block-size: auto; flex: none; overflow: visible; }
+  .calendar-timegrid__layout > .calendar-timegrid__scroller { block-size: 20rem; }
+  :is(.calendar-month-view--timeline, .calendar-day-view--timeline) .calendar-timegrid__agenda-disclosure { max-block-size: none; }
 }
 
 :root[data-text-scale='accessibility'] .calendar-month-view--timeline,
-:root[data-text-scale='accessibility'] .calendar-day-view--timeline {
-  block-size: auto;
-  min-block-size: max(34rem, calc(100dvh - 9rem));
-  overflow: visible;
-}
-:root[data-text-scale='accessibility'] .calendar-month-view--timeline .calendar-timegrid__scroller,
-:root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-timegrid__scroller {
-  block-size: min(68dvh, 46rem);
-  flex: none;
-}
+:root[data-text-scale='accessibility'] .calendar-day-view--timeline { block-size: auto; overflow: visible; }
+:root[data-text-scale='accessibility'] :is(.calendar-month-view--timeline, .calendar-day-view--timeline) :is([data-calendar-view-target='monthViewContent'], .calendar-day-panel, [data-calendar-view-target='dayViewContent']) { block-size: auto; }
+:root[data-text-scale='accessibility'] :is(.calendar-month-view--timeline, .calendar-day-view--timeline) .calendar-timegrid { flex: none; }
+:root[data-text-scale='accessibility'] .calendar-timegrid__layout { display: block; block-size: auto; flex: none; overflow: visible; }
+:root[data-text-scale='accessibility'] .calendar-timegrid__layout > .calendar-timegrid__scroller { block-size: 20rem; }
+:root[data-text-scale='accessibility'] .calendar-timegrid__agenda-disclosure { max-block-size: none; }
 
 .hidden {
   display: none !important;
@@ -1451,11 +1442,12 @@ button.task-due-chip {
 }
 
 .calendar-timegrid__scroller {
+  container-type: size;
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(68dvh, 46rem);
+  max-block-size: none;
   border-radius: inherit;
-  overscroll-behavior: contain;
+  overscroll-behavior-inline: contain;
   scrollbar-gutter: stable;
 }
 
@@ -1479,10 +1471,14 @@ button.task-due-chip {
   grid-template-columns: var(--calendar-grid-gutter, 3.75rem) repeat(var(--calendar-grid-days, 1), minmax(0, 1fr));
 }
 
-.calendar-timegrid__header {
+.calendar-timegrid__bands {
   position: sticky;
   z-index: 8;
   inset-block-start: 0;
+  background: var(--calendar-canvas);
+}
+
+.calendar-timegrid__header {
   background: var(--calendar-canvas);
   border-block-end: 1px solid var(--calendar-rule);
 }
@@ -1541,9 +1537,6 @@ button.task-due-chip {
 }
 
 .calendar-timegrid__all-day {
-  position: sticky;
-  z-index: 7;
-  inset-block-start: 3rem;
   min-block-size: 2.5rem;
   background: var(--calendar-canvas);
   border-block-end: 0.5px solid var(--separator);
@@ -1569,6 +1562,8 @@ button.task-due-chip {
   grid-template-rows: repeat(var(--calendar-all-day-lanes, 1), minmax(2rem, auto));
   gap: 2px 0;
   padding-block: var(--space-half);
+  max-block-size: clamp(4rem, 40cqb, 16rem);
+  overflow-y: auto;
 }
 
 .calendar-timegrid__all-day-event {
@@ -1968,15 +1963,15 @@ button.task-due-chip {
   text-align: start;
   overflow-wrap: anywhere;
 }
-.calendar-month-controls--day .calendar-month-label { text-wrap: balance; }
 .calendar-month-controls {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: var(--space-2);
-  min-block-size: 100px;
-  padding: var(--space-3) var(--workspace-page-padding);
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: start;
+  gap: var(--space-half) var(--space-2);
+  min-block-size: var(--workspace-header-min-size);
+  padding: var(--route-header-block) var(--workspace-page-padding) var(--space-2);
   border-block-end: 1px solid var(--calendar-rule);
   background: var(--workspace-canvas);
 }
@@ -1990,34 +1985,29 @@ button.task-due-chip {
 .calendar-month-leading,
 .calendar-month-nav,
 .calendar-view-controls { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
-.calendar-month-leading { flex-wrap: nowrap; }
+.calendar-month-leading { flex-wrap: nowrap; align-items: flex-start; }
 .calendar-month-nav { justify-content: flex-end; flex-wrap: wrap; gap: var(--space-half); }
 
-/* Day carries a full localized date. Give that identity the principal track
- * before placing view and date navigation on their own, stable control row. */
-@container (min-width: 941px) and (max-width: 1320px) {
-  .calendar-month-controls--day {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--space-2);
-  }
-  .calendar-month-controls--day .calendar-month-leading { grid-column: 1; grid-row: 1; }
-  .calendar-month-controls--day .calendar-global-add { grid-column: 2; grid-row: 1; justify-self: end; }
-  .calendar-month-controls--day .calendar-view-controls { grid-column: 1; grid-row: 2; justify-self: start; }
-  .calendar-month-controls--day .calendar-month-nav { grid-column: 2; grid-row: 2; justify-self: end; }
+.calendar-header-actions {
+  grid-column: 2;
+  grid-row: 1;
+  align-items: center;
+  align-self: start;
+  gap: var(--space-2);
+  padding-block-start: var(--space-half);
 }
+.calendar-header-actions .calendar-month-nav,
+.calendar-header-actions .calendar-view-controls { flex: 0 0 auto; }
 
-/* Calendar's header keeps its larger composition, while its compact route
- * control shares the same in-flow 36px baseline as the other workspaces. */
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .calendar-context-trigger-host:not(:empty) {
-  align-self: flex-start;
-  margin-block-start: calc(var(--compact-context-block-start) - var(--space-3));
-}
-.jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .calendar-month-leading {
-  align-self: flex-start;
-}
+/* The disclosure follows the title in the shared identity row. */
+.calendar-title-row { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--space-half); min-inline-size: 0; }
+.calendar-title-row > .calendar-month-label { flex: 0 1 auto; inline-size: auto; min-inline-size: 0; }
+.calendar-header-meta { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-half) var(--space-1); min-inline-size: 0; }
+.calendar-day-title--compact { display: none; }
+
 .calendar-view-switch__button {
   padding: 0 var(--space-2);
-  font: 500 var(--text-footnote-size)/1 var(--font-text);
+  font: 600 var(--text-footnote-size)/1 var(--font-text);
 }
 .calendar-nav-btn,
 .calendar-today-btn,
@@ -2174,16 +2164,12 @@ button.task-due-chip {
   .calendar-event-more { min-block-size: var(--coarse-hit-target); }
 }
 @media (max-width: 700px) {
-  .calendar-month-controls { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-block-size: 0; padding: var(--space-3) var(--space-2); }
+  .calendar-month-controls { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-block-size: 0; padding: var(--route-header-block) var(--workspace-page-padding) var(--space-2); }
   .calendar-global-add { padding-inline: var(--space-1); }
   .calendar-global-add__label { display: none; }
   .calendar-month-leading { grid-column: 1; grid-row: 1; }
-  .calendar-month-nav { grid-column: 1; grid-row: 2; justify-self: end; }
-  .calendar-view-controls { grid-column: 1; grid-row: 3; justify-self: center; }
-  .calendar-month-controls--day .calendar-view-controls { grid-column: 1; grid-row: 2; justify-self: start; }
-  .calendar-month-controls--day .calendar-month-nav { grid-column: 1; grid-row: 3; justify-self: end; }
   .calendar-month-identity { padding: 0; }
-  .calendar-month-label { font-size: var(--text-title1-size); line-height: var(--text-title1-line); }
+  .calendar-month-label { font-size: var(--workspace-route-title-size); line-height: var(--workspace-route-title-line); }
   .calendar-day-cell { min-block-size: 4.5rem; align-items: center; padding: var(--space-half) 0; }
   .calendar-day-button { inline-size: 1.5rem; block-size: 1.5rem; margin-inline-end: 2px; }
   .calendar-day-events { display: flex; flex-direction: row; gap: 1px; justify-content: center; inline-size: 100%; }
@@ -2210,10 +2196,9 @@ button.task-due-chip {
 
 /* Enlarged controls use intrinsic rows while the calendar keeps its own scroller. */
 :root[data-text-scale="accessibility"] .calendar-month-controls { grid-template-columns: minmax(0, 1fr); }
-:root[data-text-scale="accessibility"] .calendar-month-leading { grid-column: 1; grid-row: 1; }
-:root[data-text-scale="accessibility"] .calendar-month-nav { grid-column: 1; grid-row: 2; flex-wrap: wrap; }
-:root[data-text-scale="accessibility"] .calendar-view-controls { grid-column: 1; grid-row: 3; }
-:root[data-text-scale="accessibility"] .calendar-global-add { grid-column: 1; grid-row: 4; justify-self: start; }
+:root[data-text-scale="accessibility"] .calendar-header-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; padding-block-start: 0; }
+:root[data-text-scale="accessibility"] .calendar-header-meta { grid-column: 1; grid-row: 3; }
+:root[data-text-scale="accessibility"] .calendar-month-nav { flex-wrap: wrap; }
 :root[data-text-scale="accessibility"] .calendar-global-add__label { display: none; }
 
 /* Only the time field scrolls at AX; the editorial header stays usable. */
@@ -2333,30 +2318,7 @@ button.task-due-chip {
     overflow-wrap: anywhere;
   }
 
-  /* Keep the creation affordance attached to the date identity at enlarged
-   * text. The date navigator and view selector retain their own full-width
-   * rows below instead of marooning creation at the end of the header. */
-  :root[data-text-scale="accessibility"] .calendar-month-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--space-1);
-  }
-
-  :root[data-text-scale="accessibility"] .calendar-month-leading {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  :root[data-text-scale="accessibility"] .calendar-global-add {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    align-self: start;
-  }
-
-  :root[data-text-scale="accessibility"] .calendar-month-nav,
-  :root[data-text-scale="accessibility"] .calendar-view-controls {
-    grid-column: 1 / -1;
-  }
+  :root[data-text-scale="accessibility"] .calendar-month-controls { min-block-size: 0; }
 }
 
 /* Enlarged text preserves its scale, but calendar actions remain compact
@@ -2452,6 +2414,7 @@ button.task-due-chip {
 
 .calendar-context-actions { padding: var(--space-half) var(--space-1); border-block-start: 1px solid var(--separator); }
 .calendar-context-actions .jin-navigation-row { inline-size: 100%; text-align: start; }
+.calendar-context-actions .jin-navigation-row__label { white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
 
 .calendar-filter__swatch {
   inline-size: 0.75rem;
@@ -2580,14 +2543,18 @@ button.task-due-chip {
 .calendar-timegrid__layout {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  flex: 1 1 0;
   min-inline-size: 0;
-  max-inline-size: 100%;
   min-block-size: 0;
-  flex: 1 1 auto;
+  max-inline-size: 100%;
+  overflow: hidden;
 }
+.calendar-timegrid__layout > .calendar-timegrid__scroller { flex: 1 1 0; min-block-size: 0; }
 .calendar-timegrid__agenda-disclosure {
   flex: 0 0 auto;
+  max-block-size: 38%;
+  overflow: auto;
+  scroll-padding-block-start: calc(var(--hit-target) + var(--space-1));
   padding: var(--space-1) var(--space-2);
   border-block-start: 1px solid var(--calendar-rule);
   background: var(--calendar-canvas);
@@ -2595,6 +2562,10 @@ button.task-due-chip {
   font-size: var(--text-footnote-size);
 }
 .calendar-timegrid__agenda-disclosure > summary {
+  position: sticky;
+  inset-block-start: calc(-1 * var(--space-1));
+  z-index: 1;
+  background: var(--calendar-canvas);
   display: flex;
   align-items: center;
   min-block-size: var(--hit-target);
@@ -2605,13 +2576,12 @@ button.task-due-chip {
 .calendar-timegrid__agenda-disclosure > summary::-webkit-details-marker { display: none; }
 .calendar-timegrid__agenda-disclosure > summary > .jin-chevron { margin-inline-start: auto; }
 .calendar-timegrid__agenda-disclosure[open] > summary { color: var(--label); }
+.calendar-timegrid__agenda-disclosure[open] > summary > .jin-chevron { --jin-chevron-angle: 180deg; --jin-chevron-optical-offset: -2px; }
 
 .calendar-timegrid__agenda {
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
-  max-block-size: 12rem;
-  overflow: auto;
 }
 .calendar-timegrid__agenda-disclosure:not([open]) > .calendar-timegrid__agenda { display: none; }
 .calendar-timegrid__agenda:empty { display: none; }
@@ -2826,53 +2796,34 @@ button.task-due-chip {
 }
 
 @container (max-width: 940px) {
-  .calendar-month-controls { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-2); }
-  .calendar-month-leading { grid-column: 1; grid-row: 1; }
-  .calendar-global-add { grid-column: 2; grid-row: 1; justify-self: end; }
-  .calendar-view-controls { grid-column: 1; grid-row: 2; justify-self: start; }
-  .calendar-month-nav { grid-column: 2; grid-row: 2; justify-self: end; }
-}
-/* A Day heading in languages with long date names needs the full working
- * measure. The route menu stays in its established first position, then the
- * date takes its own intentional row instead of leaving an orphaned year. */
-@container (max-width: 700px) {
-  .calendar-month-leading { flex-wrap: wrap; }
-  .calendar-month-leading > .calendar-month-identity { flex: 1 1 100%; }
-}
-@container (max-width: 360px) {
-  .calendar-view-controls { grid-column: 1 / -1; grid-row: 2; }
-  .calendar-month-nav { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+  .calendar-month-controls { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; row-gap: var(--space-2); }
+  .calendar-header-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; padding-block-start: 0; }
+  .calendar-header-meta { grid-column: 1 / -1; grid-row: 3; }
 }
 
+/* Keep the date on one line at the last inline-toolbar widths. */
+@container (min-width: 941px) and (max-width: 1020px) {
+  .calendar-day-title { display: none; }
+  .calendar-day-title--compact { display: inline; }
+}
 
-/* At the accessibility scale a localized Day identity can be taller than the
- * compact add control. Keep each header responsibility in its own in-flow row
- * instead of letting an auto grid track cover the date or time-zone clock. */
+@container (max-width: 480px) {
+  .calendar-header-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1); }
+  .calendar-header-actions .calendar-view-controls { grid-column: 1 / -1; grid-row: 1; justify-self: start; }
+  .calendar-header-actions .calendar-month-nav { grid-column: 1; grid-row: 2; justify-self: start; }
+  .calendar-header-actions .calendar-global-add { grid-column: 2; grid-row: 2; justify-self: end; }
+  .calendar-day-title { display: none; }
+  .calendar-day-title--compact { display: inline; }
+}
+
+@media (max-width: 480px) {
+  :root[data-text-scale='accessibility'] .calendar-header-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  :root[data-text-scale='accessibility'] .calendar-header-actions .calendar-view-controls { grid-column: 1 / -1; grid-row: 1; }
+  :root[data-text-scale='accessibility'] .calendar-header-actions .calendar-month-nav { grid-column: 1; grid-row: 2; justify-self: start; }
+  :root[data-text-scale='accessibility'] .calendar-header-actions .calendar-global-add { grid-column: 2; grid-row: 2; justify-self: end; }
+}
+
 @media (max-width: 700px) {
-  :root[data-text-scale='accessibility'] .calendar-month-controls--day {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-  }
-  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-month-leading {
-    grid-column: 1;
-    grid-row: 1;
-    inline-size: 100%;
-  }
-  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-global-add {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: start;
-  }
-  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-view-controls {
-    grid-column: 1;
-    grid-row: 3;
-    justify-self: stretch;
-  }
-  :root[data-text-scale='accessibility'] .calendar-month-controls--day .calendar-month-nav {
-    grid-column: 1;
-    grid-row: 4;
-    justify-self: start;
-  }
   :root[data-text-scale='accessibility'] .calendar-timezones__entry {
     min-inline-size: 0;
     flex-wrap: wrap;
@@ -2895,6 +2846,7 @@ button.task-due-chip {
     min-block-size: 0;
   }
   :root[data-text-scale='accessibility'] .calendar-day-view--timeline .calendar-timegrid__scroller {
+    container-type: normal;
     display: block;
     block-size: auto;
     max-block-size: none;

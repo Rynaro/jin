@@ -50,7 +50,7 @@
 }
 
 .notifications-header {
-  padding-block: var(--space-2);
+  padding-block: 0 var(--space-2);
 }
 
 .notifications-header__title {
@@ -109,19 +109,28 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--workspace-page-padding);
+  padding: var(--route-header-block) var(--workspace-page-padding) var(--workspace-page-padding);
   overflow: hidden;
   background: var(--workspace-canvas);
 }
 
 .notifications-header {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   gap: var(--space-3);
-  padding-block-end: var(--space-1);
+  min-block-size: calc(var(--workspace-header-min-size) - var(--route-header-block));
+  padding-block: 0 var(--space-2);
   border-block-end: 1px solid var(--separator);
 }
+
+.notifications-header > div:first-child { flex: 1 1 12rem; min-inline-size: 0; }
+@media (max-width: 700px) {
+  .notifications-header > div:first-child { flex: 0 0 auto; }
+}
+.notifications-header .notifications-filters { align-self: center; max-inline-size: 100%; }
 
 .notifications-header__eyebrow {
   display: none;
@@ -154,6 +163,9 @@
   .notifications-filter { min-inline-size: 0; overflow-wrap: anywhere; }
 }
 
+:root[data-text-scale='accessibility'] .notifications-view { overflow: auto; }
+:root[data-text-scale='accessibility'] .notifications-header { flex-direction: column; align-items: stretch; }
+:root[data-text-scale='accessibility'] .notifications-header > div:first-child { flex: 0 0 auto; }
 :root[data-text-scale='accessibility'] .notifications-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -750,7 +762,7 @@
 
 @media (max-width: 700px) {
   .notifications-view {
-    padding: var(--space-2);
+    padding: var(--route-header-block) var(--workspace-page-padding) var(--workspace-page-padding);
   }
 
   .notifications-header {
@@ -760,8 +772,8 @@
   }
 
   .notifications-header__title {
-    font-size: var(--text-title1-size);
-    line-height: var(--text-title1-line);
+    font-size: var(--workspace-route-title-size);
+    line-height: var(--workspace-route-title-line);
   }
 
   .notifications-workspace {
