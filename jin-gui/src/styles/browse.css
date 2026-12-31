@@ -4493,7 +4493,7 @@
 .notes-split .notes-explorer__identity { flex: 1 1 100%; }
 
 .jin-shell[data-nav-presentation='desktop'][data-nav-visible='false'] .notes-split .notes-explorer__identity {
-  padding-inline-start: calc(var(--workspace-page-padding) - var(--workspace-header-inline));
+  padding-inline-start: calc(var(--workspace-page-padding) - var(--workspace-pane-inline, var(--space-2)));
 }
 
 .notes-split .notes-explorer__controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1 1 100%; margin: 0; inline-size: 100%; gap: var(--space-1); }
