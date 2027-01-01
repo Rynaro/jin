@@ -402,3 +402,93 @@ describe('completion stays local while persistence settles', () => {
     expect(setStatus).toHaveBeenCalledWith('filtered-child', 'done');
   });
 });
+
+describe('responsive task writes', () => {
+  it('keeps a newer composer draft when the submitted task fails', async () => {
+    startApp();
+    await flushAsync();
+    let rejectCreate!: (reason: Error) => void;
+    vi.spyOn(InvokeModule, 'createTask').mockImplementation(() => new Promise((_, reject) => { rejectCreate = reject; }));
+    const input = document.querySelector<HTMLInputElement>('.task-add-input')!;
+    input.focus();
+    input.value = 'First task';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await Promise.resolve();
+    const next = document.querySelector<HTMLInputElement>('.task-add-input')!;
+    next.value = 'Second task';
+    next.dispatchEvent(new Event('input', { bubbles: true }));
+    rejectCreate(new Error('offline'));
+    await flushAsync();
+    expect(document.querySelector<HTMLInputElement>('.task-add-input')?.value).toBe('Second task');
+  });
+
+  it('keeps a later edit visible when an earlier edit fails', async () => {
+    const task = makeTaskDto({ id: 'edit-me', title: 'Original' });
+    vi.spyOn(InvokeModule, 'listTasks').mockResolvedValue([task]);
+    startApp();
+    await flushAsync();
+    let rejectFirst!: (reason: Error) => void;
+    let resolveSecond!: (value: TaskDto) => void;
+    const first = vi.fn(() => new Promise<TaskDto>((_, reject) => { rejectFirst = reject; }));
+    const second = vi.fn(() => new Promise<TaskDto>((resolve) => { resolveSecond = resolve; }));
+    const controller = getController() as unknown as {
+      saveTaskChange: (id: string, patch: Partial<TaskDto>, op: () => Promise<TaskDto>, ctx: string) => Promise<TaskDto | undefined>;
+    };
+    const a = controller.saveTaskChange(task.id, { title: 'First' }, first, 'first');
+    const b = controller.saveTaskChange(task.id, { title: 'Second' }, second, 'second');
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).not.toHaveBeenCalled();
+    expect(document.querySelector('.task-item__title')?.textContent).toBe('Second');
+    rejectFirst(new Error('offline'));
+    await a;
+    expect(second).toHaveBeenCalledOnce();
+    expect(document.querySelector('.task-item__title')?.textContent).toBe('Second');
+    resolveSecond({ ...task, title: 'Second' });
+    await b;
+    expect(document.querySelector('.task-item__title')?.textContent).toBe('Second');
+  });
+
+  it('retains an optimistic move when an older projection returns', async () => {
+    const task = makeTaskDto({ id: 'move-me', section_id: 'old', position: 'V' });
+    const tasks = vi.spyOn(InvokeModule, 'listTasks').mockResolvedValue([task]);
+    startApp();
+    await flushAsync();
+    let resolveMove!: (value: TaskDto) => void;
+    let resolveList!: (value: TaskDto[]) => void;
+    tasks.mockImplementationOnce(() => new Promise((resolve) => { resolveList = resolve; }));
+    const controller = getController() as unknown as {
+      currentTasks: TaskDto[];
+      loadList: (filter: object, preserve: boolean) => Promise<void>;
+      saveTaskChange: (id: string, patch: Partial<TaskDto>, op: () => Promise<TaskDto>, ctx: string) => Promise<TaskDto | undefined>;
+    };
+    const loading = controller.loadList({}, true);
+    const moving = controller.saveTaskChange(task.id, { section_id: 'new', position: 'W' },
+      () => new Promise((resolve) => { resolveMove = resolve; }), 'move');
+    resolveList([task]);
+    await loading;
+    expect(controller.currentTasks.find((item) => item.id === task.id)).toMatchObject({ section_id: 'new', position: 'W' });
+    resolveMove({ ...task, section_id: 'new', position: 'W' });
+    await moving;
+    expect(controller.currentTasks.find((item) => item.id === task.id)).toMatchObject({ section_id: 'new', position: 'W' });
+    expect(document.querySelector('[data-tasks-target="loadingState"]')?.classList.contains('hidden')).toBe(true);
+  });
+
+  it('shows a pending creation without an actionable temporary row and removes it on failure', async () => {
+    startApp();
+    await flushAsync();
+    let rejectCreate!: (reason: Error) => void;
+    vi.spyOn(InvokeModule, 'createTask').mockImplementation(() => new Promise((_, reject) => { rejectCreate = reject; }));
+    const controller = getController() as unknown as {
+      handleCreateTask: (title: string) => Promise<void>;
+    };
+    const creating = controller.handleCreateTask('Pending task');
+    await Promise.resolve();
+    const row = document.querySelector<HTMLElement>('.task-item[data-task-id^="pending-task-"]');
+    expect(row?.textContent).toContain('Pending task');
+    expect(row?.getAttribute('aria-busy')).toBe('true');
+    rejectCreate(new Error('offline'));
+    await creating;
+    expect(document.querySelector('.task-item[data-task-id^="pending-task-"]')).toBeNull();
+  });
+});

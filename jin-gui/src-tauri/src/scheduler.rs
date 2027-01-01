@@ -20,20 +20,34 @@ const CALENDAR_WATCH_MAX_BACKOFF: StdDuration = StdDuration::from_secs(300);
 
 /// Start the scheduler on Tauri's async runtime. It reconciles immediately,
 /// every 30 seconds, and whenever a task mutation wakes it.
-pub fn spawn<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
+pub fn spawn<R: Runtime>(
+    app: AppHandle<R>,
+    root: PathBuf,
+    task_wake: Arc<Notify>,
+    calendar_wake: Arc<Notify>,
+) {
     tauri::async_runtime::spawn(async move {
-        reminder_loop(app, root, wake).await;
+        reminder_loop(app, root, task_wake, calendar_wake).await;
     });
 }
 
-async fn reminder_loop<R: Runtime>(app: AppHandle<R>, root: PathBuf, wake: Arc<Notify>) {
-    run_reminder_pass(app.clone(), root.clone()).await;
+async fn reminder_loop<R: Runtime>(
+    app: AppHandle<R>,
+    root: PathBuf,
+    task_wake: Arc<Notify>,
+    calendar_wake: Arc<Notify>,
+) {
+    run_reminder_pass(app.clone(), root.clone(), true).await;
+    let mut interval =
+        tokio::time::interval_at(tokio::time::Instant::now() + POLL_INTERVAL, POLL_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tokio::select! {
-            _ = tokio::time::sleep(POLL_INTERVAL) => {},
-            _ = wake.notified() => {},
-        }
-        run_reminder_pass(app.clone(), root.clone()).await;
+        let full = tokio::select! {
+            _ = interval.tick() => true,
+            _ = calendar_wake.notified() => true,
+            _ = task_wake.notified() => false,
+        };
+        run_reminder_pass(app.clone(), root.clone(), full).await;
     }
 }
 
@@ -131,13 +145,14 @@ pub fn spawn_calendar_watch<R: Runtime>(
     tauri::async_runtime::spawn(calendar_watch_loop(app, root, wake, activity));
 }
 
-async fn run_reminder_pass<R: Runtime>(app: AppHandle<R>, root: PathBuf) {
+async fn run_reminder_pass<R: Runtime>(app: AppHandle<R>, root: PathBuf, full: bool) {
     let result = tokio::task::spawn_blocking(move || {
-        if jin_core::ops::recurrence::maintain_task_recurrences(&root, Utc::now())? {
+        let sink = NativeNotificationTransport::new(app.clone());
+        let changed = process_pass_at(&root, &sink, Utc::now(), full)?;
+        if changed {
             let _ = app.emit("tasks-changed", ());
         }
-        let sink = NativeNotificationTransport::new(app);
-        process_once_at(&root, &sink, Utc::now())
+        Ok::<(), jin_core::JinError>(())
     })
     .await;
     match result {
@@ -147,20 +162,37 @@ async fn run_reminder_pass<R: Runtime>(app: AppHandle<R>, root: PathBuf) {
     }
 }
 
-/// One testable reconciliation/delivery pass. Delivery failures are persisted
-/// for bounded retry and never escape as application-fatal errors.
+/// Full reconciliation for startup, periodic polling and inbound changes.
 pub(crate) fn process_once_at(
     root: &Path,
     sink: &dyn NotificationTransport,
     now: DateTime<Utc>,
 ) -> jin_core::Result<()> {
-    jin_core::ops::recurrence::maintain_task_recurrences(root, now)?;
+    process_pass_at(root, sink, now, true).map(|_| ())
+}
+
+/// Task wakes retain complete reminder reconciliation, including cancellation
+/// and delivery, while leaving calendar work to the full pass.
+fn process_pass_at(
+    root: &Path,
+    sink: &dyn NotificationTransport,
+    now: DateTime<Utc>,
+    full: bool,
+) -> jin_core::Result<bool> {
+    let changed = if full {
+        jin_core::ops::recurrence::maintain_task_recurrences(root, now)?
+    } else {
+        false
+    };
     let cfg = jin_core::Config::load(root)?;
-    let mut center =
-        jin_core::notification_center::NotificationCenter::open(&cfg.notification_center_path())?;
-    center.recover_invitation_sagas(root, now)?;
-    drop(center);
-    jin_core::notification_center::reconcile_calendar_invitations(root, now)?;
+    if full {
+        let mut center = jin_core::notification_center::NotificationCenter::open(
+            &cfg.notification_center_path(),
+        )?;
+        center.recover_invitation_sagas(root, now)?;
+        drop(center);
+        jin_core::notification_center::reconcile_calendar_invitations(root, now)?;
+    }
     let mut engine = ReminderEngine::open(root)?;
     jin_core::notification_center::reconcile_task_reminders(root, now)?;
     let claims = engine.reconcile_and_claim(&cfg.tasks_dir(), now)?;
@@ -192,7 +224,7 @@ pub(crate) fn process_once_at(
     let mut center =
         jin_core::notification_center::NotificationCenter::open(&cfg.notification_center_path())?;
     drain_native_deliveries(&mut center, sink, now, cfg.invitation_notifications_enabled)?;
-    Ok(())
+    Ok(changed)
 }
 
 fn drain_native_deliveries(
@@ -345,6 +377,26 @@ mod tests {
             !workspace.path().join(".jin/sync/tokens.enc").exists(),
             "GUI startup must not put credentials in the synchronized workspace"
         );
+    }
+
+    #[test]
+    fn task_wake_does_not_read_calendar_events() {
+        let (tmp, now) = setup();
+        let config = jin_core::Config::load(tmp.path()).unwrap();
+        let events = config.events_dir();
+        std::fs::remove_dir_all(&events).unwrap();
+        std::fs::write(&events, b"not a directory").unwrap();
+
+        // The task pass still delivers reminders when calendar data is unreadable.
+        create_due_now(tmp.path(), now);
+        let sink = RecordingSink::default();
+        process_pass_at(tmp.path(), &sink, now, false).unwrap();
+        assert_eq!(
+            sink.delivered.lock().unwrap().as_slice(),
+            ["Native reminder"]
+        );
+        // A full pass still attempts calendar reconciliation.
+        assert!(process_pass_at(tmp.path(), &sink, now, true).is_err());
     }
 
     #[test]

@@ -242,7 +242,6 @@ pub fn create_task_fn(root: &Path, input: TaskInput) -> Result<TaskDto, JinError
         input.section_id,
     )
     .map_err(JinErrorDto::from)?;
-    api::refresh(root).map_err(JinErrorDto::from)?;
     jin_core::ops::recurrence::mutation_dto(root, &task, &before).map_err(JinErrorDto::from)
 }
 
@@ -302,7 +301,6 @@ pub fn edit_task_fn(root: &Path, id: String, input: EditTaskInput) -> Result<Tas
         },
     )
     .map_err(JinErrorDto::from)?;
-    api::refresh(root).map_err(JinErrorDto::from)?;
     jin_core::ops::recurrence::mutation_dto(root, &task, &before).map_err(JinErrorDto::from)
 }
 
@@ -310,14 +308,12 @@ pub fn set_task_status_fn(root: &Path, id: String, status: String) -> Result<Tas
     let before = jin_core::ops::recurrence::mutation_snapshot(root).map_err(JinErrorDto::from)?;
     let next = parse_status(&status)?;
     let task = workflows::transition_task(root, &id, next).map_err(JinErrorDto::from)?;
-    api::refresh(root).map_err(JinErrorDto::from)?;
     jin_core::ops::recurrence::mutation_dto(root, &task, &before).map_err(JinErrorDto::from)
 }
 
 pub fn delete_task_fn(root: &Path, id: String) -> Result<TaskDto, JinErrorDto> {
     let before = jin_core::ops::recurrence::mutation_snapshot(root).map_err(JinErrorDto::from)?;
     let task = workflows::delete_task(root, &id).map_err(JinErrorDto::from)?;
-    api::refresh(root).map_err(JinErrorDto::from)?;
     jin_core::ops::recurrence::mutation_dto(root, &task, &before).map_err(JinErrorDto::from)
 }
 
@@ -336,7 +332,6 @@ pub fn move_task_fn(root: &Path, id: String, input: MoveTaskInput) -> Result<Tas
         },
     )
     .map_err(JinErrorDto::from)?;
-    api::refresh(root).map_err(JinErrorDto::from)?;
     jin_core::ops::recurrence::mutation_dto(root, &task, &before).map_err(JinErrorDto::from)
 }
 
@@ -388,7 +383,8 @@ pub async fn create_task(
     state: tauri::State<'_, AppState>,
     input: TaskInput,
 ) -> Result<TaskDto, JinErrorDto> {
-    let task = create_task_fn(&state.root, input)?;
+    let root = state.root.clone();
+    let task = super::blocking::run("create task", move || create_task_fn(&root, input)).await?;
     state.wake_reminders();
     Ok(task)
 }
@@ -399,7 +395,8 @@ pub async fn edit_task(
     id: String,
     input: EditTaskInput,
 ) -> Result<TaskDto, JinErrorDto> {
-    let task = edit_task_fn(&state.root, id, input)?;
+    let root = state.root.clone();
+    let task = super::blocking::run("edit task", move || edit_task_fn(&root, id, input)).await?;
     state.wake_reminders();
     Ok(task)
 }
@@ -410,7 +407,11 @@ pub async fn set_task_status(
     id: String,
     status: String,
 ) -> Result<TaskDto, JinErrorDto> {
-    let task = set_task_status_fn(&state.root, id, status)?;
+    let root = state.root.clone();
+    let task = super::blocking::run("set task status", move || {
+        set_task_status_fn(&root, id, status)
+    })
+    .await?;
     state.wake_reminders();
     Ok(task)
 }
@@ -420,7 +421,8 @@ pub async fn delete_task(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<TaskDto, JinErrorDto> {
-    let task = delete_task_fn(&state.root, id)?;
+    let root = state.root.clone();
+    let task = super::blocking::run("delete task", move || delete_task_fn(&root, id)).await?;
     state.wake_reminders();
     Ok(task)
 }
@@ -431,7 +433,10 @@ pub async fn move_task(
     id: String,
     input: MoveTaskInput,
 ) -> Result<TaskDto, JinErrorDto> {
-    move_task_fn(&state.root, id, input)
+    let root = state.root.clone();
+    let task = super::blocking::run("move task", move || move_task_fn(&root, id, input)).await?;
+    state.wake_reminders();
+    Ok(task)
 }
 
 #[tauri::command]
@@ -439,5 +444,171 @@ pub async fn reseed_positions(
     state: tauri::State<'_, AppState>,
     input: ReseedPositionsInput,
 ) -> Result<(), JinErrorDto> {
-    reseed_positions_fn(&state.root, input)
+    let root = state.root.clone();
+    super::blocking::run("reseed task positions", move || {
+        reseed_positions_fn(&root, input)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod save_benchmark {
+    use super::*;
+    use chrono::NaiveDate;
+    use jin_core::model::{TemporalValue, ValueType};
+    use jin_core::ops::events::{create_event, CreateEventParams};
+    use std::time::Instant;
+
+    fn input(title: String, parent: Option<String>) -> TaskInput {
+        TaskInput {
+            title,
+            body: String::new(),
+            priority: None,
+            due: None,
+            list: None,
+            board_column_id: None,
+            section_id: None,
+            tags: None,
+            reminders: None,
+            parent,
+            recurrence: None,
+            recurrence_upcoming_count: None,
+        }
+    }
+
+    fn measure<T>(root: &Path, full_refresh: bool, work: impl FnOnce() -> T) -> (T, u128) {
+        let start = Instant::now();
+        let result = work();
+        if full_refresh {
+            api::refresh(root).expect("full refresh control");
+        }
+        (result, start.elapsed().as_micros())
+    }
+
+    fn report(label: &str, mut samples: Vec<u128>) {
+        samples.sort_unstable();
+        let middle = samples.len() / 2;
+        let median = if samples.len() % 2 == 0 {
+            (samples[middle - 1] + samples[middle]) as f64 / 2.0
+        } else {
+            samples[middle] as f64
+        };
+        eprintln!(
+            "{label}: median={median:.1}us max={}us samples={samples:?}",
+            samples[samples.len() - 1]
+        );
+    }
+
+    /// Run explicitly with --ignored. All canonical and derived data lives in
+    /// a disposable directory. The control adds the old explicit full refresh
+    /// after the same mutation, so it measures that cost on the current code.
+    #[test]
+    #[ignore = "isolated 4171-event save timing benchmark"]
+    fn isolated_task_save_latency() {
+        let fixture = tempfile::TempDir::new().unwrap();
+        let root = fixture.path();
+        let cfg = jin_core::ops::init::init(root).unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let end = date.succ_opt().unwrap();
+        for i in 0..4171 {
+            create_event(
+                &cfg.events_dir(),
+                CreateEventParams {
+                    title: format!("Synthetic event {i}"),
+                    body: String::new(),
+                    start: TemporalValue::Date(date),
+                    end: TemporalValue::Date(end),
+                    start_value_type: ValueType::Date,
+                    end_value_type: ValueType::Date,
+                    is_all_day: true,
+                    start_tzid: None,
+                    end_tzid: None,
+                    floating: false,
+                    ical_uid: None,
+                    description: None,
+                    location: None,
+                    attendees: None,
+                    conference_data: None,
+                    reminders: None,
+                },
+            )
+            .unwrap();
+        }
+        for i in 0..12 {
+            tasks::create_task(
+                &cfg.tasks_dir(),
+                tasks::CreateTaskParams {
+                    title: format!("Seed task {i}"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        api::refresh(root).unwrap();
+
+        let mut timings = [
+            [Vec::new(), Vec::new()],
+            [Vec::new(), Vec::new()],
+            [Vec::new(), Vec::new()],
+        ];
+        for round in 0..4 {
+            // Alternate order to reduce warm-cache ordering bias.
+            for control in if round % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            } {
+                let mode = usize::from(control);
+                let (parent, elapsed) = measure(root, control, || {
+                    create_task_fn(root, input(format!("Parent {round}-{mode}"), None)).unwrap()
+                });
+                timings[0][mode].push(elapsed);
+                let (_, elapsed) = measure(root, control, || {
+                    create_task_fn(
+                        root,
+                        input(format!("Child {round}-{mode}"), Some(parent.id.clone())),
+                    )
+                    .unwrap()
+                });
+                timings[1][mode].push(elapsed);
+                let (_, elapsed) = measure(root, control, || {
+                    edit_task_fn(
+                        root,
+                        parent.id,
+                        EditTaskInput {
+                            title: None,
+                            priority: None,
+                            due: Some("2027-01-01".into()),
+                            clear_due: false,
+                            list: None,
+                            body: None,
+                            tags: None,
+                            section_id: None,
+                            clear_section: false,
+                            reminders: None,
+                            parent: None,
+                            clear_parent: false,
+                            recurrence: None,
+                            recurrence_upcoming_count: None,
+                            clear_recurrence: false,
+                            recurrence_scope: None,
+                            recurrence_expected: None,
+                        },
+                    )
+                    .unwrap()
+                });
+                timings[2][mode].push(elapsed);
+            }
+        }
+        eprintln!(
+            "Environment: {} {}, 4171 synthetic events, 12 seed tasks; control adds full refresh",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        for (label, modes) in ["create", "subtask", "due edit"].into_iter().zip(timings) {
+            let [incremental, control] = modes;
+            report(&format!("{label} incremental"), incremental);
+            report(&format!("{label} full-refresh control"), control);
+        }
+    }
 }

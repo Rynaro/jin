@@ -75,15 +75,17 @@ pub fn run(root: std::path::PathBuf, launch: root_resolver::LaunchState) {
 
             let state = app.state::<state::AppState>();
             if matches!(state.launch, root_resolver::LaunchState::Ready { .. }) {
+                let calendar_wake = std::sync::Arc::new(tokio::sync::Notify::new());
                 scheduler::spawn(
                     app.handle().clone(),
                     state.root.clone(),
                     state.reminder_wake.clone(),
+                    calendar_wake.clone(),
                 );
                 scheduler::spawn_calendar_watch(
                     app.handle().clone(),
                     state.root.clone(),
-                    state.reminder_wake.clone(),
+                    calendar_wake,
                     state.calendar_sync_activity.clone(),
                 );
             }

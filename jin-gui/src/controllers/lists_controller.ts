@@ -68,12 +68,12 @@
 import { Controller } from '@hotwired/stimulus';
 import { listLists, listTasks, createList, editList, deleteList, reorderList, previewWorkflowSetup, applyWorkflowSetup, type WorkflowSetupPreview } from '../invoke';
 import { isJinErrorDto, toSyntheticErrorDto } from '../types/error';
-import { renderListsSidebar, renderSmartViews } from '../lib/lists/render';
+import { renderListsSidebar, renderSmartViews, updateRailCounts } from '../lib/lists/render';
 import { defaultListIcon, isListIdentityIcon, LIST_IDENTITY_ICONS, listGlyph } from '../lib/lists/identity';
 import { computeSidebarCounts, type SidebarCounts } from '../lib/lists/counts';
 import type { TaskScope } from '../lib/tasks/scopes';
 import { initIcons } from '../lib/icons';
-import type { ListDto } from '../types/dto';
+import type { ListDto, TaskDto } from '../types/dto';
 import { JinModal } from '../lib/ui/modal';
 import { applyJinColor, createJinColorPicker, type JinColorPicker } from '../lib/ui/color_picker';
 
@@ -136,6 +136,7 @@ export default class ListsController extends Controller {
   // counts so the active-row indicator and the badges can be re-rendered
   // without a network round-trip whenever ONLY the scope changes.
   private lists: ListDto[] = [];
+  private loadGeneration = 0;
   private counts: SidebarCounts = EMPTY_COUNTS;
   private activeScope: TaskScope = { kind: 'smart', id: 'inbox' };
 
@@ -250,20 +251,42 @@ export default class ListsController extends Controller {
    * entirely by TasksController's `mutate()` chokepoint (AC-X-08).
    */
   async loadLists(): Promise<void> {
-    const lists = await this.guarded(() => listLists(), 'loadLists');
+    const generation = ++this.loadGeneration;
+    const [lists, tasks] = await Promise.all([
+      this.guarded(() => listLists(), 'loadLists'),
+      this.guarded(() => listTasks(), 'loadLists:listTasks'),
+    ]);
+    if (generation !== this.loadGeneration || !this.element.isConnected) return;
     if (lists === undefined) return;
-    this.lists = lists;
+    this.applySnapshot(lists, tasks ?? []);
+  }
+
+  private applySnapshot(lists: ListDto[], tasks: TaskDto[]): void {
 
     // S5 (AC-S5-03/05): counts are computed CLIENT-SIDE from the fetched
     // task set — never from `ListDto.task_count`, which counts `done` tasks
     // too and would make the badge lie again the moment a task completes.
     // A `listTasks()` failure is non-fatal: the rail still renders, just
     // with zeroed counts rather than stale ones.
-    const tasks = await this.guarded(() => listTasks(), 'loadLists:listTasks');
-    this.counts = computeSidebarCounts(tasks ?? [], lists);
-
-    this.renderRail();
-    initIcons();
+    const counts = computeSidebarCounts(tasks, lists);
+    // Task counts and section membership can change without changing any
+    // navigation row. Keep the latest DTOs for actions while retaining those
+    // controls and their focus when only the badges have changed.
+    const navigationFields = (items: typeof lists) => items.map((list) => ({
+      id: list.id, name: list.name, color: list.color, icon: list.icon,
+      position: list.position, workflow_kind: list.workflow_kind, is_default: list.is_default,
+    }));
+    const sameNavigation = JSON.stringify(navigationFields(lists)) === JSON.stringify(navigationFields(this.lists));
+    const sameCounts = JSON.stringify(counts) === JSON.stringify(this.counts);
+    this.lists = lists;
+    this.counts = counts;
+    if (!sameNavigation) {
+      this.renderRail();
+      initIcons();
+    } else if (!sameCounts) {
+      updateRailCounts(this.hasSidebarListTarget ? this.sidebarListTarget : null,
+        this.hasSmartViewsListTarget ? this.smartViewsListTarget : null, counts);
+    }
   }
 
   /** renderRail — repaint the Smart Views + Lists groups from cached state. */
@@ -279,9 +302,9 @@ export default class ListsController extends Controller {
         counts: this.counts.lists,
         activeScope: this.activeScope,
         onSelect: (listId) => this.selectScope({ kind: 'list', id: listId }),
-        onEditRequest: (list) => this.openEditDialog(list),
-        onDeleteRequest: (list) => this.openDeleteDialog(list),
-        onSetupRequest: (list) => this.openSetupDialog(list),
+        onEditRequest: (list) => this.openEditDialog(this.lists.find((item) => item.id === list.id) ?? list),
+        onDeleteRequest: (list) => this.openDeleteDialog(this.lists.find((item) => item.id === list.id) ?? list),
+        onSetupRequest: (list) => this.openSetupDialog(this.lists.find((item) => item.id === list.id) ?? list),
         onReorder: (listId, position) => void this.handleReorder(listId, position),
       });
     }
@@ -312,8 +335,23 @@ export default class ListsController extends Controller {
    * originates on the tasks <section>, an ANCESTOR of this rail's own
    * element — a plain data-action here could never observe it.
    */
-  handleTasksChanged(): void {
+  handleTasksChanged(event?: Event): void {
+    if ((event as CustomEvent<{ refreshOwner?: string }> | undefined)?.detail?.refreshOwner === 'tasks') {
+      ++this.loadGeneration;
+      return;
+    }
     void this.loadLists();
+  }
+
+  handleTasksSnapshot(event: Event): void {
+    const snapshot = (event as CustomEvent<{ lists: ListDto[]; tasks: TaskDto[] } | { failed: true } | null>).detail;
+    if (!snapshot || 'failed' in snapshot) {
+      void this.loadLists();
+      return;
+    }
+    const { lists, tasks } = snapshot;
+    ++this.loadGeneration;
+    if (this.element.isConnected) this.applySnapshot(lists, tasks);
   }
 
   /**

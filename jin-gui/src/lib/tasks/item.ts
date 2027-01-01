@@ -142,9 +142,7 @@ export function wirePointerDrag<T extends HTMLElement>(
       const viewportHeight = Math.max(document.documentElement.clientHeight, window.innerHeight || 0);
       const maxX = Math.max(8, viewportWidth - rect.width - 8);
       const maxY = Math.max(8, viewportHeight - rect.height - 8);
-      const tilt = session.preview.classList.contains('task-drag-preview--card')
-        && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? ' rotate(1.5deg)' : '';
-      session.preview.style.transform = `translate3d(${Math.min(Math.max(8, x + 10), maxX)}px, ${Math.min(Math.max(8, y + 10), maxY)}px, 0)${tilt}`;
+      session.preview.style.transform = `translate3d(${Math.min(Math.max(8, x + 10), maxX)}px, ${Math.min(Math.max(8, y + 10), maxY)}px, 0)`;
       session.preview.style.visibility = 'visible';
     };
     if (typeof requestAnimationFrame === 'function') {
@@ -467,10 +465,12 @@ export function buildTaskItem(
       if (variant === 'row' && callbacks?.onDrop) {
         const onDrop = callbacks.onDrop;
         let dropIndicator: HTMLElement | null = null;
+        let indicatorSide: 'task-item--drop-above' | 'task-item--drop-below' | null = null;
 
         const clearIndicator = () => {
           dropIndicator?.classList.remove('task-item--drop-above', 'task-item--drop-below');
           dropIndicator = null;
+          indicatorSide = null;
         };
 
         const resolveRowTarget = (clientX: number, clientY: number): HTMLElement | null => {
@@ -509,16 +509,20 @@ export function buildTaskItem(
           createPreview: () => createTaskDragPreview(item),
           resolveTarget: resolveRowTarget,
           onTargetChange: (_previous, next, point) => {
-            clearIndicator();
-            if (!next || next === item) return;
+            if (!next || next === item) { clearIndicator(); return; }
             const parent = parentOfChild(next);
-            if (!parent) return;
+            if (!parent) { clearIndicator(); return; }
             const rect = next.getBoundingClientRect();
             const isAbove = point.y < rect.top + rect.height / 2;
-            dropIndicator = next.classList.contains('task-item--child') && !isAbove
+            const indicator = next.classList.contains('task-item--child') && !isAbove
               ? lastChildOf(parent)
               : parent;
-            dropIndicator.classList.add(isAbove ? 'task-item--drop-above' : 'task-item--drop-below');
+            const side = isAbove ? 'task-item--drop-above' : 'task-item--drop-below';
+            if (dropIndicator === indicator && indicatorSide === side) return;
+            clearIndicator();
+            dropIndicator = indicator;
+            indicatorSide = side;
+            dropIndicator.classList.add(side);
           },
           onCommit: (target, point) => {
             if (target === item) return;

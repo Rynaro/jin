@@ -790,9 +790,38 @@ describe('S5 — live counts refresh (AC-S5-03)', () => {
     return document.querySelector('[data-smart-view="inbox"] .lists-rail__count')?.textContent;
   }
 
+  it('shares the save refresh with the sidebar', async () => {
+    vi.mocked(InvokeModule.listLists).mockClear();
+    vi.mocked(InvokeModule.listTasks).mockClear();
+    await getTasksController().handleCreateTask('Shared refresh');
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(InvokeModule.listLists).toHaveBeenCalledTimes(1);
+    expect(InvokeModule.listTasks).toHaveBeenCalledTimes(1);
+    expect(inboxBadge()).toBe('2');
+  });
+
+  it('recovers sidebar counts when the shared refresh fails', async () => {
+    vi.mocked(InvokeModule.listTasks).mockRejectedValueOnce(new Error('Read failed'));
+    await getTasksController().handleCreateTask('Recover counts');
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(inboxBadge()).toBe('2');
+  });
+
+  it('recovers sidebar counts when the task view disconnects during refresh', async () => {
+    vi.mocked(InvokeModule.listTasks).mockImplementationOnce(() => new Promise(() => {}));
+    await getTasksController().handleCreateTask('Navigate away');
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    getTasksController().disconnect();
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(inboxBadge()).toBe('2');
+  });
+
   it('counts_refresh_after_task_create', async () => {
     // Given the Inbox scope shows a badge count of N...
     expect(inboxBadge()).toBe('1');
+    const work = document.querySelector<HTMLButtonElement>('.lists-rail__row-btn[data-list-id="work"]')!;
+    const inbox = document.querySelector<HTMLButtonElement>('.lists-rail__row-btn[data-smart-view="inbox"]')!;
+    work.focus();
 
     // ...when the user creates a task in Inbox through the controller...
     await getTasksController().handleCreateTask('A brand new task');
@@ -800,6 +829,10 @@ describe('S5 — live counts refresh (AC-S5-03)', () => {
 
     // ...the badge SHALL read N+1 without a page reload.
     expect(inboxBadge()).toBe('2');
+    expect(document.querySelector('.lists-rail__row-btn[data-list-id="work"]')).toBe(work);
+    expect(document.querySelector('.lists-rail__row-btn[data-smart-view="inbox"]')).toBe(inbox);
+    expect(document.activeElement).toBe(work);
+    expect(inbox.getAttribute('aria-label')).toContain('2 tasks');
   });
 
   // ── AC-S5-08, controller-level: reorderList is the REAL bridge call ──────

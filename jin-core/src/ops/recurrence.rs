@@ -904,7 +904,18 @@ pub fn mutation_dto(
     task: &Task,
     before: &TaskMutationSnapshot,
 ) -> Result<crate::dto::TaskDto> {
-    let records = load(&Config::load(root)?)?;
+    let cfg = Config::load(root)?;
+    // A non-recurring task has no series effects to calculate. Read its
+    // current canonical record so maintenance changes are still reflected.
+    // Fall back to the full lookup when the path or identity is unexpected.
+    if task.frontmatter.recurrence_instance.is_none() {
+        if let Ok(current) = super::tasks::get_task(&cfg.tasks_dir(), task.id()) {
+            if current.id() == task.id() && current.frontmatter.recurrence_instance.is_none() {
+                return Ok(crate::dto::TaskDto::from_model(&current));
+            }
+        }
+    }
+    let records = load(&cfg)?;
     let mut dto = crate::dto::TaskDto::from_model(records.get(task.id()).unwrap_or(task));
     if let Some(i) = &dto.recurrence_instance {
         let mut effect = crate::dto::task::RecurrenceEffectDto::default();
@@ -967,6 +978,125 @@ pub fn mutation_dto(
 mod recovery_tests {
     use super::*;
     use crate::ops::{self, tasks::CreateTaskParams};
+
+    #[test]
+    fn mutation_dto_reads_current_nonrecurring_record_without_loading_unrelated_tasks() {
+        let root = tempfile::TempDir::new().unwrap();
+        ops::init(root.path()).unwrap();
+        let cfg = Config::load(root.path()).unwrap();
+        let task = super::super::tasks::create_task(
+            &cfg.tasks_dir(),
+            CreateTaskParams {
+                title: "Original".into(),
+                body: "Full body".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let before = mutation_snapshot(root.path()).unwrap();
+        let mut updated = task.clone();
+        updated.frontmatter.title = "Current".into();
+        fs::write_task(&cfg.tasks_dir(), &updated).unwrap();
+        let expected = crate::dto::TaskDto::from_model(load(&cfg).unwrap().get(task.id()).unwrap());
+        // An unrelated unreadable record would fail a full projection scan.
+        std::fs::write(cfg.tasks_dir().join("unrelated.md"), "invalid frontmatter").unwrap();
+        let actual = mutation_dto(root.path(), &task, &before).unwrap();
+        assert_eq!(
+            serde_json::to_value(actual).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+    }
+
+    #[test]
+    fn mutation_dto_preserves_deleted_and_missing_record_fallback() {
+        let root = tempfile::TempDir::new().unwrap();
+        ops::init(root.path()).unwrap();
+        let cfg = Config::load(root.path()).unwrap();
+        let task = super::super::tasks::create_task(
+            &cfg.tasks_dir(),
+            CreateTaskParams {
+                title: "Delete".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let before = mutation_snapshot(root.path()).unwrap();
+        let deleted = super::super::tasks::delete_task(&cfg.tasks_dir(), task.id()).unwrap();
+        let dto = mutation_dto(root.path(), &task, &before).unwrap();
+        assert_eq!(dto.status, TaskStatus::Deleted.to_string());
+        assert!(dto.deleted_at.is_some());
+        std::fs::remove_file(cfg.tasks_dir().join(fs::task_filename(task.id()))).unwrap();
+        let dto = mutation_dto(root.path(), &deleted, &before).unwrap();
+        assert_eq!(
+            serde_json::to_value(dto).unwrap(),
+            serde_json::to_value(crate::dto::TaskDto::from_model(&deleted)).unwrap()
+        );
+        let other = super::super::tasks::create_task(
+            &cfg.tasks_dir(),
+            CreateTaskParams {
+                title: "Other".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // A mismatched file identity must use the ID-keyed full lookup.
+        std::fs::write(
+            cfg.tasks_dir().join(fs::task_filename(task.id())),
+            fs::render_task_bytes(&other).unwrap(),
+        )
+        .unwrap();
+        let dto = mutation_dto(root.path(), &deleted, &before).unwrap();
+        assert_eq!(dto.id, deleted.id());
+        assert_eq!(dto.status, TaskStatus::Deleted.to_string());
+        // Malformed target data still fails the full lookup.
+        std::fs::write(
+            cfg.tasks_dir().join(fs::task_filename(task.id())),
+            "invalid",
+        )
+        .unwrap();
+        assert!(mutation_dto(root.path(), &deleted, &before).is_err());
+    }
+
+    #[test]
+    fn mutation_dto_checks_current_record_for_recurrence_effects() {
+        let root = tempfile::TempDir::new().unwrap();
+        ops::init(root.path()).unwrap();
+        let cfg = Config::load(root.path()).unwrap();
+        let before = mutation_snapshot(root.path()).unwrap();
+        let today = Utc::now().date_naive();
+        let task = super::super::tasks::create_task(
+            &cfg.tasks_dir(),
+            CreateTaskParams {
+                title: "Repeat".into(),
+                due: Some(DueDate::Date(today)),
+                recurrence: Some(TaskRecurrence {
+                    editor_preset: None,
+                    series_id: String::new(),
+                    frequency: RecurrenceFrequency::Daily,
+                    interval: 1,
+                    weekdays: vec![],
+                    mode: RecurrenceMode::Scheduled,
+                    end: RecurrenceEnd::Count { count: 3 },
+                    anchor_due: DueDate::Date(today),
+                    sequence: 1,
+                }),
+                recurrence_upcoming_count: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(task.frontmatter.recurrence_instance.is_some());
+        // Simulate a caller holding a pre-migration image.
+        let mut stale = task.clone();
+        stale.frontmatter.recurrence_instance = None;
+        let dto = mutation_dto(root.path(), &stale, &before).unwrap();
+        assert!(dto.recurrence_instance.is_some());
+        assert!(dto.recurrence_effect.is_some());
+        assert_eq!(
+            serde_json::to_value(dto).unwrap(),
+            serde_json::to_value(mutation_dto(root.path(), &task, &before).unwrap()).unwrap()
+        );
+    }
     #[test]
     fn recurrence_journal_recovers_before_after_write_and_before_refresh_without_duplicates() {
         for written in [0, 1, usize::MAX] {

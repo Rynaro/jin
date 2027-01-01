@@ -47,6 +47,8 @@ enum OperationState {
 pub struct OperationEffects {
     rebuild_index: bool,
     enqueue_event: bool,
+    #[serde(default)]
+    incremental_task_index: bool,
 }
 
 impl OperationEffects {
@@ -54,6 +56,7 @@ impl OperationEffects {
         Self {
             rebuild_index: true,
             enqueue_event: true,
+            incremental_task_index: false,
         }
     }
 
@@ -61,6 +64,7 @@ impl OperationEffects {
         Self {
             rebuild_index: true,
             enqueue_event: false,
+            incremental_task_index: true,
         }
     }
 }
@@ -607,7 +611,20 @@ fn recover_record(
         if record.effects.rebuild_index && !record.index_done {
             let cfg = crate::Config::load(root)?;
             let mut conn = crate::index::open(&cfg.index_path())?;
-            crate::index::rebuild::rebuild(&mut conn, root)?;
+            let projected = if record.effects.incremental_task_index {
+                let paths = record
+                    .targets
+                    .iter()
+                    .map(|target| confined_relative(root, &target.canonical_path))
+                    .collect::<Result<Vec<_>>>()?;
+                crate::index::rebuild::project_task_targets(&mut conn, root, &paths)
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            if !projected {
+                crate::index::rebuild::rebuild(&mut conn, root)?;
+            }
             record.index_done = true;
             persist_record(root, &record)?;
             if failpoint == Some(OperationFailpoint::IndexBeforeSync) {
@@ -741,6 +758,7 @@ pub(crate) fn stage_test_operation(
         OperationEffects {
             rebuild_index: true,
             enqueue_event: false,
+            ..OperationEffects::default()
         },
         plans,
     )?;
@@ -1199,6 +1217,7 @@ mod tests {
             OperationEffects {
                 rebuild_index: true,
                 enqueue_event: false,
+                incremental_task_index: false,
             },
             vec![TargetPlan {
                 canonical_path: target,

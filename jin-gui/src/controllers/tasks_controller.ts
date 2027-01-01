@@ -291,6 +291,21 @@ export default class TasksController extends Controller {
   private readonly pendingStatusVersions = new Map<string, number>();
   private statusMutationVersion = 0;
   private loadGeneration = 0;
+  private taskWriteEpoch = 0;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private needsSharedRefresh = false;
+  private readonly dueVersions = new Map<string, { version: number; due: string | null; confirmed: string | null }>();
+  private nextPendingTask = 0;
+  private readonly pendingCreates = new Map<string, TaskDto>();
+  private readonly inspectorChildren = new Map<string, { task: TaskDto; state: 'pending' | 'saved' | 'failed' }>();
+  /** Keep pending edits visible across projection refreshes and order writes per task. */
+  private readonly taskWrites = new Map<string, {
+    confirmed: TaskDto;
+    patches: Array<Partial<TaskDto>>;
+    tail: Promise<unknown> | null;
+  }>();
+  private lastListRender = '';
+  private lastRenderedScope = '';
   /**
    * S7: all known lists, refreshed on every `loadList()` (same fetch that
    * already resolves `activeList`'s sections/sort_mode) — used by the bulk
@@ -331,12 +346,12 @@ export default class TasksController extends Controller {
   private currentSections: SectionDto[] = [];
   /** Ephemeral section-local composer drafts, keyed independently per list. */
   private readonly sectionTaskDrafts = new Map<string, TaskAddDraft>();
+  private readonly sectionCreatesInFlight = new Set<string>();
+  private readonly sectionCreateTails = new Map<string, Promise<unknown>>();
   /** Disclosure choices survive task/filter redraws for the active list. */
   private readonly sectionExpansion = new Map<string, boolean>();
   /** Section-local writes currently persisted; keyed by the originating list. */
-  private readonly sectionCreatesInFlight = new Set<string>();
   /** A focus request is evaluated at the DOM replacement boundary, never after it. */
-  private pendingSectionComposerFocus: { listId: string; sectionKey: string } | null = null;
   /**
    * S1: view mode is a GLOBAL user preference (Approach §5), not per-list.
    * Loaded once in connect() from localStorage['jin.tasks.view']; never reset
@@ -466,9 +481,147 @@ export default class TasksController extends Controller {
       return value;
     }, ctx);
     if (succeeded) {
-      this.dispatch('tasks-changed', { prefix: 'jin', bubbles: true });
+      this.notifyTasksChanged();
     }
     return result;
+  }
+
+  private notifyTasksChanged(): void {
+    if (!this.element.isConnected) {
+      window.dispatchEvent(new CustomEvent('jin:tasks-changed'));
+      return;
+    }
+    this.needsSharedRefresh = true;
+    this.dispatch('tasks-changed', { detail: { refreshOwner: 'tasks' }, prefix: 'jin', bubbles: true });
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      if (this.element.isConnected && this.needsSharedRefresh) void this.loadList(this.currentFilter, true);
+    }, 0);
+  }
+
+  private patchVisibleTask(id: string, patch: Partial<TaskDto>): void {
+    const tasks = new Set([
+      ...this.currentTasks,
+      ...(this.boardRenderedTasks ?? []),
+      ...(this.boardFamilyTasks ?? []),
+    ]);
+    for (const task of tasks) if (task.id === id) Object.assign(task, patch);
+  }
+
+  private boardPlacementPatch(task: TaskDto, columnId: string, list: ListDto): Partial<TaskDto> {
+    const type = list.columns.find((column) => column.id === columnId)?.type;
+    const status = type === 'queue' ? 'todo' : type === 'in_progress' ? 'doing'
+      : type === 'done' ? 'done' : type === 'none' && task.status === 'done' ? 'todo' : task.status;
+    return { board_column_id: columnId, status, completed_at: status === 'done'
+      ? task.completed_at ?? new Date().toISOString() : null };
+  }
+
+  private async createVisibleTask(
+    input: { title: string; due?: string; list?: string; section_id?: string; board_column_id?: string },
+    ctx: string,
+    previousWrite?: Promise<unknown>,
+  ): Promise<TaskDto | undefined> {
+    const list = input.list ?? this.currentListId ?? this.currentLists.find((item) => item.is_default)?.id;
+    const visible = Boolean(list && this.currentListId === list);
+    // Let the submitting composer finish clearing its own input before the
+    // optimistic render replaces the row.
+    await Promise.resolve();
+    const id = `pending-task-${++this.nextPendingTask}`;
+    if (visible && list && this.currentListId === list) {
+      const now = new Date().toISOString();
+      const column = this.activeWorkflow?.columns?.find((item) => item.id === input.board_column_id);
+      const task: TaskDto = {
+        id, title: input.title, due: input.due ?? null, list, status: column?.type === 'in_progress' ? 'doing' : 'todo', priority: 'none',
+        completed_at: null, deleted_at: null, created: now, updated: now, backlinks: [],
+        section_id: input.section_id ?? null, board_column_id: input.board_column_id ?? null,
+        position: '',
+      };
+      this.pendingCreates.set(id, task);
+      if (filterTasksList([task], this.currentFilter).length) {
+        this.currentTasks.push(task);
+        this.boardRenderedTasks?.push(task);
+      }
+      this.boardFamilyTasks?.push(task);
+      ++this.taskWriteEpoch;
+      this.renderList();
+    }
+    if (previousWrite) await previousWrite;
+    const result = await this.mutate(() => createTask(input), ctx);
+    if (this.pendingCreates.delete(id)) {
+      const replace = (tasks: TaskDto[] | undefined) => {
+        if (!tasks) return;
+        const index = tasks.findIndex((task) => task.id === id);
+        if (index >= 0) tasks.splice(index, 1, ...(result && this.currentListId === list ? [result] : []));
+      };
+      replace(this.currentTasks);
+      replace(this.boardRenderedTasks);
+      replace(this.boardFamilyTasks);
+      ++this.taskWriteEpoch;
+      if (this.element.isConnected) this.renderList();
+    }
+    return result;
+  }
+
+  /**
+   * Show a field or placement change immediately. Writes for the same task
+   * are ordered, and the remaining patches are reapplied after each response.
+   * A failed write restores the last confirmed value without losing later edits.
+   */
+  private saveTaskChange(
+    id: string, patch: Partial<TaskDto>, op: () => Promise<TaskDto>, ctx: string,
+  ): Promise<TaskDto | undefined> {
+    let state = this.taskWrites.get(id);
+    if (!state) {
+      const task = this.currentTasks.find((item) => item.id === id)
+        ?? this.boardFamilyTasks?.find((item) => item.id === id);
+      if (!task) return this.mutate(op, ctx);
+      state = { confirmed: { ...task }, patches: [], tail: null };
+      this.taskWrites.set(id, state);
+    }
+    const writes = state;
+    writes.patches.push(patch);
+    ++this.taskWriteEpoch;
+    this.patchVisibleTask(id, patch);
+    if (this.listRenderSignature() !== this.lastListRender) this.renderList();
+    const run = async () => {
+      const result = await this.mutate(op, ctx);
+      // Only reconcile fields owned by this write. A list projection may
+      // omit detail fields and other pending edits may already be visible.
+      if (result !== undefined) {
+        for (const key of Object.keys(patch) as Array<keyof TaskDto>) {
+          Object.assign(writes.confirmed, { [key]: result[key] });
+        }
+      }
+      writes.patches.shift();
+      const visible = Object.assign({}, writes.confirmed, ...writes.patches);
+      const keys = new Set<keyof TaskDto>([
+        ...Object.keys(patch) as Array<keyof TaskDto>,
+        ...writes.patches.flatMap((entry) => Object.keys(entry) as Array<keyof TaskDto>),
+      ]);
+      const changes = Object.fromEntries([...keys].map((key) => [key, visible[key]]));
+      this.patchVisibleTask(id, changes);
+      ++this.taskWriteEpoch;
+      if (!writes.patches.length) this.taskWrites.delete(id);
+      if (this.element.isConnected && this.listRenderSignature() !== this.lastListRender) this.renderList();
+      if (result === undefined && this.selectedTaskId === id && !Object.keys(patch).every((key) => key === 'due')) {
+        // Field controls can have changed their own value before the request
+        // failed. Restore the inspector after any newer queued writes settle.
+        void (async () => {
+          await Promise.resolve();
+          await this.taskWrites.get(id)?.tail;
+          const title = this.detailContentTarget.querySelector<HTMLElement>('.task-detail__title-editable')?.textContent?.trim();
+          const body = this.detailContentTarget.querySelector<HTMLTextAreaElement>('.task-detail__body')?.value;
+          const hasDraft = (title !== undefined && title !== this.detailSavedTitle)
+            || (body !== undefined && body !== this.detailSavedBody);
+          if (this.selectedTaskId === id && this.element.isConnected && !hasDraft) await this.refreshPane(id);
+        })();
+      }
+      return result;
+    };
+    const request = writes.tail ? writes.tail.then(run) : run();
+    writes.tail = request;
+    return request;
   }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -593,6 +746,12 @@ export default class TasksController extends Controller {
   }
 
   disconnect(): void {
+    if (this.needsSharedRefresh) {
+      window.dispatchEvent(new CustomEvent('jin:tasks-snapshot', { detail: null }));
+      this.needsSharedRefresh = false;
+    }
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
     this.destroyRepeatSelectFields();
     ++this.loadGeneration;
     ++this.detailTransitionVersion;
@@ -1077,10 +1236,31 @@ export default class TasksController extends Controller {
   }
 
   private async handleReschedule(taskId: string, newDue: string): Promise<void> {
-    const input = newDue ? { due: newDue } : { clear_due: true as const };
-    const result = await this.mutate(() => editTask(taskId, input), 'handleReschedule');
+    const result = await this.saveDue(taskId, newDue || null);
     if (result === undefined) return;
     void this.loadList(this.currentFilter);
+  }
+
+  private async saveDue(taskId: string, due: string | null): Promise<TaskDto | undefined> {
+    const previous = this.dueVersions.get(taskId);
+    const confirmed = previous ? previous.confirmed : this.currentTasks.find((task) => task.id === taskId)?.due ?? null;
+    const version = (previous?.version ?? 0) + 1;
+    this.dueVersions.set(taskId, { version, due, confirmed });
+    const update = (value: string | null) => {
+      if (this.selectedTaskId === taskId) this.detailContentTarget.querySelector('.task-detail__due-section')
+        ?.dispatchEvent(new CustomEvent('jin:task-due', { detail: value }));
+    };
+    update(due);
+    const result = await this.saveTaskChange(taskId, { due }, () => editTask(taskId,
+      due ? { due } : { clear_due: true }), 'saveDue');
+    const state = this.dueVersions.get(taskId);
+    if (state && result !== undefined) state.confirmed = result.due;
+    if (state?.version === version) {
+      if (result === undefined) update(state.confirmed);
+      else update(result.due);
+      this.dueVersions.delete(taskId);
+    }
+    return result;
   }
 
   // ── P9: DnD drop handler ─────────────────────────────────────────────────
@@ -1104,7 +1284,9 @@ export default class TasksController extends Controller {
     aboveId: string | null,
     belowId: string | null,
   ): Promise<void> {
-    if (!this.currentListId) return; // guard: DnD only works in a specific list context
+    const listId = this.currentListId;
+    if (!listId) return; // A reorder always belongs to the list where it started.
+    let dropTasks = this.currentTasks.map((task) => ({ ...task }));
 
     // Step 1: if not in manual mode, flip to manual and reseed positions.
     // The sort_mode flip is a list-level call (not one of the six task-mutating
@@ -1112,39 +1294,39 @@ export default class TasksController extends Controller {
     // mutate() (dispatches jin:tasks-changed on success).
     if (this.currentSortMode !== 'manual') {
       const flipped = await this.guarded(
-        () => editList(this.currentListId!, { sort_mode: 'manual' }),
+        () => editList(listId, { sort_mode: 'manual' }),
         'handleDrop:setManualSortMode',
       );
       if (flipped === undefined) return;
-      this.currentSortMode = 'manual';
+      if (this.currentListId === listId) this.currentSortMode = 'manual';
 
       // Build ordered id list from currentTasks (in the section being dropped into).
-      const tasksInSection = this.currentTasks.filter(
+      const tasksInSection = dropTasks.filter(
         (t) => (t.section_id ?? null) === sectionId,
       );
       const orderedIds = tasksInSection.map((t) => t.id);
       const reseeded = await this.mutate(
-        () => reseedPositions(this.currentListId!, sectionId, orderedIds),
+        () => reseedPositions(listId, sectionId, orderedIds),
         'handleDrop:reseedPositions',
       );
       if (reseeded === undefined) return;
 
       // Reload to get fresh position keys before computing between().
       const freshLists = await this.guarded(() => listLists(), 'handleDrop:listLists');
-      const freshList = freshLists?.find((l) => l.id === this.currentListId);
-      if (freshList) this.currentSortMode = freshList.sort_mode;
+      const freshList = freshLists?.find((l) => l.id === listId);
+      if (freshList && this.currentListId === listId) this.currentSortMode = freshList.sort_mode;
       const freshTasks = await this.guarded(
-        () => listTasks({ list: this.currentListId! }),
+        () => listTasks({ list: listId }),
         'handleDrop:listTasks',
       );
       if (freshTasks === undefined) return;
-      this.currentTasks = filterTasksList(freshTasks, this.currentFilter);
+      dropTasks = freshTasks;
     }
 
     // Step 2: look up positions.
     const posOf = (id: string | null): string | null => {
       if (id == null) return null;
-      const t = this.currentTasks.find((t) => t.id === id);
+      const t = dropTasks.find((t) => t.id === id);
       return t?.position ?? null;
     };
 
@@ -1155,24 +1337,24 @@ export default class TasksController extends Controller {
     let newPos = between(abovePos, belowPos);
 
     // Step 4: top-insert guard — between(null, "0...") can return "".
-    if (newPos === '' && this.currentListId) {
-      const tasksInSection = this.currentTasks.filter(
+    if (newPos === '') {
+      const tasksInSection = dropTasks.filter(
         (t) => (t.section_id ?? null) === sectionId,
       );
       const orderedIds = tasksInSection.map((t) => t.id);
       const reseeded = await this.mutate(
-        () => reseedPositions(this.currentListId!, sectionId, orderedIds),
+        () => reseedPositions(listId, sectionId, orderedIds),
         'handleDrop:reseedTopInsert',
       );
       if (reseeded === undefined) return;
 
       // Reload to get fresh positions.
       const freshTasks = await this.guarded(
-        () => listTasks({ list: this.currentListId! }),
+        () => listTasks({ list: listId }),
         'handleDrop:listTasksAfterReseed',
       );
       if (freshTasks === undefined) return;
-      this.currentTasks = filterTasksList(freshTasks, this.currentFilter);
+      dropTasks = freshTasks;
 
       // Recompute between with fresh positions.
       const abovePos2 = posOf(aboveId);
@@ -1187,14 +1369,14 @@ export default class TasksController extends Controller {
     }
 
     // Step 5: persist the move.
-    const moved = await this.mutate(
-      () => moveTask(draggedId, { listId: this.currentListId!, sectionId, position: newPos }),
+    const moved = await this.saveTaskChange(draggedId, { section_id: sectionId, position: newPos },
+      () => moveTask(draggedId, { listId, sectionId, position: newPos }),
       'handleDrop:moveTask',
     );
     if (moved === undefined) return;
 
     // Step 6: reload.
-    void this.loadList(this.currentFilter);
+    void this.loadList(this.currentFilter, true);
   }
 
   // ── P10: Save reminders from detail panel ─────────────────────────────────
@@ -1249,9 +1431,16 @@ export default class TasksController extends Controller {
    * `applyScope` — the pure function `lib/tasks/scopes.ts` exists for.
    */
   async loadList(filter: TasksFilter, preserveContent = false): Promise<void> {
+    if (this.refreshTimer !== null) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+    const sharedRefresh = this.needsSharedRefresh;
     const el = this.viewElements;
     const generation = ++this.loadGeneration;
-    if (!preserveContent) showTasksListLoading(el);
+    const writeEpoch = this.taskWriteEpoch;
+    const scopeKey = JSON.stringify(this.currentScope);
+    if (!preserveContent && this.lastRenderedScope !== scopeKey) showTasksListLoading(el);
 
     // P6: when a specific list is selected, load sections + sort mode.
     // S1 (Approach §5): currentView is a GLOBAL preference — it is loaded once
@@ -1265,7 +1454,6 @@ export default class TasksController extends Controller {
       this.currentSortMode = 'manual';
       this.sectionTaskDrafts.clear();
       this.sectionExpansion.clear();
-      this.pendingSectionComposerFocus = null;
       this.boardSubtaskExpansion.clear();
       this.boardSubtaskDrafts.clear();
       this.openBoardSubtaskComposers.clear();
@@ -1278,13 +1466,37 @@ export default class TasksController extends Controller {
     // scopes.ts). Fetching it unconditionally is the one new bridge call a
     // smart-view scope didn't make pre-S5 ("All Lists" never looked it up);
     // cheap per Assumption A4 (personal-scale data).
-    const lists = await this.guarded(() => listLists(), 'loadList:listLists');
+    // Fetch the list metadata and task projection together. For a named list,
+    // fetch its full membership so board families remain available even when
+    // a filter is active. The same filter is applied below for every view.
+    filter.status = this.statusFilterTarget.value || undefined;
+    const [lists, fetchedTasks] = await Promise.all([
+      this.guarded(() => listLists(), 'loadList:listLists'),
+      this.guarded(() => listTasks({
+        list: sharedRefresh ? undefined : selectedListId || undefined,
+        status: sharedRefresh || selectedListId ? undefined : filter.status || undefined,
+        priority: sharedRefresh || selectedListId ? undefined : filter.priority || undefined,
+        tag: sharedRefresh || selectedListId ? undefined : filter.tag || undefined,
+      }), 'loadList:listTasks'),
+    ]);
     if (generation !== this.loadGeneration || !this.element.isConnected) return;
+    if (writeEpoch !== this.taskWriteEpoch) {
+      // The request began before a write settled. Retry this scope, including
+      // when it is a navigation load, so it can never be stranded loading.
+      return this.loadList(filter, preserveContent);
+    }
+    if (sharedRefresh && lists && fetchedTasks) {
+      this.needsSharedRefresh = false;
+      this.dispatch('tasks-snapshot', { detail: { lists, tasks: fetchedTasks }, prefix: 'jin', bubbles: true });
+    } else if (sharedRefresh) {
+      // The rail invalidated its previous request when the save completed.
+      // Let it recover independently if the shared read failed.
+      this.dispatch('tasks-snapshot', { detail: { failed: true }, prefix: 'jin', bubbles: true });
+    }
     // S7: cache the full list set for the bulk panel's "Move to list" select.
     this.currentLists = lists ?? [];
     this.updateWorkspaceTitle();
     this.updateStatusChoices();
-    filter.status = this.statusFilterTarget.value || undefined;
     if (selectedListId) {
       const activeList = lists?.find((l) => l.id === selectedListId);
       if (activeList) {
@@ -1301,18 +1513,23 @@ export default class TasksController extends Controller {
       this.activeWorkflow?.workflow_kind === 'board'
       || (!this.activeWorkflow?.workflow_kind && this.currentView === 'board')
     );
-    const tasks = await this.guarded(
-      () =>
-        listTasks({
-          status: boardScope ? undefined : filter.status || undefined,
-          list: selectedListId || undefined,
-          priority: boardScope ? undefined : filter.priority || undefined,
-          tag: boardScope ? undefined : filter.tag || undefined,
-        }),
-      'loadList:listTasks',
-    );
+    const tasks = fetchedTasks?.filter((task) => !sharedRefresh || !selectedListId || task.list === selectedListId).map((task) => {
+      const writes = this.taskWrites.get(task.id);
+      const statusPending = this.pendingStatusVersions.has(task.id);
+      const current = statusPending
+        ? this.currentTasks.find((item) => item.id === task.id)
+          ?? this.boardFamilyTasks?.find((item) => item.id === task.id)
+        : undefined;
+      return writes || (statusPending && current)
+        ? Object.assign({}, task, statusPending && current
+          ? { status: current.status, completed_at: current.completed_at } : {}, ...(writes?.patches ?? []))
+        : { ...task };
+    });
+    if (tasks && selectedListId) {
+      tasks.push(...[...this.pendingCreates.values()].filter((task) => task.list === selectedListId));
+    }
     if (generation !== this.loadGeneration || !this.element.isConnected) return;
-    if (!preserveContent) hideTasksListLoading(el);
+    hideTasksListLoading(el);
     if (tasks === undefined) return; // guarded() already surfaced app:error
 
     // S5: narrow to the active smart view (a no-op for a list scope — the
@@ -1347,23 +1564,7 @@ export default class TasksController extends Controller {
       this.workspaceCountTarget.textContent = `${open} open`;
     }
 
-    const focusRequest = this.pendingSectionComposerFocus;
-    this.pendingSectionComposerFocus = null;
-    const activeComposer = document.activeElement instanceof HTMLInputElement
-      ? document.activeElement.closest<HTMLElement>('.task-add-row[data-section-id]')
-      : null;
-    const shouldRestoreComposerFocus = Boolean(
-      focusRequest
-      && focusRequest.listId === this.currentListId
-      && activeComposer?.dataset.sectionId === focusRequest.sectionKey
-      && !activeComposer.closest('.hidden'),
-    );
-    this.renderList();
-    if (shouldRestoreComposerFocus && focusRequest) {
-      const restored = Array.from(this.viewElements.list.querySelectorAll<HTMLInputElement>('.task-add-row[data-section-id] .task-add-input'))
-        .find((input) => input.closest<HTMLElement>('.task-add-row')?.dataset.sectionId === focusRequest.sectionKey);
-      if (restored && !restored.closest('.hidden')) restored.focus();
-    }
+    if (this.listRenderSignature() !== this.lastListRender) this.renderList();
   }
 
   /**
@@ -1373,7 +1574,87 @@ export default class TasksController extends Controller {
    * Reads currentTasks/currentSections/currentSortMode/currentView/
    * selectedTaskId; does not fetch anything.
    */
+  private listRenderSignature(): string {
+    // The list projection never displays the inspector's body or history.
+    const visibleFields = (tasks: TaskDto[] | undefined) => tasks?.map((task) => [
+      task.id, task.title, task.status, task.priority, task.due, task.list,
+      task.completed_at, task.deleted_at, task.updated, task.section_id,
+      task.board_column_id, task.position, task.parent, task.tags, Boolean(task.recurrence),
+    ]);
+    return JSON.stringify([
+      this.currentScope, this.currentView, this.currentFilter, this.currentSections,
+      this.currentSortMode, this.activeWorkflow,
+      this.currentLists.map((list) => [list.id, list.name, list.icon, list.color]),
+      visibleFields(this.currentTasks), visibleFields(this.boardRenderedTasks),
+      visibleFields(this.boardFamilyTasks), this.currentSubtaskDisplayInfo && [...this.currentSubtaskDisplayInfo],
+      this.selectedTaskId, [...this.selectedTaskIds], [...this.pendingStatusVersions.keys()],
+    ]);
+  }
+
   private renderList(): void {
+    const list = this.viewElements.list;
+    const scrollPositions: Array<[HTMLElement, number, number]> = [];
+    const sameScope = this.lastRenderedScope === JSON.stringify(this.currentScope);
+    const boardScroll = sameScope ? list.querySelector<HTMLElement>('.tasks-board')?.scrollLeft ?? 0 : 0;
+    for (let node: HTMLElement | null = sameScope ? list : null; node; node = node.parentElement) {
+      if (node.scrollTop || node.scrollLeft) scrollPositions.push([node, node.scrollTop, node.scrollLeft]);
+    }
+    const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement)
+      ? document.activeElement : null;
+    const taskId = active?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId;
+    const sectionId = active?.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId;
+    const columnId = active?.closest<HTMLElement>('[data-board-column-id]')?.dataset.boardColumnId;
+    const drafts = (sameScope ? Array.from(list.querySelectorAll<HTMLInputElement>('.task-add-input')) : []).map((input) => ({
+      section: input.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId,
+      column: input.closest<HTMLElement>('[data-board-column-id]')?.dataset.boardColumnId,
+      value: input.value,
+      due: input.dataset.pendingDue,
+    }));
+    const controlClass = active?.classList[0];
+    const inputSelection = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
+    this.renderListContents();
+    const board = list.querySelector<HTMLElement>('.tasks-board');
+    if (board) board.scrollLeft = boardScroll;
+    for (const input of list.querySelectorAll<HTMLInputElement>('.task-add-input')) {
+      const section = input.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId;
+      const column = input.closest<HTMLElement>('[data-board-column-id]')?.dataset.boardColumnId;
+      const draft = drafts.find((item) => item.section === section && item.column === column);
+      if (draft && (draft.value || draft.due) && !input.value && !input.dataset.pendingDue) {
+        input.dispatchEvent(new CustomEvent('jin:restore-task-draft', { detail: { title: draft.value, due: draft.due } }));
+      }
+    }
+    for (const [node, top, left] of scrollPositions) {
+      node.scrollTop = top;
+      node.scrollLeft = left;
+    }
+    for (const row of list.querySelectorAll<HTMLElement>('[data-task-id]')) {
+      if (row.classList.contains('task-item') && this.pendingCreates.has(row.dataset.taskId ?? '')) {
+        row.inert = true;
+        row.setAttribute('aria-busy', 'true');
+      }
+    }
+    this.lastRenderedScope = JSON.stringify(this.currentScope);
+    this.lastListRender = this.listRenderSignature();
+    if (!sameScope || !active || active.isConnected || !controlClass) return;
+    const candidates = Array.from(list.getElementsByClassName(controlClass));
+    const replacement = candidates.find((node): node is HTMLElement => {
+      if (!(node instanceof HTMLElement)) return false;
+      if (taskId) return node.closest<HTMLElement>('[data-task-id]')?.dataset.taskId === taskId;
+      return (!sectionId || node.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId === sectionId)
+        && (!columnId || node.closest<HTMLElement>('[data-board-column-id]')?.dataset.boardColumnId === columnId);
+    });
+    if (!replacement) return;
+    if (inputSelection && (replacement instanceof HTMLInputElement || replacement instanceof HTMLTextAreaElement)) {
+      replacement.value = inputSelection.value;
+      if (inputSelection.start !== null && inputSelection.end !== null) {
+        replacement.setSelectionRange(inputSelection.start, inputSelection.end);
+      }
+    }
+    replacement.focus({ preventScroll: true });
+  }
+
+  private renderListContents(): void {
     const el = this.viewElements;
     const filtered = this.boardRenderedTasks ?? this.currentTasks;
     const checklist = this.activeWorkflow?.workflow_kind === 'checklist' && !this.statusFilterTarget.value;
@@ -1481,6 +1762,9 @@ export default class TasksController extends Controller {
       },
       onCreateTaskInSection: (sectionId, title, due, draft) => this.handleCreateTaskInSection(sectionId, title, due, draft),
       getSectionTaskDraft: (sectionId) => this.sectionTaskDrafts.get(draftKeyForRenderedList(sectionId)),
+      isSectionCreatePending: (sectionId, draft) => this.sectionCreatesInFlight.has(
+        this.sectionCreateKey(draftKeyForRenderedList(sectionId), draft),
+      ),
       onSetSectionTaskDraft: (sectionId, value) => {
         if (this.currentListId === renderedListId) {
           this.sectionTaskDrafts.set(draftKeyForRenderedList(sectionId), value);
@@ -1882,7 +2166,9 @@ export default class TasksController extends Controller {
       const input: { title?: string; body?: string } = {};
       if (changedTitle) input.title = title;
       if (changedBody) input.body = body;
-      const promise = this.mutate(() => editTask(taskId, input), 'flushDetailDraft').then((result) => result !== undefined);
+      const promise = this.saveTaskChange(taskId, {
+        ...(changedTitle ? { title } : {}), ...(changedBody ? { body } : {}),
+      }, () => editTask(taskId, input), 'flushDetailDraft').then((result) => result !== undefined);
       this.pendingDetailSave = promise;
       const succeeded = await promise;
       if (this.pendingDetailSave === promise) this.pendingDetailSave = null;
@@ -1895,7 +2181,7 @@ export default class TasksController extends Controller {
       this.detailSavedBody = body;
       bodyNode.removeAttribute('aria-invalid');
       titleNode.removeAttribute('aria-invalid');
-      void this.loadList(this.currentFilter);
+      void this.loadList(this.currentFilter, true);
     }
     return true;
   }
@@ -2178,7 +2464,7 @@ export default class TasksController extends Controller {
     succeededCount: number,
     failedIds: string[],
   ): void {
-    this.dispatch('tasks-changed', { prefix: 'jin', bubbles: true });
+    this.notifyTasksChanged();
 
     if (failedIds.length > 0) {
       this.dispatch('error', {
@@ -2356,13 +2642,18 @@ export default class TasksController extends Controller {
     let tagNames: Record<string, string> = {};
     let owningList: ListDto | undefined;
 
-    const lists = await this.guarded(() => listLists(), 'hydratePane:listLists');
+    const childrenAtRead = [...this.inspectorChildren.values()].filter((child) => child.task.parent === task.id);
+    const [lists, tags, listTaskDtos] = await Promise.all([
+      this.guarded(() => listLists(), 'hydratePane:listLists'),
+      this.guarded(() => listTags(), 'hydratePane:listTags'),
+      task.parent ? Promise.resolve(undefined)
+        : this.guarded(() => listTasks({ list: task.list }), 'hydratePane:listTasksForSubtasks'),
+    ]);
     if (lists !== undefined) {
       availableLists = lists.map((l) => ({ id: l.id, name: l.name }));
       const activeList = lists.find((l) => l.id === task.list);
       if (activeList) { availableSections = activeList.sections; owningList = activeList; }
     }
-    const tags = await this.guarded(() => listTags(), 'hydratePane:listTags');
     if (tags !== undefined) {
       allTagSlugs = tags.map((t) => t.slug);
       tagColors = Object.fromEntries(tags.map((t) => [t.slug, t.color]));
@@ -2375,10 +2666,6 @@ export default class TasksController extends Controller {
     // share their parent's list — Approach §6 cascade).
     let subtasks: TaskDto[] = [];
     if (!task.parent) {
-      const listTaskDtos = await this.guarded(
-        () => listTasks({ list: task.list }),
-        'hydratePane:listTasksForSubtasks',
-      );
       if (listTaskDtos !== undefined) {
         subtasks = listTaskDtos.filter((t) => t.parent === task.id);
       }
@@ -2390,6 +2677,16 @@ export default class TasksController extends Controller {
       ? await this.guarded(() => getTaskById(task.recurrence_instance!.owner_task_id), 'hydratePane:recurrenceOwner')
       : task;
     if (hydrationVersion !== this.detailHydrationVersion || this.selectedTaskId !== task.id) return;
+
+    // A child may settle while this hydration's reads are in flight. Keep
+    // references only for this read so a stale projection cannot drop it.
+    if (!task.parent) {
+      const children = new Set([...childrenAtRead, ...this.inspectorChildren.values()]);
+      for (const child of children) {
+        if (child.task.parent === task.id && child.state !== 'failed'
+          && !subtasks.some((item) => item.id === child.task.id)) subtasks.push(child.task);
+      }
+    }
 
     const authority = repeatAuthority(task, recurrenceOwner ?? task);
     let repeatMount: Element | null = null;
@@ -2414,7 +2711,7 @@ export default class TasksController extends Controller {
       onSaveColumn: async (taskId, columnId) => {
         const target = owningList;
         if (!target || target.workflow_kind !== 'board') return;
-        const result = await this.mutate(() => moveTask(taskId, {
+        const result = await this.saveTaskChange(taskId, this.boardPlacementPatch(task, columnId, target), () => moveTask(taskId, {
           listId: target.id,
           sectionId: task.section_id ?? null,
           boardColumnId: columnId,
@@ -2431,27 +2728,23 @@ export default class TasksController extends Controller {
         if (taskId === this.selectedTaskId && body !== undefined) await this.flushDetailDraft();
       },
       onSaveStatus: async (taskId, status) => {
-        const result = await this.mutate(() => setTaskStatus(taskId, status), 'onSaveStatus');
+        const result = await this.saveTaskChange(taskId, { status }, () => setTaskStatus(taskId, status), 'onSaveStatus');
         if (result === undefined) return;
         void this.loadList(this.currentFilter);
         void this.refreshPane(taskId);
       },
       onSavePriority: async (taskId, priority) => {
-        const result = await this.mutate(() => editTask(taskId, { priority }), 'onSavePriority');
+        const result = await this.saveTaskChange(taskId, { priority }, () => editTask(taskId, { priority }), 'onSavePriority');
         if (result === undefined) return;
         void this.loadList(this.currentFilter);
       },
       onPickDue: (currentDue, onSelected) => {
         this.openCalendarForDetail(currentDue, (dueString) => {
-          const editInput = dueString
-            ? { due: dueString }
-            : { clear_due: true as const };
           void (async () => {
-            const result = await this.mutate(() => editTask(task.id, editInput), 'onPickDue');
+            onSelected(dueString);
+            const result = await this.saveDue(task.id, dueString || null);
             if (result === undefined) return;
             void this.loadList(this.currentFilter);
-            void this.refreshPane(task.id);
-            onSelected(dueString);
           })();
         });
       },
@@ -2468,10 +2761,10 @@ export default class TasksController extends Controller {
         });
       },
       onClearDue: async (taskId) => {
-        const result = await this.mutate(() => editTask(taskId, { clear_due: true }), 'onClearDue');
+        this.detailContentTarget.querySelector<HTMLButtonElement>('.task-detail__due-btn')?.focus();
+        const result = await this.saveDue(taskId, null);
         if (result === undefined) return;
         void this.loadList(this.currentFilter);
-        void this.refreshPane(taskId);
       },
       onSaveRecurrence: async (taskId, recurrence, upcomingCount) => {
         return this.persistRepeat(taskId, recurrence, upcomingCount);
@@ -2497,7 +2790,7 @@ export default class TasksController extends Controller {
         if (listSelect) JinSelect.enhance(listSelect).setValue(task.list);
         if (!target) return;
         const perform = async (confirmedReset: boolean) => {
-          const result = await this.mutate(() => moveTask(taskId, {
+          const result = await this.saveTaskChange(taskId, { list: listId, section_id: null, board_column_id: null }, () => moveTask(taskId, {
             listId,
             sectionId: null,
             boardColumnId: null,
@@ -2521,14 +2814,13 @@ export default class TasksController extends Controller {
         await perform(false);
       },
       onSaveSection: async (taskId, sectionId) => {
-        const result = sectionId
-          ? await this.mutate(() => editTask(taskId, { section_id: sectionId }), 'onSaveSection')
-          : await this.mutate(() => editTask(taskId, { clear_section: true }), 'onSaveSection');
+        const result = await this.saveTaskChange(taskId, { section_id: sectionId }, () => editTask(taskId,
+          sectionId ? { section_id: sectionId } : { clear_section: true }), 'onSaveSection');
         if (result === undefined) return;
         void this.loadList(this.currentFilter);
       },
       onSaveTags: async (taskId, tags) => {
-        const result = await this.mutate(() => editTask(taskId, { tags }), 'onSaveTags');
+        const result = await this.saveTaskChange(taskId, { tags }, () => editTask(taskId, { tags }), 'onSaveTags');
         if (result === undefined) return;
         void this.loadList(this.currentFilter);
       },
@@ -2544,26 +2836,42 @@ export default class TasksController extends Controller {
       // ── S6: Subtasks section ────────────────────────────────────────────
       subtasks,
       onAddSubtask: async (parentId, title) => {
+          const update = (detail: object) => {
+            if (this.selectedTaskId === parentId) this.detailContentTarget.querySelector('.task-detail__subtasks')
+              ?.dispatchEvent(new CustomEvent('jin:subtask-update', { detail }));
+          };
+          const pendingId = `pending-child-${++this.nextPendingTask}`;
+          const now = new Date().toISOString();
+          const pending: TaskDto = { id: pendingId, title, parent: parentId, list: task.list, status: 'todo',
+            priority: 'none', due: null, completed_at: null, deleted_at: null, created: now, updated: now, backlinks: [] };
+          const child = { task: pending, state: 'pending' as 'pending' | 'saved' | 'failed' };
+          this.inspectorChildren.set(pendingId, child);
+          update({ task: pending });
           const result = await this.mutate(
             () => createTask({ title, list: task.list, parent: parentId }),
             'onAddSubtask',
           );
-          if (result === undefined) return false;
+          if (result === undefined) {
+            child.state = 'failed';
+            this.inspectorChildren.delete(pendingId);
+            update({ id: pendingId, remove: true });
+            if (this.selectedTaskId === parentId) this.detailContentTarget.querySelector('.task-detail__subtasks')
+              ?.dispatchEvent(new CustomEvent('jin:subtask-draft', { detail: title }));
+            return false;
+          }
+          child.task = result;
+          child.state = 'saved';
+          this.inspectorChildren.delete(pendingId);
+          update({ task: result, replaceId: pendingId });
           void this.loadList(this.currentFilter);
-          await this.refreshPane(parentId);
-          this.viewElements.detailContent
-            .querySelector<HTMLButtonElement>('.task-detail__subtask-add-trigger')
-            ?.focus();
           return true;
       },
       onToggleSubtaskStatus: (subtaskId, currentStatus) => {
+        const update = (status: string) => this.detailContentTarget.querySelector('.task-detail__subtasks')
+          ?.dispatchEvent(new CustomEvent('jin:subtask-update', { detail: { id: subtaskId, status } }));
+        update(currentStatus === 'done' ? 'todo' : 'done');
         void (async () => {
-          if (!await this.handleStatusToggle(subtaskId, currentStatus)) return;
-          await this.refreshPane(task.id);
-          const row = Array.from(
-            this.viewElements.detailContent.querySelectorAll<HTMLElement>('.task-detail__subtask-row'),
-          ).find((candidate) => candidate.dataset.taskId === subtaskId);
-          row?.querySelector<HTMLButtonElement>('.task-completion')?.focus();
+          if (!await this.handleStatusToggle(subtaskId, currentStatus)) update(currentStatus);
         })();
       },
       onDeleteSubtask: (subtaskId, subtaskTitle) => {
@@ -2662,31 +2970,17 @@ export default class TasksController extends Controller {
   private async handleStatusToggle(taskId: string, currentStatus: string, reload = true): Promise<boolean> {
     // legal transitions per task.rs:39-51
     const nextStatus = currentStatus === 'done' || currentStatus === 'cancelled' ? 'todo' : 'done';
-    const task = this.currentTasks.find((candidate) => candidate.id === taskId);
     if (this.pendingStatusVersions.has(taskId)) return false;
 
-    const previousStatus = task?.status;
-    const previousCompletedAt = task?.completed_at;
     const version = ++this.statusMutationVersion;
     this.pendingStatusVersions.set(taskId, version);
-    if (task) {
-      task.status = nextStatus;
-      task.completed_at = nextStatus === 'done' ? new Date().toISOString() : null;
-      this.renderList();
-    }
-
-    const result = await this.mutate(() => setTaskStatus(taskId, nextStatus), 'handleStatusToggle');
+    const result = await this.saveTaskChange(taskId, {
+      status: nextStatus, completed_at: nextStatus === 'done' ? new Date().toISOString() : null,
+    }, () => setTaskStatus(taskId, nextStatus), 'handleStatusToggle');
     if (this.pendingStatusVersions.get(taskId) !== version) return result !== undefined;
     this.pendingStatusVersions.delete(taskId);
 
-    if (result === undefined) {
-      if (task && previousStatus !== undefined) {
-        task.status = previousStatus;
-        task.completed_at = previousCompletedAt ?? null;
-        this.renderList();
-      }
-      return false;
-    }
+    if (result === undefined) { this.renderList(); return false; }
 
     // Reconcile without replacing the visible list with the global loader.
     if (reload) void this.loadList(this.currentFilter, true);
@@ -2778,9 +3072,9 @@ export default class TasksController extends Controller {
    * the same `jin:tasks-changed` dispatch; this does not add a second one.
    */
   private async handleReopen(taskId: string): Promise<void> {
-    const result = await this.mutate(() => setTaskStatus(taskId, 'todo'), 'handleReopen');
+    const result = await this.saveTaskChange(taskId, { status: 'todo', completed_at: null }, () => setTaskStatus(taskId, 'todo'), 'handleReopen');
     if (result === undefined) return;
-    void this.loadList(this.currentFilter);
+    void this.loadList(this.currentFilter, true);
   }
 
   /**
@@ -2792,9 +3086,11 @@ export default class TasksController extends Controller {
    * there at all), so `targetStatus` here is always legal.
    */
   private async handleStatusDrop(taskId: string, targetStatus: string): Promise<void> {
-    const result = await this.mutate(() => setTaskStatus(taskId, targetStatus), 'handleStatusDrop');
+    const result = await this.saveTaskChange(taskId, {
+      status: targetStatus, completed_at: targetStatus === 'done' ? new Date().toISOString() : null,
+    }, () => setTaskStatus(taskId, targetStatus), 'handleStatusDrop');
     if (result === undefined) return;
-    void this.loadList(this.currentFilter);
+    void this.loadList(this.currentFilter, true);
   }
 
   private async handleColumnDrop(taskId: string, columnId: string): Promise<void> {
@@ -2804,14 +3100,15 @@ export default class TasksController extends Controller {
     if (!task) return;
     const peers = this.currentTasks.filter((item) => item.board_column_id === columnId && item.id !== taskId);
     const last = peers.sort((a, b) => compareRank(a.position ?? '', b.position ?? '') || a.id.localeCompare(b.id)).at(-1);
-    const result = await this.mutate(() => moveTask(taskId, {
+    const position = between(last?.position ?? null, null);
+    this.boardMoveCueTaskId = taskId;
+    const result = await this.saveTaskChange(taskId, { ...this.boardPlacementPatch(task, columnId, list), position }, () => moveTask(taskId, {
       listId: list.id,
       sectionId: task.section_id ?? null,
       boardColumnId: columnId,
-      position: between(last?.position ?? null, null),
+      position,
     }), 'handleColumnDrop');
     if (result !== undefined) {
-      this.boardMoveCueTaskId = taskId;
       void this.loadList(this.currentFilter, true);
     }
   }
@@ -2906,10 +3203,11 @@ export default class TasksController extends Controller {
       this.setDetailOpen(false);
       this.destroyRepeatSelectFields();
     this.viewElements.detailContent.innerHTML = '';
-    } else if (this.selectedTaskId) {
+    } else if (this.selectedTaskId && this.detailContentTarget.querySelector(`.task-detail__subtask-row[data-task-id="${CSS.escape(id)}"]`)) {
       // S6: the deleted task may have been a subtask of the currently open
       // pane — refresh it so the Subtasks section drops the deleted row.
-      void this.refreshPane(this.selectedTaskId);
+      this.detailContentTarget.querySelector('.task-detail__subtasks')?.dispatchEvent(
+        new CustomEvent('jin:subtask-update', { detail: { id, remove: true } }));
     }
     void this.loadList(this.currentFilter);
   }
@@ -2919,19 +3217,33 @@ export default class TasksController extends Controller {
   // dynamic buildAddTaskRow (onCreateTask callback) rendered per list/section.
 
   private async handleCreateTask(title: string, due?: string, columnId?: string): Promise<void> {
+    const listId = this.currentListId;
     // S6: pass currentListId so tasks created in-list land in the correct list.
     // currentListId holds the list id (never a display name — it comes from the
     // id-valued list filter / selection). null → undefined so the backend defaults.
-    const result = await this.mutate(
-      () => createTask({ title, due, list: this.currentListId ?? undefined, board_column_id: columnId }),
+    const result = await this.createVisibleTask(
+      { title, due, list: this.currentListId ?? undefined, board_column_id: columnId },
       'handleCreateTask',
     );
-    if (result === undefined) return;
+    if (result === undefined) {
+      if (this.currentListId === listId) {
+        const input = Array.from(this.viewElements.list.querySelectorAll<HTMLInputElement>('.task-add-input'))
+          .find((candidate) => candidate.closest<HTMLElement>('[data-board-column-id]')?.dataset.boardColumnId === columnId);
+        if (input && !input.value) {
+          input.dispatchEvent(new CustomEvent('jin:restore-task-draft', { detail: { title, due } }));
+        }
+      }
+      return;
+    }
     void this.loadList(this.currentFilter);
   }
 
   private sectionDraftKeyForList(listId: string | null, sectionId: string | null): string {
     return `${listId ?? ''}:${sectionId ?? '__unsectioned__'}`;
+  }
+
+  private sectionCreateKey(section: string, draft: TaskAddDraft): string {
+    return JSON.stringify([section, draft.title.trim(), draft.due ?? null]);
   }
 
   private async handleCreateTaskInSection(
@@ -2944,28 +3256,36 @@ export default class TasksController extends Controller {
     if (!listId) return false;
     const sectionKey = sectionId ?? '__unsectioned__';
     const draftKey = this.sectionDraftKeyForList(listId, sectionId);
-    if (this.sectionCreatesInFlight.has(draftKey)) return false;
-    this.sectionCreatesInFlight.add(draftKey);
+    const createKey = this.sectionCreateKey(draftKey, submittedDraft);
+    if (this.sectionCreatesInFlight.has(createKey)) return false;
+    this.sectionCreatesInFlight.add(createKey);
+    const request = this.createVisibleTask(
+      { title, due, list: listId, ...(sectionId ? { section_id: sectionId } : {}) },
+      'handleCreateTaskInSection',
+      this.sectionCreateTails.get(draftKey),
+    );
+    this.sectionCreateTails.set(draftKey, request);
     try {
-      const result = await this.mutate(
-        () => createTask({ title, due, list: listId, ...(sectionId ? { section_id: sectionId } : {}) }),
-        'handleCreateTaskInSection',
-      );
-      if (result === undefined) return false;
-      // A navigation during save means this callback belongs to an old view.
-      // Never clear a draft or request focus in the destination list.
-      if (this.currentListId !== listId) return true;
-      const currentDraft = this.sectionTaskDrafts.get(draftKey);
-      if (currentDraft?.title === submittedDraft.title && currentDraft.due === submittedDraft.due) {
-        this.sectionTaskDrafts.delete(draftKey);
+      const result = await request;
+      if (this.currentListId !== listId) return result !== undefined;
+      if (result === undefined) {
+        const draft = this.sectionTaskDrafts.get(draftKey);
+        if (!draft?.title && !draft?.due) {
+          this.sectionTaskDrafts.set(draftKey, submittedDraft);
+          for (const input of this.viewElements.list.querySelectorAll<HTMLInputElement>('.task-add-input')) {
+            if (input.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId === sectionKey
+              && !input.value && !input.dataset.pendingDue) {
+              input.dispatchEvent(new CustomEvent('jin:restore-task-draft', { detail: submittedDraft }));
+            }
+          }
+        }
+        return false;
       }
-      // loadList performs the DOM replacement after its fetches. It decides
-      // whether focus is still on this visible composer at that exact point.
-      this.pendingSectionComposerFocus = { listId, sectionKey };
       await this.loadList(this.currentFilter, true);
       return true;
     } finally {
-      this.sectionCreatesInFlight.delete(draftKey);
+      this.sectionCreatesInFlight.delete(createKey);
+      if (this.sectionCreateTails.get(draftKey) === request) this.sectionCreateTails.delete(draftKey);
     }
   }
 
