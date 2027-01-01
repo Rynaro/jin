@@ -117,6 +117,7 @@ export interface SectionCallbacks {
   onCreateTaskInSection?: (sectionId: string | null, title: string, due?: string, draft?: TaskAddDraft) => Promise<boolean>;
   /** Keep a local add draft through a controller redraw. */
   getSectionTaskDraft?: (sectionId: string | null) => TaskAddDraft | undefined;
+  isSectionCreatePending?: (sectionId: string | null, draft: TaskAddDraft) => boolean;
   onSetSectionTaskDraft?: (sectionId: string | null, draft: TaskAddDraft) => void;
   isSectionExpanded?: (sectionId: string | null) => boolean | undefined;
   onSetSectionExpanded?: (sectionId: string | null, expanded: boolean) => void;
@@ -130,6 +131,7 @@ export interface TaskAddDraft {
 
 /** Local composer state preserved by a named list across a redraw. */
 export interface TaskAddRowOptions {
+  isPending?: (draft: TaskAddDraft) => boolean;
   sectionId?: string | null;
   initialDraft?: TaskAddDraft;
   onDraftChange?: (draft: TaskAddDraft) => void;
@@ -811,15 +813,14 @@ export function renderBoardView(
         const column = hit?.closest<HTMLElement>('.tasks-board__column') ?? null;
         return column && boardEl.contains(column) ? column : null;
       },
-      onTargetChange: (_previous, next, point) => {
-        for (const colEl of columnEls) colEl.classList.remove('tasks-board__column--pointer-drop-target');
+      onTargetChange: (previous, next, point) => {
         const viewport = boardEl.getBoundingClientRect();
         if (point.x < viewport.left + 32) boardEl.scrollLeft -= 18;
         else if (point.x > viewport.right - 32) boardEl.scrollLeft += 18;
         const status = next?.dataset.columnStatus ?? '';
-        if (next && (typedColumns?.length ? Boolean(next.dataset.boardColumnId) : status === sourceStatus || legal.has(status))) {
-          next.classList.add('tasks-board__column--pointer-drop-target');
-        }
+        const available = next && (typedColumns?.length ? Boolean(next.dataset.boardColumnId) : status === sourceStatus || legal.has(status));
+        if (previous !== next) previous?.classList.remove('tasks-board__column--pointer-drop-target');
+        if (next && available) next.classList.add('tasks-board__column--pointer-drop-target');
       },
       onCommit: (target) => {
         const status = target.dataset.columnStatus ?? '';
@@ -1339,6 +1340,7 @@ function buildSectionGroup(
       sectionCreate ? {
         sectionId: group.sectionId,
         initialDraft: sectionCallbacks?.getSectionTaskDraft?.(group.sectionId),
+        isPending: (draft) => sectionCallbacks?.isSectionCreatePending?.(group.sectionId, draft) ?? false,
         onDraftChange: (value) => sectionCallbacks?.onSetSectionTaskDraft?.(group.sectionId, value),
         onSubmit: sectionCreate
           ? (title, due, draft) => sectionCreate(group.sectionId, title, due, draft)
@@ -1373,6 +1375,12 @@ function wireSectionReorderDrag(
   header.draggable = true;
   header.classList.add('tasks-section-group__header--draggable');
 
+  const clearTarget = () => {
+    for (const sibling of Array.from(section.parentElement?.children ?? [])) {
+      sibling.classList.remove('tasks-section-group--drop-above', 'tasks-section-group--drop-below');
+    }
+  };
+
   header.addEventListener('dragstart', (e: DragEvent) => {
     guardNativeDrag(header);
     if (e.dataTransfer) {
@@ -1384,15 +1392,29 @@ function wireSectionReorderDrag(
 
   header.addEventListener('dragend', () => {
     header.classList.remove('tasks-section-group__header--dragging');
+    clearTarget();
   });
 
   header.addEventListener('dragover', (e: DragEvent) => {
     if (!e.dataTransfer?.types.includes('application/x-jin-section-id')) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const rect = section.getBoundingClientRect();
+    const above = e.clientY < rect.top + rect.height / 2;
+    const targetClass = above ? 'tasks-section-group--drop-above' : 'tasks-section-group--drop-below';
+    if (!section.classList.contains(targetClass)) {
+      clearTarget();
+      section.classList.add(targetClass);
+    }
+  });
+
+  header.addEventListener('dragleave', (e: DragEvent) => {
+    if (e.relatedTarget instanceof Node && header.contains(e.relatedTarget)) return;
+    clearTarget();
   });
 
   header.addEventListener('drop', (e: DragEvent) => {
+    clearTarget();
     const draggedId = e.dataTransfer?.getData('application/x-jin-section-id') ?? '';
     if (!draggedId) return;
     e.preventDefault();
@@ -2133,6 +2155,15 @@ function buildSubtasksSection(
   const section = document.createElement('section');
   section.className = 'task-detail__subtasks';
   section.setAttribute('aria-label', 'Subtasks');
+  section.addEventListener('jin:subtask-draft', (event) => {
+    const input = section.querySelector<HTMLInputElement>('.task-detail__subtask-add-input');
+    if (!input || input.value) return;
+    input.value = (event as CustomEvent<string>).detail;
+    const form = section.querySelector<HTMLElement>('.task-detail__subtask-add');
+    const trigger = section.querySelector<HTMLElement>('.task-detail__subtask-add-trigger');
+    if (form) form.hidden = false;
+    if (trigger) trigger.hidden = true;
+  });
 
   const heading = document.createElement('h3');
   heading.className = 'task-detail__subtasks-heading task-detail__section-heading text-subheadline';
@@ -2145,6 +2176,49 @@ function buildSubtasksSection(
   section.appendChild(heading);
 
   const subtasks = cbs.subtasks ?? [];
+  section.addEventListener('jin:subtask-update', (event) => {
+    const detail = (event as CustomEvent<{ task?: TaskDto; id?: string; status?: string; remove?: boolean; replaceId?: string }>).detail;
+    const id = detail.task?.id ?? detail.id;
+    let list = section.querySelector<HTMLUListElement>('.task-detail__subtasks-list');
+    if (detail.task && detail.replaceId) {
+      const index = subtasks.findIndex((item) => item.id === detail.replaceId);
+      const pending = Array.from(list?.children ?? []).find((node) => (node as HTMLElement).dataset.taskId === detail.replaceId);
+      if (index >= 0 && pending) {
+        subtasks[index] = detail.task;
+        pending.replaceWith(buildSubtaskRow(detail.task, cbs, onNavigate));
+        return;
+      }
+    }
+    const row = Array.from(list?.children ?? []).find((node) => (node as HTMLElement).dataset.taskId === id) as HTMLElement | undefined;
+    if (detail.remove) {
+      row?.remove();
+      const index = subtasks.findIndex((item) => item.id === id);
+      if (index >= 0) subtasks.splice(index, 1);
+      return;
+    }
+    if (detail.task && !row) {
+      if (!list) {
+        list = document.createElement('ul');
+        list.className = 'task-detail__subtasks-list';
+        list.setAttribute('role', 'list');
+        section.insertBefore(list, section.querySelector('.task-detail__subtask-add-trigger'));
+      }
+      subtasks.push(detail.task);
+      const added = buildSubtaskRow(detail.task, cbs, onNavigate);
+      if (detail.task.id.startsWith('pending-child-')) { added.inert = true; added.setAttribute('aria-busy', 'true'); }
+      list.appendChild(added);
+    }
+    if (row && detail.status) {
+      const task = subtasks.find((item) => item.id === id);
+      if (task) task.status = detail.status;
+      row.dataset.taskStatus = detail.status;
+      const button = row.querySelector<HTMLButtonElement>('.task-completion');
+      if (button) {
+        button.setAttribute('aria-checked', String(detail.status === 'done'));
+        button.setAttribute('aria-label', detail.status === 'done' ? `Reopen "${task?.title ?? ''}"` : `Mark "${task?.title ?? ''}" as done`);
+      }
+    }
+  });
   if (subtasks.length > 0) {
     const list = document.createElement('ul');
     list.className = 'task-detail__subtasks-list';
@@ -2225,31 +2299,16 @@ function buildSubtasksSection(
         input.focus();
         return;
       }
+      input.value = '';
+      error.hidden = true;
+      input.focus();
       void (async () => {
-        let restoreFocus = false;
-        addButton.disabled = true;
-        cancelButton.disabled = true;
-        input.disabled = true;
-        error.hidden = true;
-        try {
-          const created = await onAddSubtask(task.id, title);
-          if (created) {
-            input.value = '';
-          } else {
-            error.textContent = 'Could not add subtask. Try again.';
-            error.hidden = false;
-            restoreFocus = true;
-          }
-        } catch {
-          error.textContent = 'Could not add subtask. Try again.';
-          error.hidden = false;
-          restoreFocus = true;
-        } finally {
-          addButton.disabled = false;
-          cancelButton.disabled = false;
-          input.disabled = false;
-          if (restoreFocus) input.focus();
-        }
+        let created = false;
+        try { created = await onAddSubtask(task.id, title); } catch { /* Show the retry message below. */ }
+        if (created) return;
+        if (!input.value) input.value = title;
+        error.textContent = 'Could not add subtask. Try again.';
+        error.hidden = false;
       })();
     });
     section.appendChild(addTrigger);
@@ -2269,6 +2328,10 @@ function buildSubtaskRow(
   row.className = 'task-detail__subtask-row';
   row.dataset.taskId = subtask.id;
   row.dataset.taskStatus = subtask.status.toLowerCase();
+  if (subtask.id.startsWith('pending-child-')) {
+    row.inert = true;
+    row.setAttribute('aria-busy', 'true');
+  }
 
   const statusBtn = document.createElement('button');
   statusBtn.className = 'task-detail__subtask-status tap-target';
@@ -2386,6 +2449,7 @@ function buildDetailFields(task: TaskDto, cbs: TaskDetailCallbacks): HTMLElement
     const dueBtnText = document.createElement('span');
     dueBtnText.className = 'jin-control__label';
     dueBtnText.textContent = task.due ? formatTaskDue(task.due) : 'Set due date…';
+    let currentDue = task.due;
     const calIcon2 = document.createElement('i');
     calIcon2.setAttribute('data-lucide', 'calendar');
     calIcon2.setAttribute('aria-hidden', 'true');
@@ -2394,26 +2458,34 @@ function buildDetailFields(task: TaskDto, cbs: TaskDetailCallbacks): HTMLElement
 
     dueSection.appendChild(dueBtn);
 
-    if (cbs.onClearDue && task.due) {
+    if (cbs.onClearDue) {
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'task-detail__due-clear';
       clearBtn.textContent = 'Clear';
+      clearBtn.hidden = !currentDue;
       clearBtn.setAttribute('aria-label', 'Clear due date');
       const onClearDue = cbs.onClearDue;
       clearBtn.addEventListener('click', () => {
         void onClearDue(task.id);
-        dueBtnText.textContent = 'Set due date…';
-        dueBtn.setAttribute('aria-label', 'Set due date');
-        clearBtn.style.display = 'none';
       });
       dueSection.appendChild(clearBtn);
     }
+    dueSection.addEventListener('jin:task-due', (event) => {
+      currentDue = (event as CustomEvent<string | null>).detail;
+      dueBtnText.textContent = currentDue ? formatTaskDue(currentDue) : 'Set due date…';
+      dueBtn.setAttribute('aria-label', currentDue ? `Due: ${formatTaskDue(currentDue)}` : 'Set due date');
+      const clear = dueSection.querySelector<HTMLButtonElement>('.task-detail__due-clear');
+      if (clear) clear.hidden = !currentDue;
+    });
 
     if (cbs.onPickDue) {
       const onPickDue = cbs.onPickDue;
       dueBtn.addEventListener('click', () => {
-        onPickDue(task.due ?? null, (dueString) => {
+        onPickDue(currentDue ?? null, (dueString) => {
+          currentDue = dueString || null;
+          const clear = dueSection.querySelector<HTMLButtonElement>('.task-detail__due-clear');
+          if (clear) clear.hidden = !currentDue;
           dueBtnText.textContent = dueString ? formatTaskDue(dueString) : 'Set due date…';
           dueBtn.setAttribute('aria-label', dueString ? `Due: ${formatTaskDue(dueString)}` : 'Set due date');
         });
@@ -3067,23 +3139,42 @@ function buildAddTaskRow(
 
   // ITEM 4: track pending due selected via calendar
   let pendingDue = options?.initialDraft?.due;
+  if (pendingDue) input.dataset.pendingDue = pendingDue;
 
   const reportDraft = (): void => options?.onDraftChange?.({ title: input.value, due: pendingDue });
+  const updateDue = (): void => {
+    if (pendingDue) {
+      input.dataset.pendingDue = pendingDue;
+      dueLabelEl.textContent = pendingDue;
+      dueLabelEl.setAttribute('data-has-due', 'true');
+    } else {
+      delete input.dataset.pendingDue;
+      dueLabelEl.textContent = '';
+      dueLabelEl.removeAttribute('data-has-due');
+    }
+  };
 
   let submitting = false;
   const submitTask = () => {
     const title = input.value.trim();
-    if (!title || submitting) return;
+    if (!title || submitting || options?.isPending?.({ title, due: pendingDue })) return;
     const submittedDraft = { title: input.value, due: pendingDue };
-    const result = options?.onSubmit
-      ? options.onSubmit(title, pendingDue, submittedDraft)
-      : pendingDue ? onCreateTask(title, pendingDue) : onCreateTask(title);
+    if (options?.onSubmit) {
+      // Consume this draft immediately so the next task can be entered while
+      // the previous one saves. The controller restores it on failure.
+      input.value = '';
+      pendingDue = undefined;
+      updateDue();
+      reportDraft();
+      void Promise.resolve(options.onSubmit(title, submittedDraft.due, submittedDraft));
+      return;
+    }
+    const result = pendingDue ? onCreateTask(title, pendingDue) : onCreateTask(title);
     if (!(result instanceof Promise)) {
       input.value = '';
       options?.onDraftChange?.({ title: '' });
       pendingDue = undefined;
-      dueLabelEl.textContent = '';
-      dueLabelEl.removeAttribute('data-has-due');
+      updateDue();
       return;
     }
     submitting = true;
@@ -3107,6 +3198,15 @@ function buildAddTaskRow(
   }
   li.appendChild(dueLabelEl);
 
+  input.addEventListener('jin:restore-task-draft', (event) => {
+    const draft = (event as CustomEvent<TaskAddDraft>).detail;
+    if (input.value || pendingDue) return;
+    input.value = draft.title;
+    pendingDue = draft.due;
+    updateDue();
+    reportDraft();
+  });
+
   // ITEM 4: calendar button (only when controller provides the handler)
   if (onPickDueForCreate) {
     const calBtn = document.createElement('button');
@@ -3123,12 +3223,7 @@ function buildAddTaskRow(
       e.stopPropagation();
       onPickDueForCreate(pendingDue ?? null, (dueString) => {
         pendingDue = dueString || undefined;
-        dueLabelEl.textContent = pendingDue ?? '';
-        if (pendingDue) {
-          dueLabelEl.setAttribute('data-has-due', 'true');
-        } else {
-          dueLabelEl.removeAttribute('data-has-due');
-        }
+        updateDue();
         reportDraft();
       });
     });

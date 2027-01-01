@@ -4912,6 +4912,67 @@ describe('AC-S6-12 — a subtask\'s pane disables its list and section selects',
 });
 
 describe('subtask composer', () => {
+  it('restores a failed child draft in a rehydrated inspector without replacing a newer draft', () => {
+    const parent = makeTask({ id: 'rehydrated-parent' });
+    const pending = makeTask({ id: 'pending-child-1', parent: parent.id });
+    renderTaskPane(el, templates, parent, noopNavigate, undefined, undefined, { onAddSubtask: vi.fn(), subtasks: [pending] });
+    const section = el.detailContent.querySelector('.task-detail__subtasks')!;
+    expect(section.querySelector('[data-task-id="pending-child-1"]')?.getAttribute('aria-busy')).toBe('true');
+    const input = section.querySelector<HTMLInputElement>('.task-detail__subtask-add-input')!;
+    section.dispatchEvent(new CustomEvent('jin:subtask-draft', { detail: 'Failed title' }));
+    expect(input.value).toBe('Failed title');
+    input.value = 'Newer draft';
+    section.dispatchEvent(new CustomEvent('jin:subtask-draft', { detail: 'Another failure' }));
+    expect(input.value).toBe('Newer draft');
+  });
+
+  it('keeps submission order when child saves finish in reverse order', () => {
+    const parent = makeTask({ id: 'ordered-parent' });
+    const first = makeTask({ id: 'first-child', parent: parent.id });
+    const second = makeTask({ id: 'second-child', parent: parent.id });
+    renderTaskPane(el, templates, parent, noopNavigate, undefined, undefined, { onAddSubtask: vi.fn(), subtasks: [] });
+    const section = el.detailContent.querySelector('.task-detail__subtasks')!;
+    const update = (detail: object) => section.dispatchEvent(new CustomEvent('jin:subtask-update', { detail }));
+    update({ task: { ...first, id: 'pending-child-1' } });
+    update({ task: { ...second, id: 'pending-child-2' } });
+    update({ task: second, replaceId: 'pending-child-2' });
+    update({ task: first, replaceId: 'pending-child-1' });
+    expect(Array.from(section.querySelectorAll<HTMLElement>('.task-detail__subtask-row'))
+      .map((row) => row.dataset.taskId)).toEqual(['first-child', 'second-child']);
+  });
+
+  it('keeps the composer focused and preserves a newer draft when a save fails', async () => {
+    let finish!: (value: boolean) => void;
+    const onAddSubtask = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    document.body.appendChild(el.detailContent);
+    renderTaskPane(el, templates, makeTask({ id: 'parent-pending' }), noopNavigate, undefined, undefined, { onAddSubtask });
+    (el.detailContent.querySelector('.task-detail__subtask-add-trigger') as HTMLButtonElement).click();
+    const input = el.detailContent.querySelector<HTMLInputElement>('.task-detail__subtask-add-input')!;
+    input.value = 'First';
+    el.detailContent.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(false);
+    expect(document.activeElement).toBe(input);
+    input.value = 'Second';
+    finish(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(input.value).toBe('Second');
+  });
+
+  it('updates subtask rows in place without replacing the notes editor', () => {
+    const task = makeTask({ id: 'parent-stable' });
+    const child = makeTask({ id: 'child-stable', parent: task.id });
+    renderTaskPane(el, templates, task, noopNavigate, undefined, undefined, { onAddSubtask: vi.fn(), subtasks: [] });
+    const body = el.detailContent.querySelector('.task-detail__body');
+    const section = el.detailContent.querySelector('.task-detail__subtasks')!;
+    section.dispatchEvent(new CustomEvent('jin:subtask-update', { detail: { task: child } }));
+    expect(section.querySelector('[data-task-id="child-stable"]')).not.toBeNull();
+    expect(el.detailContent.querySelector('.task-detail__body')).toBe(body);
+    section.dispatchEvent(new CustomEvent('jin:subtask-update', { detail: { id: child.id, remove: true } }));
+    expect(section.querySelector('[data-task-id="child-stable"]')).toBeNull();
+    expect(el.detailContent.querySelector('.task-detail__body')).toBe(body);
+  });
+
   async function settle(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
@@ -5763,6 +5824,43 @@ describe('named-list section composer (real TasksController)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     await flushStimulusAsync();
     expect(document.activeElement).toBe(document.querySelector('[data-task-id="visible-second"] .task-item__body'));
+  });
+
+  it('places a new section task in its saved position while saving', async () => {
+    const section = makeSection({ id: 'sec-place', name: 'Placement' });
+    vi.spyOn(InvokeModule, 'listLists').mockResolvedValue([
+      makeDefaultListDto({ id: 'work', name: 'Work', is_default: true, sections: [section] }),
+    ]);
+    const tasks = [
+      makeTaskDtoForStimulus({ id: 'existing', title: 'Existing', list: 'work', section_id: 'sec-place', position: 'V' }),
+    ];
+    vi.spyOn(InvokeModule, 'listTasks').mockImplementation(async () => [...tasks]);
+    let finish: ((task: TaskDto) => void) | undefined;
+    const create = vi.spyOn(InvokeModule, 'createTask').mockImplementation(() => new Promise<TaskDto>((resolve) => {
+      finish = resolve;
+    }));
+    namedListApp = Application.start(document.documentElement, defaultSchema);
+    namedListApp.register('tasks', TasksController);
+    await flushStimulusAsync();
+    const selector = '.tasks-section-group[data-section-id="sec-place"]';
+    const input = document.querySelector<HTMLInputElement>(selector + ' .task-add-input')!;
+    input.focus();
+    input.value = 'New task';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushStimulusAsync();
+    const titles = () => Array.from(document.querySelectorAll(selector + ' .task-item__title'), (el) => el.textContent);
+    expect(titles()).toEqual(['New task', 'Existing']);
+    const nextInput = document.querySelector<HTMLInputElement>(selector + ' .task-add-input')!;
+    expect(nextInput.value).toBe('');
+    expect(document.activeElement).toBe(nextInput);
+    nextInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(create).toHaveBeenCalledTimes(1);
+    const saved = makeTaskDtoForStimulus({ id: 'saved', title: 'New task', list: 'work', section_id: 'sec-place', position: '' });
+    tasks.push(saved);
+    finish?.(saved);
+    await flushStimulusAsync();
+    expect(titles()).toEqual(['New task', 'Existing']);
   });
 
   it('does not duplicate a section write after an unrelated redraw while it is in flight', async () => {

@@ -26,6 +26,133 @@ fn projection_path(root: &Path, path: &Path) -> Result<String> {
         })
 }
 
+/// Encode one canonical task into the projection, shared by full and incremental indexing.
+fn insert_task(
+    conn: &Connection,
+    root: &Path,
+    path: &Path,
+    task: &crate::model::Task,
+) -> Result<()> {
+    let due_str = task.frontmatter.due.as_ref().map(|d| match d {
+        crate::model::DueDate::Date(nd) => nd.to_string(),
+        crate::model::DueDate::DateTime(dt) => dt.to_rfc3339(),
+    });
+    let tags_json =
+        serde_json::to_string(&task.frontmatter.tags).unwrap_or_else(|_| "[]".to_string());
+    let reminders_json =
+        serde_json::to_string(&task.frontmatter.reminders).unwrap_or_else(|_| "[]".to_string());
+    let (capture_review_state, capture_review_return_on) =
+        capture_review_index_fields(task.frontmatter.capture_review.as_ref());
+    conn.execute(
+        "INSERT OR REPLACE INTO tasks
+         (id, title, status, priority, due, list_name, completed_at, deleted_at,
+          created, updated, file_path, section_id, tags, position, reminders, parent,
+          agenda_bucket, board_column_id, recurrence, completion_history, recurrence_series, recurrence_instance, recurrence_exception,
+          capture_review_state, capture_review_return_on)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+        params![
+            task.frontmatter.id,
+            task.frontmatter.title,
+            task.frontmatter.status.to_string(),
+            task.frontmatter.priority.to_string(),
+            due_str,
+            task.frontmatter.list,
+            task.frontmatter.completed_at.map(|d| d.to_rfc3339()),
+            task.frontmatter.deleted_at.map(|d| d.to_rfc3339()),
+            task.frontmatter.created.to_rfc3339(),
+            task.frontmatter.updated.to_rfc3339(),
+            projection_path(root, path)?,
+            task.frontmatter.section_id,
+            tags_json,
+            task.frontmatter.position,
+            reminders_json,
+            task.frontmatter.parent,
+            task.frontmatter.agenda_bucket.as_ref().map(|_| "flexible"),
+            task.frontmatter.board_column_id,
+            serde_json::to_string(&task.frontmatter.recurrence).unwrap_or_else(|_| "null".to_string()),
+            serde_json::to_string(&task.frontmatter.completion_history).unwrap_or_else(|_| "[]".to_string()),
+            serde_json::to_string(&task.frontmatter.recurrence_series).unwrap_or_else(|_| "null".to_string()),
+            serde_json::to_string(&task.frontmatter.recurrence_instance).unwrap_or_else(|_| "null".to_string()),
+            task.frontmatter.recurrence_exception as i32,
+            capture_review_state,
+            capture_review_return_on,
+        ],
+    )
+    .map_err(JinError::Index)?;
+
+    // Fan out task_tags: one row per tag slug.
+    for slug in &task.frontmatter.tags {
+        conn.execute(
+            "INSERT OR IGNORE INTO task_tags (task_id, tag_slug) VALUES (?1, ?2)",
+            params![task.frontmatter.id, slug],
+        )
+        .map_err(JinError::Index)?;
+    }
+    Ok(())
+}
+
+fn insert_list(
+    conn: &Connection,
+    root: &Path,
+    path: &Path,
+    list: &crate::model::list::List,
+) -> Result<()> {
+    let fm = &list.frontmatter;
+    conn.execute(
+        "INSERT OR REPLACE INTO lists
+         (id, name, color, icon, position, parent_id, view, sort_mode,
+          workflow_kind, columns, initial_column_id, archived_at, created, updated, file_path)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            fm.id,
+            fm.name,
+            fm.color,
+            fm.icon,
+            fm.position,
+            fm.parent_id,
+            fm.view,
+            fm.sort_mode,
+            fm.workflow_kind.map(|kind| match kind {
+                crate::model::list::WorkflowKind::Checklist => "checklist",
+                crate::model::list::WorkflowKind::Board => "board",
+            }),
+            serde_json::to_string(&fm.columns).unwrap_or_else(|_| "[]".to_string()),
+            fm.initial_column_id,
+            fm.archived_at.map(|d| d.to_rfc3339()),
+            fm.created.to_rfc3339(),
+            fm.updated.to_rfc3339(),
+            projection_path(root, path)?,
+        ],
+    )
+    .map_err(JinError::Index)?;
+
+    for section in &fm.sections {
+        conn.execute(
+            "INSERT OR REPLACE INTO sections (id, list_id, name, position)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![section.id, fm.id, section.name, section.position],
+        )
+        .map_err(JinError::Index)?;
+    }
+    Ok(())
+}
+
+fn insert_tag(
+    conn: &Connection,
+    root: &Path,
+    path: &Path,
+    tag: &crate::model::tag::Tag,
+) -> Result<()> {
+    let fm = &tag.frontmatter;
+    conn.execute(
+        "INSERT OR REPLACE INTO tags (slug, name, color, file_path)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![fm.slug, fm.name, fm.color, projection_path(root, path)?,],
+    )
+    .map_err(JinError::Index)?;
+    Ok(())
+}
+
 /// Rebuild the entire index from `root`. Wipes and repopulates all tables.
 pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
     // Run before the destructive rebuild transaction. A cloud conflict copy
@@ -49,6 +176,7 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
     // frontmatter—including invalid strict property types—must be surfaced as
     // diagnostics instead of silently disappearing from the derived index.
     let mut diagnostics = Vec::new();
+    let mut task_base_complete = true;
 
     let tx = conn.transaction().map_err(JinError::Index)?;
 
@@ -71,60 +199,28 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
     .map_err(JinError::Index)?;
 
     // --- Insert lists + sections ---
-    let list_paths = fs::list_list_paths(&lists_dir).unwrap_or_default();
+    let list_paths = fs::list_list_paths(&lists_dir).unwrap_or_else(|_| {
+        task_base_complete = false;
+        Vec::new()
+    });
     for path in &list_paths {
         if let Ok(list) = fs::read_list(path) {
-            let fm = &list.frontmatter;
-            tx.execute(
-                "INSERT OR REPLACE INTO lists
-                 (id, name, color, icon, position, parent_id, view, sort_mode,
-                  workflow_kind, columns, initial_column_id, archived_at, created, updated, file_path)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-                params![
-                    fm.id,
-                    fm.name,
-                    fm.color,
-                    fm.icon,
-                    fm.position,
-                    fm.parent_id,
-                    fm.view,
-                    fm.sort_mode,
-                    fm.workflow_kind.map(|kind| match kind {
-                        crate::model::list::WorkflowKind::Checklist => "checklist",
-                        crate::model::list::WorkflowKind::Board => "board",
-                    }),
-                    serde_json::to_string(&fm.columns).unwrap_or_else(|_| "[]".to_string()),
-                    fm.initial_column_id,
-                    fm.archived_at.map(|d| d.to_rfc3339()),
-                    fm.created.to_rfc3339(),
-                    fm.updated.to_rfc3339(),
-                    projection_path(root, path)?,
-                ],
-            )
-            .map_err(JinError::Index)?;
-
-            for section in &fm.sections {
-                tx.execute(
-                    "INSERT OR REPLACE INTO sections (id, list_id, name, position)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![section.id, fm.id, section.name, section.position],
-                )
-                .map_err(JinError::Index)?;
-            }
+            insert_list(&tx, root, path, &list)?;
+        } else {
+            task_base_complete = false;
         }
     }
 
     // --- Insert tags ---
-    let tag_paths = fs::list_tag_paths(&tags_dir).unwrap_or_default();
+    let tag_paths = fs::list_tag_paths(&tags_dir).unwrap_or_else(|_| {
+        task_base_complete = false;
+        Vec::new()
+    });
     for path in &tag_paths {
         if let Ok(tag) = fs::read_tag(path) {
-            let fm = &tag.frontmatter;
-            tx.execute(
-                "INSERT OR REPLACE INTO tags (slug, name, color, file_path)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![fm.slug, fm.name, fm.color, projection_path(root, path)?,],
-            )
-            .map_err(JinError::Index)?;
+            insert_tag(&tx, root, path, &tag)?;
+        } else {
+            task_base_complete = false;
         }
     }
 
@@ -202,64 +298,15 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
     }
 
     // --- Insert tasks ---
-    let task_paths = fs::list_task_paths(&tasks_dir).unwrap_or_default();
+    let task_paths = fs::list_task_paths(&tasks_dir).unwrap_or_else(|_| {
+        task_base_complete = false;
+        Vec::new()
+    });
     for path in &task_paths {
         if let Ok(task) = fs::read_task(path) {
-            let due_str = task.frontmatter.due.as_ref().map(|d| match d {
-                crate::model::DueDate::Date(nd) => nd.to_string(),
-                crate::model::DueDate::DateTime(dt) => dt.to_rfc3339(),
-            });
-            let tags_json =
-                serde_json::to_string(&task.frontmatter.tags).unwrap_or_else(|_| "[]".to_string());
-            let reminders_json = serde_json::to_string(&task.frontmatter.reminders)
-                .unwrap_or_else(|_| "[]".to_string());
-            let (capture_review_state, capture_review_return_on) =
-                capture_review_index_fields(task.frontmatter.capture_review.as_ref());
-            tx.execute(
-                "INSERT OR REPLACE INTO tasks
-                 (id, title, status, priority, due, list_name, completed_at, deleted_at,
-                  created, updated, file_path, section_id, tags, position, reminders, parent,
-                  agenda_bucket, board_column_id, recurrence, completion_history, recurrence_series, recurrence_instance, recurrence_exception,
-                  capture_review_state, capture_review_return_on)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
-                params![
-                    task.frontmatter.id,
-                    task.frontmatter.title,
-                    task.frontmatter.status.to_string(),
-                    task.frontmatter.priority.to_string(),
-                    due_str,
-                    task.frontmatter.list,
-                    task.frontmatter.completed_at.map(|d| d.to_rfc3339()),
-                    task.frontmatter.deleted_at.map(|d| d.to_rfc3339()),
-                    task.frontmatter.created.to_rfc3339(),
-                    task.frontmatter.updated.to_rfc3339(),
-                    projection_path(root, path)?,
-                    task.frontmatter.section_id,
-                    tags_json,
-                    task.frontmatter.position,
-                    reminders_json,
-                    task.frontmatter.parent,
-                    task.frontmatter.agenda_bucket.as_ref().map(|_| "flexible"),
-                    task.frontmatter.board_column_id,
-                    serde_json::to_string(&task.frontmatter.recurrence).unwrap_or_else(|_| "null".to_string()),
-                    serde_json::to_string(&task.frontmatter.completion_history).unwrap_or_else(|_| "[]".to_string()),
-                    serde_json::to_string(&task.frontmatter.recurrence_series).unwrap_or_else(|_| "null".to_string()),
-                    serde_json::to_string(&task.frontmatter.recurrence_instance).unwrap_or_else(|_| "null".to_string()),
-                    task.frontmatter.recurrence_exception as i32,
-                    capture_review_state,
-                    capture_review_return_on,
-                ],
-            )
-            .map_err(JinError::Index)?;
-
-            // Fan out task_tags: one row per tag slug.
-            for slug in &task.frontmatter.tags {
-                tx.execute(
-                    "INSERT OR IGNORE INTO task_tags (task_id, tag_slug) VALUES (?1, ?2)",
-                    params![task.frontmatter.id, slug],
-                )
-                .map_err(JinError::Index)?;
-            }
+            insert_task(&tx, root, path, &task)?;
+        } else {
+            task_base_complete = false;
         }
     }
 
@@ -523,9 +570,234 @@ pub fn rebuild(conn: &mut Connection, root: &Path) -> Result<Vec<JinError>> {
         )
         .map_err(JinError::Index)?;
     }
+    // Only a complete local rebuild establishes the incremental projection base.
+    // Shared workspaces require the fingerprint/history protocol above.
+    if !crate::workspace::is_shared(root) && task_base_complete {
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('task_projection_base', ?1)",
+            params![TASK_PROJECTION_BASE],
+        )
+        .map_err(JinError::Index)?;
+    } else {
+        tx.execute(
+            "DELETE FROM schema_meta WHERE key = 'task_projection_base'",
+            [],
+        )
+        .map_err(JinError::Index)?;
+    }
     tx.commit().map_err(JinError::Index)?;
 
     Ok(diagnostics)
+}
+
+const TASK_PROJECTION_BASE: &str = "v1";
+
+/// Update only the journal's canonical Task/List/Tag targets. Returns false
+/// when the caller must rebuild. All mutations, including derived incoming
+/// edges, commit together. Repeating this after a crash is safe.
+pub(crate) fn project_task_targets(
+    conn: &mut Connection,
+    root: &Path,
+    paths: &[std::path::PathBuf],
+) -> Result<bool> {
+    if crate::workspace::is_shared(root) {
+        return Ok(false);
+    }
+    let base: Option<String> = rusqlite::OptionalExtension::optional(conn.query_row(
+        "SELECT value FROM schema_meta WHERE key = 'task_projection_base'",
+        [],
+        |r| r.get(0),
+    ))
+    .map_err(JinError::Index)?;
+    if base.as_deref() != Some(TASK_PROJECTION_BASE) {
+        return Ok(false);
+    }
+
+    enum Item {
+        Task(std::path::PathBuf, String, Option<Box<crate::model::Task>>),
+        List(
+            std::path::PathBuf,
+            String,
+            Option<Box<crate::model::list::List>>,
+        ),
+        Tag(std::path::PathBuf, String, Option<crate::model::tag::Tag>),
+    }
+    let mut items = Vec::new();
+    for path in paths {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            return Ok(false);
+        };
+        let Some(id) = name.strip_suffix(".md") else {
+            return Ok(false);
+        };
+        let item = if path.parent() == Some(root.join("tasks").as_path()) {
+            let value = if path.exists() {
+                let Ok(task) = fs::read_task(path) else {
+                    return Ok(false);
+                };
+                if task.frontmatter.id != id {
+                    return Ok(false);
+                }
+                Some(Box::new(task))
+            } else {
+                None
+            };
+            Item::Task(path.clone(), id.to_string(), value)
+        } else if path.parent() == Some(root.join("lists").as_path()) {
+            let value = if path.exists() {
+                let Ok(list) = fs::read_list(path) else {
+                    return Ok(false);
+                };
+                if list.frontmatter.id != id {
+                    return Ok(false);
+                }
+                Some(Box::new(list))
+            } else {
+                None
+            };
+            Item::List(path.clone(), id.to_string(), value)
+        } else if path.parent() == Some(root.join("tags").as_path()) {
+            let value = if path.exists() {
+                let Ok(tag) = fs::read_tag(path) else {
+                    return Ok(false);
+                };
+                if fs::tag_filename(&tag.frontmatter.slug) != name {
+                    return Ok(false);
+                }
+                Some(tag)
+            } else {
+                // Encoded tag filenames cannot safely be decoded here.
+                return Ok(false);
+            };
+            Item::Tag(
+                path.clone(),
+                value.as_ref().unwrap().frontmatter.slug.clone(),
+                value,
+            )
+        } else {
+            return Ok(false);
+        };
+        items.push(item);
+    }
+
+    let tx = conn.transaction().map_err(JinError::Index)?;
+    let mut task_ids = Vec::new();
+    for item in items {
+        match item {
+            Item::Task(path, id, task) => {
+                tx.execute("DELETE FROM task_tags WHERE task_id=?1", params![id])
+                    .map_err(JinError::Index)?;
+                tx.execute("DELETE FROM tasks WHERE id=?1", params![id])
+                    .map_err(JinError::Index)?;
+                if let Some(task) = task {
+                    // Default Inbox and tag metadata may be seeded before the
+                    // task journal starts. Populate only missing referenced rows.
+                    let inbox_path = root.join("lists").join(fs::list_filename("inbox"));
+                    let inbox_exists: bool = tx
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM lists WHERE id='inbox')",
+                            [],
+                            |r| r.get(0),
+                        )
+                        .map_err(JinError::Index)?;
+                    if !inbox_exists && inbox_path.exists() {
+                        insert_list(&tx, root, &inbox_path, &fs::read_list(&inbox_path)?)?;
+                    }
+                    for slug in &task.frontmatter.tags {
+                        let exists: bool = tx
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM tags WHERE slug=?1)",
+                                params![slug],
+                                |r| r.get(0),
+                            )
+                            .map_err(JinError::Index)?;
+                        let tag_path = root.join("tags").join(fs::tag_filename(slug));
+                        if !exists && tag_path.exists() {
+                            insert_tag(&tx, root, &tag_path, &fs::read_tag(&tag_path)?)?;
+                        }
+                    }
+                    insert_task(&tx, root, &path, &task)?;
+                }
+                task_ids.push(id);
+            }
+            Item::List(path, id, list) => {
+                tx.execute("DELETE FROM sections WHERE list_id=?1", params![id])
+                    .map_err(JinError::Index)?;
+                tx.execute("DELETE FROM lists WHERE id=?1", params![id])
+                    .map_err(JinError::Index)?;
+                if let Some(list) = list {
+                    insert_list(&tx, root, &path, &list)?;
+                }
+            }
+            Item::Tag(path, id, tag) => {
+                tx.execute("DELETE FROM tags WHERE slug=?1", params![id])
+                    .map_err(JinError::Index)?;
+                if let Some(tag) = tag {
+                    insert_tag(&tx, root, &path, &tag)?;
+                }
+            }
+        }
+    }
+    // Notes and events own edges. A task becoming present/deleted changes
+    // incoming target inference, backlinks and dangling diagnostics.
+    for id in task_ids {
+        tx.execute(
+            "UPDATE edges SET target_kind=?2 WHERE target_id=?1 AND source_kind='note'",
+            params![id, infer_kind_from_id(&tx, &id)],
+        )
+        .map_err(JinError::Index)?;
+        tx.execute("DELETE FROM backlinks WHERE target_id=?1", params![id])
+            .map_err(JinError::Index)?;
+        tx.execute("DELETE FROM dangling_edges WHERE target_id=?1", params![id])
+            .map_err(JinError::Index)?;
+        let mut stmt = tx
+            .prepare(
+                "SELECT source_id,source_kind,target_kind,edge_type FROM edges WHERE target_id=?1",
+            )
+            .map_err(JinError::Index)?;
+        let edges = stmt
+            .query_map(params![id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(JinError::Index)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(JinError::Index)?;
+        drop(stmt);
+        for (source, source_kind, target_kind, edge_type) in edges {
+            tx.execute("INSERT OR IGNORE INTO backlinks (target_id,target_kind,source_id,source_kind,edge_type,backlink_label) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![id,target_kind,source,source_kind,edge_type,schema::backlink_label(&edge_type)]).map_err(JinError::Index)?;
+            let present: bool = match target_kind.as_str() {
+                "task" => tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status != 'deleted')",
+                    params![id],
+                    |r| r.get(0),
+                ),
+                "note" => tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND status != 'deleted')",
+                    params![id],
+                    |r| r.get(0),
+                ),
+                "event" => tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND status != 'cancelled')",
+                    params![id],
+                    |r| r.get(0),
+                ),
+                _ => Ok(false),
+            }
+            .map_err(JinError::Index)?;
+            if !present {
+                tx.execute("INSERT INTO dangling_edges (source_id,source_kind,target_id,edge_type,reason) VALUES (?1,?2,?3,?4,?5)",
+                    params![source,source_kind,id,edge_type,"target not found or tombstoned in index"]).map_err(JinError::Index)?;
+            }
+        }
+    }
+    tx.commit().map_err(JinError::Index)?;
+    Ok(true)
 }
 
 /// Return the canonical value_type string: "date-time" or "date".
@@ -1101,5 +1373,75 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+    #[test]
+    fn incremental_task_projection_matches_rebuild_and_replays() {
+        let vault = init_store();
+        let root = vault.path();
+        let cfg = Config::load(root).unwrap();
+        let mut conn = crate::index::open(&cfg.index_path()).unwrap();
+        let parent = write_tagged_task(root, "parent", vec!["old".into()], None, "a", vec![]);
+        write_task_with_parent(root, "child", Some(parent.frontmatter.id.clone()));
+        super::rebuild(&mut conn, root).unwrap();
+
+        let mut parent = parent;
+        parent.frontmatter.title = "Changed".into();
+        parent.frontmatter.status = TaskStatus::Done;
+        parent.frontmatter.tags = vec!["new".into(), "second".into()];
+        fs::write_task(&cfg.tasks_dir(), &parent).unwrap();
+        let paths = vec![
+            cfg.tasks_dir().join(fs::task_filename("parent")),
+            cfg.tasks_dir().join(fs::task_filename("child")),
+        ];
+        assert!(super::project_task_targets(&mut conn, root, &paths).unwrap());
+        assert!(super::project_task_targets(&mut conn, root, &paths).unwrap());
+
+        fn rows(conn: &rusqlite::Connection, sql: &str) -> Vec<Vec<rusqlite::types::Value>> {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let count = stmt.column_count();
+            stmt.query_map([], |row| {
+                (0..count)
+                    .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                    .collect()
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+        }
+        let task_sql = "SELECT * FROM tasks ORDER BY id";
+        let tag_sql = "SELECT * FROM task_tags ORDER BY task_id,tag_slug";
+        let before = (rows(&conn, task_sql), rows(&conn, tag_sql));
+        super::rebuild(&mut conn, root).unwrap();
+        assert_eq!(before, (rows(&conn, task_sql), rows(&conn, tag_sql)));
+    }
+
+    #[test]
+    fn incremental_task_projection_preserves_calendar_and_falls_back_without_base() {
+        let vault = init_store();
+        let root = vault.path();
+        let cfg = Config::load(root).unwrap();
+        let mut conn = crate::index::open(&cfg.index_path()).unwrap();
+        super::rebuild(&mut conn, root).unwrap();
+        let task = write_tagged_task(root, "task", vec![], None, "a", vec![]);
+        let paths = vec![cfg
+            .tasks_dir()
+            .join(fs::task_filename(&task.frontmatter.id))];
+        // A projection-only sentinel disappears on a full rebuild, proving
+        // the fast path does not clear or repopulate the calendar projection.
+        conn.execute("INSERT INTO events (id,title,start,end_time,start_value_type,end_value_type,status,created,updated,source,authority,calendar_id,file_path)
+            VALUES ('sentinel','sentinel','','','','','','','','','','','')", []).unwrap();
+        assert!(super::project_task_targets(&mut conn, root, &paths).unwrap());
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM events WHERE id='sentinel'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+        conn.execute(
+            "DELETE FROM schema_meta WHERE key='task_projection_base'",
+            [],
+        )
+        .unwrap();
+        assert!(!super::project_task_targets(&mut conn, root, &paths).unwrap());
     }
 }

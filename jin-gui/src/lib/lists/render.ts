@@ -179,6 +179,33 @@ export function renderSmartViews(
   }
 }
 
+/** Update counts in the existing navigation controls without disturbing focus. */
+export function updateRailCounts(
+  listsRoot: HTMLElement | null,
+  smartRoot: HTMLElement | null,
+  counts: SidebarCounts,
+): void {
+  listsRoot?.querySelectorAll<HTMLButtonElement>('.lists-rail__row-btn[data-list-id]').forEach((button) => {
+    const count = counts.lists[button.dataset.listId ?? ''] ?? 0;
+    const badge = button.querySelector('.lists-rail__count');
+    if (badge && badge.textContent !== String(count)) {
+      badge.textContent = String(count);
+      const label = button.getAttribute('aria-label');
+      if (label) button.setAttribute('aria-label', label.replace(/ — \d+ tasks$/, ` — ${count} tasks`));
+    }
+  });
+  smartRoot?.querySelectorAll<HTMLButtonElement>('.lists-rail__row-btn[data-smart-view]').forEach((button) => {
+    const id = button.dataset.smartView as keyof SidebarCounts['smartViews'];
+    const count = counts.smartViews[id];
+    const badge = button.querySelector('.lists-rail__count');
+    if (badge && count !== undefined && badge.textContent !== String(count)) {
+      badge.textContent = String(count);
+      const label = button.getAttribute('aria-label');
+      if (label) button.setAttribute('aria-label', label.replace(/ — \d+ tasks$/, ` — ${count} tasks`));
+    }
+  });
+}
+
 // ── Filter select ─────────────────────────────────────────────────────────────
 
 /**
