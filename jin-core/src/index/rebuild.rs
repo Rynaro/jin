@@ -614,8 +614,12 @@ pub(crate) fn project_task_targets(
     }
 
     enum Item {
-        Task(std::path::PathBuf, String, Option<crate::model::Task>),
-        List(std::path::PathBuf, String, Option<crate::model::list::List>),
+        Task(std::path::PathBuf, String, Option<Box<crate::model::Task>>),
+        List(
+            std::path::PathBuf,
+            String,
+            Option<Box<crate::model::list::List>>,
+        ),
         Tag(std::path::PathBuf, String, Option<crate::model::tag::Tag>),
     }
     let mut items = Vec::new();
@@ -634,7 +638,7 @@ pub(crate) fn project_task_targets(
                 if task.frontmatter.id != id {
                     return Ok(false);
                 }
-                Some(task)
+                Some(Box::new(task))
             } else {
                 None
             };
@@ -647,7 +651,7 @@ pub(crate) fn project_task_targets(
                 if list.frontmatter.id != id {
                     return Ok(false);
                 }
-                Some(list)
+                Some(Box::new(list))
             } else {
                 None
             };

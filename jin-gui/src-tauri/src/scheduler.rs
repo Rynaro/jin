@@ -163,6 +163,7 @@ async fn run_reminder_pass<R: Runtime>(app: AppHandle<R>, root: PathBuf, full: b
 }
 
 /// Full reconciliation for startup, periodic polling and inbound changes.
+#[cfg(test)]
 pub(crate) fn process_once_at(
     root: &Path,
     sink: &dyn NotificationTransport,
